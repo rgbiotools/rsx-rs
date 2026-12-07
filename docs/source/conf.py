@@ -143,3 +143,5 @@ def setup(app):
     # priority > default so we load *after* doxyrest-pygments.css (which paints
     # many Pygments names #000 !important and wins on equal/earlier cascade).
     app.add_css_file("custom.css", priority=1000)
+
+html_extra_path = ["robots.txt", "llms.txt", "llms-full.txt"]
