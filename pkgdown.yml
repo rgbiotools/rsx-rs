@@ -3,7 +3,7 @@ pkgdown: 2.2.1
 pkgdown_sha: ~
 articles:
   rsxr: rsxr.html
-last_built: 2026-09-25T15:13Z
+last_built: 2026-12-07T13:38Z
 urls:
   reference: https://haozeke.github.io/rsx-rs/rsxr/reference
   article: https://haozeke.github.io/rsx-rs/rsxr/articles
