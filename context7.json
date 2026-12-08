@@ -1,0 +1,24 @@
+{
+  "projectTitle": "rsx-rs",
+  "description": "Rust library and CLI tooling in the rsx-rs workspace.",
+  "folders": [
+    "docs",
+    "crates",
+    "src",
+    "examples"
+  ],
+  "excludeFolders": [
+    ".git",
+    ".pixi",
+    "target",
+    "tests"
+  ],
+  "excludeFiles": [
+    "Cargo.lock",
+    "pixi.lock"
+  ],
+  "rules": [
+    "Prefer documented public crate APIs and Cargo workspace commands over internal modules.",
+    "Keep Cargo.toml feature flags and MSRV expectations aligned across workspace members."
+  ]
+}
