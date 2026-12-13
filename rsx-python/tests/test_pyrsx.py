@@ -216,14 +216,14 @@ def test_merge(test_data):
 def test_invalid_test_method(test_data):
     """Invalid test method should raise error."""
     out = os.path.join(test_data["tmp"], "bad.tsv")
-    with pytest.raises(RuntimeError, match="Unknown test method"):
+    with pytest.raises(RuntimeError, match="not recognized.*Accepted values"):
         pyrsx.signif(test_data["table"], test_data["popmap"], out, test="invalid_test")
 
 
 def test_invalid_correction(test_data):
     """Invalid correction should raise error."""
     out = os.path.join(test_data["tmp"], "bad.tsv")
-    with pytest.raises(RuntimeError, match="Unknown correction"):
+    with pytest.raises(RuntimeError, match="not recognized.*Accepted values"):
         pyrsx.signif(
             test_data["table"], test_data["popmap"], out, correction="invalid_corr"
         )

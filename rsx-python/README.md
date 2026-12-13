@@ -1,6 +1,6 @@
 # pyrsx
 
-Python bindings for [rsx](https://github.com/HaoZeke/rsx-rs): a high-performance streaming toolkit for RAD-seq sex determination.
+Python bindings for [rsx](https://github.com/HaoZeke/rsx-rs): a high-performance streaming toolkit for RAD-seq sex determination published in *BMC Bioinformatics* (2026), [doi:10.1186/s12859-026-06628-4](https://doi.org/10.1186/s12859-026-06628-4).
 
 ## Installation
 
@@ -35,11 +35,11 @@ pyrsx.merge(["table1.tsv", "table2.tsv"], "merged.tsv")
 
 - All rsx commands accessible from Python
 - 3.14x geometric-mean speedup on the tracked Slurm literature comparison panel
-- Bounded-memory streaming for arbitrarily large datasets
-- Multiple statistical tests: chi-squared, Fisher's exact, G-test
+- Bounded-memory streaming for arbitrarily large datasets: `O(n_individuals)` exact two-tier histogram medians in `depth` and `O(n_individuals^2)` exact weighted-BH FDR in `signif`
+- Multiple statistical tests: chi-squared, Fisher's exact, G-test (accelerated via contingency lattices)
 - Multiple corrections: Bonferroni, Benjamini-Hochberg FDR
-- Bayesian sex-linkage classification (Bayes Factor + posterior)
-- Streaming PCA via Tucker mode-2 decomposition
+- Bayesian sex-linkage classification (Bayes Factor + directional posterior)
+- Streaming PCA via sparse-adaptive exact `u64` Gram contraction with broken-stick significant PC diagnostics
 - K-mer based marker deduplication
 
 ## High-level API & backend agnosticism (recommended)

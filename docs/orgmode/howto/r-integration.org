@@ -16,16 +16,23 @@ library(rsxr)
 rsx_version()
 #+end_src
 
-High-level workflow returns tibbles:
+High-level workflow returns tibbles (and a list of tibbles + broken-stick
+summary for =pca_markers()=):
 
 #+begin_src r
 mt <- marker_table("markers.tsv")
 triaged <- triage(mt, popmap = "popmap.tsv", min_depth = 10L)
-sig     <- signif_markers(mt, popmap = "popmap.tsv", test = "fisher")
+sig     <- signif_markers(mt, popmap = "popmap.tsv", test = "fisher", correction = "fdr")
+depths  <- depth(mt, popmap = "popmap.tsv")
+pca     <- pca_markers(mt, min_depth = 1L, n_components = 5L)
+citation("rsxr")
 #+end_src
 
-Full install notes, vignette, and CI badges: =rsx-r/README.md=. Language matrix
-and Python comparison:
+Requires Rust >= 1.88.0 (=Config/rsxr/MSRV= in =rsx-r/DESCRIPTION=). CRAN
+offline vendoring is supported via =rsx-r/tools/vendor.sh= (including
+=RSXR_VENDOR_STAGED=1= for bundled =rsxcore= tarballs). Full install notes,
+vignette, and CI badges: =rsx-r/README.md=. Language matrix and Python
+comparison:
 
 #+begin_export rst
 :doc:`../reference/bindings`

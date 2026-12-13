@@ -8,17 +8,19 @@
 `rsx` builds a marker depth table from demultiplexed RAD-seq reads and tests markers for association with two groups named in a population map. The commands follow [RADSex](https://github.com/RomainFeron/RADSex) (`process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`) and add `merge`, `pca`, and `triage`. The library crate is `rsxcore`. The binary is `rsx` (`rsx-cli`). Python bindings are the `pyrsx` package.
 
 [![CI](https://github.com/HaoZeke/rsx-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/HaoZeke/rsx-rs/actions/workflows/ci.yml)
+[![Formal](https://github.com/HaoZeke/rsx-rs/actions/workflows/formal.yml/badge.svg)](https://github.com/HaoZeke/rsx-rs/actions/workflows/formal.yml)
 [![codecov](https://codecov.io/gh/HaoZeke/rsx-rs/graph/badge.svg)](https://app.codecov.io/gh/HaoZeke/rsx-rs)
+[![DOI](https://img.shields.io/badge/BMC%20Bioinformatics-10.1186%2Fs12859--026--06628--4-blue.svg)](https://doi.org/10.1186/s12859-026-06628-4)
 [![Documentation](https://img.shields.io/badge/docs-rsx.rgoswami.me-blue)](https://rsx.rgoswami.me)
 [![Crates.io](https://img.shields.io/crates/v/rsx-cli?label=crates.io)](https://crates.io/crates/rsx-cli)
 [![PyPI](https://img.shields.io/pypi/v/pyrsx)](https://pypi.org/project/pyrsx/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
-Runtime comparisons with C++ RADSex are in the paper cited below. Command output matches RADSex when the same groups are given.
+Runtime comparisons with C++ RADSex are in the published *BMC Bioinformatics* (2026) paper cited below. Command output matches RADSex when the same groups are given.
 
 ## Install
 
-Rust 1.85 or newer (edition 2024). The published binary is 0.2.10.
+Rust 1.88 or newer (edition 2024). The published binary is 0.2.10.
 
 ### GitHub release
 

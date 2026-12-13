@@ -22,7 +22,7 @@ dependencies = [
     "typing-extensions>=4.12",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
     "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
@@ -38,7 +38,8 @@ Homepage = "https://github.com/HaoZeke/rsx-rs"
 Repository = "https://github.com/HaoZeke/rsx-rs"
 Documentation = "https://rsx.rgoswami.me"
 "Bug Tracker" = "https://github.com/HaoZeke/rsx-rs/issues"
-"Paper" = "https://arxiv.org/abs/2606.06434"
+"Paper" = "https://doi.org/10.1186/s12859-026-06628-4"
+"Preprint" = "https://arxiv.org/abs/2606.06434"
 "Zenodo (software)" = "https://doi.org/10.5281/zenodo.20531538"
 "Reproducibility archive" = "https://doi.org/10.5281/zenodo.20531539"
 

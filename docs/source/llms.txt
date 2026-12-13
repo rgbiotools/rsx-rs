@@ -1,0 +1,23 @@
+# rsx-rs
+
+> High-performance bounded-memory streaming toolkit in Rust for RAD-seq sex determination, RADSex-compatible TSV workflows, Bayesian marker evidence, exact contingency-lattice and Ozaki arithmetic, and native CLI / Python (`pyrsx`) / R (`rsxr`) / C (`rsx.h`) interfaces.
+
+Published in *BMC Bioinformatics* (2026): https://doi.org/10.1186/s12859-026-06628-4
+
+## Key Components
+
+- `rsxcore`: Rust core library (staticlib + cdylib + rlib) with streaming `mmap` + `memchr` table parsing, 2-bit packed DNA counting, contingency lattices (`AssociationLattice`, `TriageLattice`), `O(n_ind)` two-tier exact `u16` histogram medians, `O(n_ind^2)` weighted Benjamini-Hochberg FDR, sparse-adaptive parallel exact `u64` PCA Gram with broken-stick dimensionality estimation, exact slice arithmetic (`ozaki_exact`), Ozaki Scheme II Gram kernels (`ozaki_ii`), optional CUDA and Parquet support, and a panic-safe `extern "C"` API (`rsxcore/include/rsx.h`).
+- `rsx-cli` (`rsx`): Standalone CLI implementing RADSex-compatible commands (`process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`) plus `merge`, `pca`, and `triage`, with strict TOML run-profile archives.
+- `rsx-python` (`pyrsx`): PyO3 + Arrow + narwhals Python bindings (`MarkerTable`, `TriageResult`, low-level wrappers, `pyrsx` CLI).
+- `rsx-r` (`rsxr`): In-process R package binding `rsx.h` directly via `.Call` with a tibble-returning `marker_table` workflow (`frequencies`, `depth`, `distrib`, `signif_markers`, `triage`, `pca_markers`).
+- `formal/`: Lean 4, Sollya 8.0, SymPy, and TLA+ verification artifacts for exact slice arithmetic, panelled `ln` bounds, and sharded merge determinism.
+
+## Links
+
+- Documentation: https://rsx.rgoswami.me/
+- Full technical overview: https://rsx.rgoswami.me/llms-full.txt
+- Source repository: https://github.com/HaoZeke/rsx-rs
+- Paper (*BMC Bioinformatics*, 2026): https://doi.org/10.1186/s12859-026-06628-4
+- Preprint: https://arxiv.org/abs/2606.06434
+- Crates.io: https://crates.io/crates/rsx-cli
+- PyPI: https://pypi.org/project/pyrsx/

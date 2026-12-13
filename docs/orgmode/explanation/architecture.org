@@ -14,25 +14,36 @@ rsx-rs/
     src/
       lib.rs          Module declarations
       status.rs       C API error handling (status codes, thread-local errors)
-      stats.rs        Chi-squared, Bonferroni, group bias, Cg formatter
+      stats.rs        Chi-squared, Fisher (lfact LUT), G-test, weighted BH FDR,
+                      Bayesian models, broken-stick PCA diagnostics, Cg formatter
+      test_method.rs  Test/correction enums and precomputed AssociationLattice
+      ozaki_exact.rs  Exact slice arithmetic for Fisher and integer-prior Bayes factors
+      ozaki_ii.rs     Ozaki Scheme II INT8 modular and AVX2/AVX-512 Gram kernels
+      ln_reduced.rs   Sollya-certified panelled ln(1 + t) reduction
       popmap.rs       Population map (individual -> group)
-      marker.rs       Marker struct (sequence + depths + p-values)
-      markers_table.rs  Streaming mmap + memchr parser (parallel chunks optional)
+      marker.rs       Marker struct (sequence + depths + bitset presence)
+      markers_table.rs  Streaming mmap + memchr parser (parallel per-thread fold/reduce)
       io/
-        seq_reader.rs   FASTQ/FASTA reader (needletail)
-        table_io.rs     TSV read/write, fast integer parsing
+        seq_reader.rs   FASTQ/FASTA reader (needletail) + 2-bit packed DNA keys
+        table_io.rs     TSV read/write, strict fast integer parsing
       commands/
-        process.rs    Parallel file ingestion (rayon + ahash)
+        process.rs    Parallel file ingestion + deterministic sharded merge
         distrib.rs    Marker distribution between groups
-        signif.rs     Significant marker extraction (two-pass Bonferroni)
-        depth.rs      Per-individual read statistics
+        signif.rs     Significant marker extraction (Bonferroni + O(n_ind^2) lattice FDR)
+        triage.rs     Single-pass biological candidate ranking (TriageLattice)
+        depth.rs      Single-pass parallel O(n_ind) exact two-tier u16 histogram median
         freq.rs       Marker frequency distribution
+        pca.rs        Sparse-adaptive parallel exact u64 Gram + Jacobi + broken-stick
         map.rs        Genome alignment (minimap2)
         subset.rs     Filtered marker extraction
+        merge.rs      External LZ4 sort-merge (TSV + optional Parquet)
       c_api/
         types.rs      Opaque handles, constructors, destructors
         commands.rs   extern "C" wrappers for each command
-  rsx-cli/         Binary crate (clap subcommands)
+  rsx-cli/         Binary crate (clap subcommands + strict TOML run profiles)
+  rsx-python/      PyO3 + Arrow + narwhals Python package (pyrsx)
+  rsx-r/           In-process R C-API package (rsxr)
+  formal/          Lean 4, Sollya 8.0, SymPy, and TLA+ verification artifacts
 #+end_example
 
 #+begin_export rst
@@ -90,10 +101,28 @@ won on cache locality and avoided queue overhead (see benchmarks notes).
 * Parallelism
 
 =process= uses =rayon::par_iter()= over input files. Each file is processed
-independently (count sequences with =needletail=, accumulate in =ahash::AHashMap=).
-For >= 8 individuals, a =DashMap= enables lock-free concurrent insertion
-(no sequential merge phase). Sequences are stored as 2-bit packed DNA
-(4x key compression: 100bp -> 26 bytes).
+independently (count sequences with =needletail=, accumulate in =ahash::AHashMap=
+with 2-bit packed DNA keys — 4x key compression: 100bp -> 26 bytes). For >= 8
+individuals, =merge_counts_sharded= merges per-file hash maps across disjoint
+hash shards deterministically (model-checked in =formal/tla/ShardMerge.tla=).
+
+Streaming table commands (=depth=, =distrib=, =freq=, =pca=, =signif=) partition
+the memory-mapped TSV into line-aligned ~1 MiB chunks and use per-thread Rayon
+=.fold().reduce()= so accumulators are allocated once per worker thread rather
+than per chunk:
+
+- =depth= accumulates a lossless two-tier =u16= histogram (512 dense bins +
+  =BTreeMap= overflow) per individual, delivering exact mathematical medians in
+  =O(n_individuals)= RAM with zero temporary files.
+- =signif --correction fdr= accumulates a 2D =(g1, g2)= contingency histogram in
+  a presence-only Pass 1 and runs =benjamini_hochberg_weighted= over at most
+  =(n_g1 + 1)(n_g2 + 1)= cells (=O(n_individuals^2)= RAM, zero =O(M log M)= sort).
+- =pca= uses a sparse-adaptive parallel exact =u64= outer product (=O(nnz^2)= on
+  sparse RAD-seq rows, vectorizable dense inner loop) and reports broken-stick
+  significant PCs (Frontier 1976 / Jackson 1993) in =summary.txt=.
+- =ozaki_exact=, =ozaki_ii=, and =ln_reduced= provide exact integer/slice Fisher
+  and Bayes-factor arithmetic, Ozaki Scheme II modular Gram kernels, and
+  Sollya-certified panelled =ln(1 + t)= evaluation (verified in =formal/=).
 
 * External sort-merge (merge command)
 

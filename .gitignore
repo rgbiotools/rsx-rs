@@ -36,6 +36,9 @@ pixi.lock
 # Re-include the manual parts of docs/source/
 !/docs/source/conf.py
 !/docs/source/references.bib
+!/docs/source/robots.txt
+!/docs/source/llms.txt
+!/docs/source/llms-full.txt
 !/docs/source/_static/
 !/docs/source/_static/**
 !/docs/source/_templates/

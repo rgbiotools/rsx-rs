@@ -4,6 +4,55 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Exact slice arithmetic & Ozaki Scheme II**: `rsxcore::ozaki_exact`,
+  `rsxcore::ozaki_ii`, and Sollya-certified panelled `ln(1 + t)` (`rsxcore::ln_reduced`)
+  for exact Fisher's exact tests, integer-prior Bayes factors, and modular/SIMD
+  Gram kernels, backed by Lean 4, Sollya 8.0, SymPy, and TLA+ proofs in `formal/`
+  and `.github/workflows/formal.yml`.
+- **PCA broken-stick dimensionality**: `stats::broken_stick_expectations` and
+  `stats::broken_stick_significant_pcs` (Frontier 1976 / Jackson 1993), reported
+  in `rsx pca` `summary.txt`.
+- **R bindings (`rsxr` 0.2.0)**: high-level `pca_markers()` verb on
+  `marker_table`, real RAD-seq panel end-to-end `testthat` tests,
+  `RSXR_VENDOR_STAGED=1` CRAN offline vendoring, and updated CRAN/rOpenSci
+  metadata (`DESCRIPTION`, `codemeta.json`, `CITATION.cff`, `inst/CITATION`,
+  `NEWS.md`, `README.md`, vignette, MSRV `1.88.0`).
+- **Property, CLI, and E2E tests**: `proptest` suites, actionable CLI error
+  messages, and `context7.json` / accurate `llms.txt` & `llms-full.txt`.
+
+### Changed
+- **depth**: replaced `Vec<Vec<u16>>` accumulation and external disk sort with
+  a single-pass parallel two-tier exact `u16` histogram (`O(n_individuals)` RAM,
+  zero temp files, exact mathematical median).
+- **signif (FDR)**: replaced `O(n_markers)` p-value vector + `O(M log M)` sort
+  with an `O(n_individuals^2)` contingency-lattice count histogram and exact
+  `benjamini_hochberg_weighted`, using a presence-only Pass 1 on TSV tables.
+- **pca**: upgraded parallel exact `u64` Gram accumulation to a sparse-adaptive
+  outer product (`O(nnz^2)` on sparse RAD-seq rows, vectorizable dense path,
+  formal overflow guard up to 4e9 markers).
+- **stats & compute_backend**: precomputed `OnceLock` `lfact` lookup table and
+  hoisted hypergeometric constants in `fisher_exact`; histogrammed LLR
+  `empirical_bayes_em`; lazy-populated contingency lattices in CPU batch
+  evaluators; zero-allocation presence-only `Marker` and per-thread Rayon
+  `.fold().reduce()` in `MarkersTableStream`.
+- **process**: deterministic sharded merge (`merge_counts_sharded`, TLA+
+  model-checked) replacing `DashMap`, and trimmed unused `dashmap`/`ryu`/
+  `env_logger` dependencies from `rsxcore`.
+- **MSRV**: workspace and `rsxr` MSRV updated to Rust `1.88`.
+
+### Fixed
+- **Correctness audit**: reject malformed non-digit depth fields, guard `u32`
+  contingency totals against overflow, reject duplicate sample IDs and tables
+  wider than `u16::MAX`, handle `merge` inputs without `#Number of markers`
+  comments, and wire `SubsetParams::output_bayes` and `MapParams::output_bayes`
+  to emit `Bayes_Factor` and `Posterior_SexLinked`.
+- **triage (Arrow)**: cap initial `StringBuilder` capacities so sparse calls do
+  not over-allocate proportional to `n_markers`.
+- **Docs & metadata**: fixed `docs/source/llms.txt` / `llms-full.txt`, updated
+  `pyrsx` paper URL to *BMC Bioinformatics* DOI `10.1186/s12859-026-06628-4`,
+  and synced all SHA-pinned GitHub Actions workflows.
+
 ## [0.2.10] - 2026-09-25
 
 ### Fixed

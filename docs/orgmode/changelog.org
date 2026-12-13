@@ -14,6 +14,19 @@ the library and CLI are versioned on
 
 * Recent releases
 
+- *Unreleased (post-0.2.10)* -- Single-pass parallel =O(n_individuals)= exact
+  two-tier =u16= histogram median in =depth=, =O(n_individuals^2)= lattice
+  weighted-BH FDR in =signif=, sparse-adaptive parallel exact =u64= PCA Gram
+  with broken-stick dimensionality diagnostics, exact Ozaki slice arithmetic +
+  Ozaki Scheme II Gram kernels with Lean 4 / Sollya 8.0 / SymPy / TLA+ formal
+  proofs, correctness audit hardening, =rsxr 0.2.0= (=pca_markers()=, CRAN
+  readiness, MSRV 1.88), and updated SEO/citation docs.
+- *0.2.10* -- Lockstep release restoring =rsx-cli= version parity, updated
+  =Cargo.lock= and C headers (=rsx.h=), and citation links pointing to the
+  published *BMC Bioinformatics* (2026) article (=10.1186/s12859-026-06628-4=).
+- *0.2.9* -- Optional =cuda= backend for =signif=, mathematical even-sample
+  medians in =depth=, =exploratory= fallback row in =triage=, and Sollya
+  panelled =erfc= precision suite.
 - *0.2.6* -- Correctness patch: process header/errors, signif f64+FDR
   streaming, C UTF-8, write-error propagation, distrib CLI parity, full
   nextest CI. Software Zenodo concept DOI unchanged (new version for 0.2.6).
