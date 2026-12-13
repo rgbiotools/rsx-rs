@@ -85,12 +85,11 @@ fn available_memory_bytes() -> u64 {
     // (sysinfo/lockfree-object-pool) for a single integer.
     if let Ok(contents) = std::fs::read_to_string("/proc/meminfo") {
         for line in contents.lines() {
-            if let Some(rest) = line.strip_prefix("MemAvailable:") {
-                if let Some(kb_str) = rest.split_whitespace().next() {
-                    if let Ok(kb) = kb_str.parse::<u64>() {
-                        return kb.saturating_mul(1024);
-                    }
-                }
+            if let Some(rest) = line.strip_prefix("MemAvailable:")
+                && let Some(kb_str) = rest.split_whitespace().next()
+                && let Ok(kb) = kb_str.parse::<u64>()
+            {
+                return kb.saturating_mul(1024);
             }
         }
     }
@@ -99,10 +98,10 @@ fn available_memory_bytes() -> u64 {
 
 /// Bytes above which we should spill rather than keep the source in RAM.
 pub fn spill_threshold_bytes() -> u64 {
-    if let Ok(raw) = std::env::var("RSX_SPILL_BYTES") {
-        if let Ok(v) = raw.parse::<u64>() {
-            return v;
-        }
+    if let Ok(raw) = std::env::var("RSX_SPILL_BYTES")
+        && let Ok(v) = raw.parse::<u64>()
+    {
+        return v;
     }
     let avail = available_memory_bytes();
     (avail as f64 * DEFAULT_SPILL_FRACTION) as u64

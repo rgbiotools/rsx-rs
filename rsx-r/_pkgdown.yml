@@ -12,6 +12,7 @@ reference:
       - distrib
       - depth
       - frequencies
+      - pca_markers
   - title: "Low-level commands"
     contents:
       - rsx_process

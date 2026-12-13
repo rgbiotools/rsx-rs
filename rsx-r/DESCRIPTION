@@ -34,6 +34,7 @@ Config/Needs/website: pkgdown
 Config/Needs/pkgcheck: pkgcheck
 Biarch: TRUE
 URL: https://github.com/HaoZeke/rsx-rs,
-    https://rsx.rgoswami.me
+    https://rsx.rgoswami.me,
+    https://haozeke.github.io/rsx-rs/rsxr/
 BugReports: https://github.com/HaoZeke/rsx-rs/issues
 Config/roxygen2/version: 8.0.0
