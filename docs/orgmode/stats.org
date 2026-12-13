@@ -4,17 +4,12 @@
 
 Public, aggregate adoption and distribution metrics for ~rsx~ refreshed
 automatically each week from public registry and scholarly APIs. Machine-readable
-snapshot (including longitudinal history):
-[[https://rsx.rgoswami.me/_static/stats.json][stats.json]].
+snapshot (including longitudinal history): [[https://rsx.rgoswami.me/_static/stats.json][stats.json]].
 
 #+begin_export rst
 .. note::
 
-   **Privacy guarantee**: ``rsx`` binaries, ``rsxcore``, ``pyrsx``, and ``rsxr``
-   contain **zero** runtime telemetry and never phone home. All figures below
-   come exclusively from public package registries, GitHub Releases, and
-   open bibliographic indexes. EESSI/EasyBuild HPC module loads are not
-   centrally tracked and are therefore understated in raw download totals.
+   **Privacy guarantee**: ``rsx`` binaries, ``rsxcore``, ``pyrsx``, and ``rsxr`` contain **zero** runtime telemetry and never phone home. All figures below come exclusively from public package registries, GitHub Releases, and open bibliographic indexes. EESSI/EasyBuild HPC module loads are not centrally tracked and are therefore understated in raw download totals.
 
 .. grid:: 1 2 4 4
    :gutter: 2
@@ -29,7 +24,7 @@ snapshot (including longitudinal history):
    .. grid-item-card:: GitHub Community
       :text-align: center
 
-      **4 stars · 0 forks**
+      **4 stars | 0 forks**
 
       7 releases (v0.3.1)
 
@@ -38,17 +33,17 @@ snapshot (including longitudinal history):
 
       **1**
 
-      *BMC Bioinformatics* (2026)
+      1 tracked DOI(s)
 
-   .. grid-item-card:: HPC & Ecosystems
+   .. grid-item-card:: Distribution Channels
       :text-align: center
 
       **6 channels**
 
-      crates.io · PyPI · EESSI · EasyBuild · GitHub · R
+      crates.io + PyPI + GitHub + Zenodo
 
 .. figure:: /_static/figures/adoption_summary.svg
-   :alt: Bar chart of rsx-rs cumulative downloads across crates.io, PyPI, GitHub Releases, and Zenodo
+   :alt: Bar chart of rsx cumulative downloads by distribution channel
    :align: center
    :width: 100%
 
@@ -59,12 +54,12 @@ snapshot (including longitudinal history):
 
 | Channel | Package / Artifact | Latest | Total Downloads | Recent / Notes |
 |---------+--------------------+--------+-----------------+----------------|
-| [[https://crates.io/crates/rsxcore][crates.io (core)]] | =rsxcore= (Rust + C core) | =0.3.1= | 148 | 53 (90d) · 5 versions |
-| [[https://crates.io/crates/rsx-cli][crates.io (CLI)]] | =rsx-cli= (=rsx= binary) | =0.3.1= | 62 | 5 (90d) · 4 versions |
-| [[https://pypi.org/project/pyrsx/][PyPI]] | =pyrsx= (Python wheels) | =0.3.1= | 1,458 | 109 (30d) · 9 releases |
-| [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]] | Prebuilt binaries & installers | =v0.3.1= | 196 | 7 tagged releases |
-| [[https://github.com/EESSI/software-layer/pull/1681][EESSI 2026.06]] | =rsx/0.2.10-GCCcore-15.2.0= | =0.2.10= | HPC CVMFS | Contributed by Ruhila Goswami ([[https://github.com/easybuilders/easybuild-easyconfigs/pull/26973][EasyBuild #26973]]) |
-| [[https://github.com/rgbiotools/rsx-rs/tree/main/rsx-r][R (=rsxr=)]] | In-process =rsx.h= bindings | =0.2.0= | CRAN-ready | 3.5 MB offline tarball, =R CMD check --as-cran= clean |
+| [[https://crates.io/crates/rsxcore][crates.io]] | =rsxcore= | =0.3.1= | 148 | 53 (90d), 5 versions |
+| [[https://crates.io/crates/rsx-cli][crates.io]] | =rsx-cli= | =0.3.1= | 62 | 5 (90d), 4 versions |
+| [[https://pypi.org/project/pyrsx/][PyPI]] | =pyrsx= | =0.3.1= | 1,458 | 109 (30d), 9 releases |
+| [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]] | =Release assets & installers= | =v0.3.1= | 196 | 7 tagged releases |
+| [[https://github.com/EESSI/software-layer/pull/1681][EESSI 2026.06]] | =rsx/0.2.10-GCCcore-15.2.0= | =0.2.10= | HPC CVMFS | Contributed by Ruhila Goswami (EasyBuild #26973) |
+| [[https://github.com/rgbiotools/rsx-rs/tree/main/rsx-r][R (rsxr)]] | =In-process rsx.h bindings= | =0.2.0= | CRAN-ready | 3.5 MB offline tarball, R CMD check --as-cran clean |
 
 * Scholarly Impact & Reproducibility Archives
 
@@ -75,31 +70,10 @@ snapshot (including longitudinal history):
 
 * Documentation Traffic
 
-Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting
-[[https://antics.turtletech.us/][Antics]] analytics (outbound link clicks and
-aggregate pageviews only; no cookies, no cross-site tracking). Over the last
-30 days: *424* visitor-days and *601*
-pageviews.
-
-- [[https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84][Open full interactive Antics public dashboard]]
-- [[https://antics-api.turtletech.us/d/9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b][Open standalone read-only 30-day traffic report]]
-
-#+begin_export rst
-.. raw:: html
-
-   <div style="margin: 1rem 0;">
-     <iframe
-       src="https://antics-api.turtletech.us/d/9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b/widget"
-       title="rsx.rgoswami.me live 30-day documentation traffic (Antics)"
-       loading="lazy"
-       referrerpolicy="no-referrer"
-       style="width: 100%; max-width: 720px; height: 320px; border: 0; border-radius: 8px; display: block; margin: 0 auto;"
-     ></iframe>
-   </div>
-#+end_export
+Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting [[https://antics.turtletech.us/][Antics]] analytics. View the live read-only public dashboard: [[https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84][Antics public dashboard]].
 
 * Updating These Statistics
 
 This page and =docs/source/_static/stats.json= are regenerated automatically
-every Monday by =.github/workflows/update_stats.yml= using
-=scripts/fetch_stats.py=. Last updated: *2026-12-13T17:03:46Z*.
+each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
+Last updated: *2026-12-13T16:46:33Z*.

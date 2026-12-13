@@ -1,0 +1,54 @@
+schema_version = 1
+
+[project]
+name = "rsx"
+slug = "rsx-rs"
+docs_url = "https://rsx.rgoswami.me"
+repo = "rgbiotools/rsx-rs"
+
+[registries]
+crates = ["rsxcore", "rsx-cli"]
+pypi = ["pyrsx"]
+
+[scholarly]
+dois = [
+  { doi = "10.1186/s12859-026-06628-4", label = "*BMC Bioinformatics* (2026)", kind = "Peer-reviewed reference article", own = true },
+]
+zenodo_records = [
+  { record_id = "20531538", label = "Zenodo Concept Archive", note = "(all versions incl. =20531539=)" },
+]
+
+[[ecosystems]]
+channel = "EESSI 2026.06"
+url = "https://github.com/EESSI/software-layer/pull/1681"
+artifact = "rsx/0.2.10-GCCcore-15.2.0"
+latest = "0.2.10"
+downloads_label = "HPC CVMFS"
+notes = "Contributed by Ruhila Goswami (EasyBuild #26973)"
+
+[[ecosystems]]
+channel = "R (rsxr)"
+url = "https://github.com/rgbiotools/rsx-rs/tree/main/rsx-r"
+artifact = "In-process rsx.h bindings"
+latest = "0.2.0"
+downloads_label = "CRAN-ready"
+notes = "3.5 MB offline tarball, R CMD check --as-cran clean"
+
+[antics]
+mode = "dashboard"
+share_token = ""
+domain = "rsx.rgoswami.me"
+period = "30d"
+embed = false
+
+[output]
+format = "org"
+json = "docs/source/_static/stats.json"
+svg = "docs/figures/adoption_summary.svg"
+svg_doc_path = "/_static/figures/adoption_summary.svg"
+page = "docs/orgmode/stats.org"
+title = "Usage & Adoption Statistics"
+author = "Rohit Goswami, Ruhila Goswami"
+privacy_note = "``rsx`` binaries, ``rsxcore``, ``pyrsx``, and ``rsxr`` contain **zero** runtime telemetry and never phone home. All figures below come exclusively from public package registries, GitHub Releases, and open bibliographic indexes. EESSI/EasyBuild HPC module loads are not centrally tracked and are therefore understated in raw download totals."
+workflow_path = ".github/workflows/update_stats.yml"
+stats_json_url = "https://rsx.rgoswami.me/_static/stats.json"

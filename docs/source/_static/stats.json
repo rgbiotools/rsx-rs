@@ -1,5 +1,12 @@
 {
-  "updated_utc": "2026-12-13T17:03:46Z",
+  "schema_version": 1,
+  "updated_utc": "2026-12-13T16:46:33Z",
+  "project": {
+    "name": "rsx",
+    "slug": "rsx-rs",
+    "docs_url": "https://rsx.rgoswami.me",
+    "repo": "rgbiotools/rsx-rs"
+  },
   "crates": {
     "rsxcore": {
       "name": "rsxcore",
@@ -7,19 +14,35 @@
       "downloads": 148,
       "recent_downloads": 53,
       "versions": 5,
-      "url": "https://crates.io/crates/rsxcore"
+      "url": "https://crates.io/crates/rsxcore",
+      "status": "ok",
+      "fetched_at": "2026-12-13T16:46:33Z"
     },
-    "rsx_cli": {
+    "rsx-cli": {
       "name": "rsx-cli",
       "latest_version": "0.3.1",
       "downloads": 62,
       "recent_downloads": 5,
       "versions": 4,
-      "url": "https://crates.io/crates/rsx-cli"
+      "url": "https://crates.io/crates/rsx-cli",
+      "status": "ok",
+      "fetched_at": "2026-12-13T16:46:33Z"
     }
   },
   "pypi": {
     "pyrsx": {
+      "pyrsx": {
+        "name": "pyrsx",
+        "url": "https://pypi.org/project/pyrsx/",
+        "latest_version": "0.3.1",
+        "releases": 9,
+        "last_day": 0,
+        "last_week": 22,
+        "last_month": 109,
+        "downloads": 1458,
+        "status": "ok",
+        "fetched_at": "2026-12-13T12:51:33Z"
+      },
       "name": "pyrsx",
       "url": "https://pypi.org/project/pyrsx/",
       "latest_version": "0.3.1",
@@ -29,17 +52,12 @@
       "last_month": 109,
       "downloads": 1458,
       "status": "ok",
-      "fetched_at": "2026-12-13T12:51:33Z"
-    },
-    "name": "pyrsx",
-    "url": "https://pypi.org/project/pyrsx/",
-    "latest_version": "0.3.1",
-    "releases": 9,
-    "last_day": 0,
-    "last_week": 22,
-    "last_month": 109,
-    "downloads": 1458
+      "fetched_at": "2026-12-13T16:46:33Z"
+    }
   },
+  "conda_forge": {},
+  "npm": {},
+  "cran": {},
   "github": {
     "repo": "rgbiotools/rsx-rs",
     "url": "https://github.com/rgbiotools/rsx-rs",
@@ -52,7 +70,7 @@
     "release_downloads": 196,
     "contributors": 1,
     "status": "ok",
-    "fetched_at": "2026-12-13T12:51:33Z"
+    "fetched_at": "2026-12-13T16:46:33Z"
   },
   "scholarly": {
     "works": [
@@ -65,7 +83,7 @@
         "openalex_citations": 0,
         "citations": 1,
         "status": "ok",
-        "fetched_at": "2026-12-13T12:51:33Z"
+        "fetched_at": "2026-12-13T16:46:33Z"
       }
     ],
     "zenodo": [
@@ -75,58 +93,73 @@
         "label": "Zenodo Concept Archive",
         "note": "(all versions incl. =20531539=)",
         "unique_downloads": 1029,
-        "unique_views": 550,
+        "unique_views": 551,
         "status": "ok",
-        "fetched_at": "2026-12-13T12:51:33Z"
+        "fetched_at": "2026-12-13T16:46:33Z"
       }
     ],
     "total_citations": 1,
     "zenodo_downloads": 1029,
     "zenodo_views": 551,
     "status": "ok",
-    "fetched_at": "2026-12-13T12:51:33Z",
-    "doi": "10.1186/s12859-026-06628-4",
-    "crossref_citations": 1,
-    "openalex_citations": 0
+    "fetched_at": "2026-12-13T16:46:33Z"
   },
   "antics": {
     "dashboard_url": "https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84",
     "widget_url": "https://antics-api.turtletech.us/d/9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b/widget",
-    "visitor_days_30d": 424,
-    "pageviews_30d": 601
+    "visitor_days_30d": 422,
+    "pageviews_30d": 597,
+    "mode": "dashboard",
+    "period": "30d",
+    "embed": false,
+    "domain": "rsx.rgoswami.me",
+    "visitor_days": 0,
+    "pageviews": 0,
+    "top_pages": [],
+    "top_sources": [],
+    "top_countries": [],
+    "status": "ok",
+    "fetched_at": "2026-12-13T16:46:33Z"
   },
-  "ecosystems": {
-    "eessi": {
-      "stack": "2026.06",
-      "module": "rsx/0.2.10-GCCcore-15.2.0",
-      "pr": "https://github.com/EESSI/software-layer/pull/1681",
-      "contributor": "Ruhila Goswami (@RuhiRG)"
+  "ecosystems": [
+    {
+      "channel": "EESSI 2026.06",
+      "artifact": "rsx/0.2.10-GCCcore-15.2.0",
+      "latest": "0.2.10",
+      "downloads_label": "HPC CVMFS",
+      "notes": "Contributed by Ruhila Goswami (EasyBuild #26973)",
+      "url": "https://github.com/EESSI/software-layer/pull/1681"
     },
-    "easybuild": {
-      "easyconfig": "rsx-0.2.10-GCCcore-15.2.0.eb",
-      "pr": "https://github.com/easybuilders/easybuild-easyconfigs/pull/26973",
-      "contributor": "Ruhila Goswami (@RuhiRG)"
-    },
-    "cran": {
-      "package": "rsxr",
-      "version": "0.2.0",
-      "tarball_mb": 3.5,
-      "status": "submission-ready"
+    {
+      "channel": "R (rsxr)",
+      "artifact": "In-process rsx.h bindings",
+      "latest": "0.2.0",
+      "downloads_label": "CRAN-ready",
+      "notes": "3.5 MB offline tarball, R CMD check --as-cran clean",
+      "url": "https://github.com/rgbiotools/rsx-rs/tree/main/rsx-r"
     }
-  },
+  ],
   "totals": {
     "all_downloads": 2893,
-    "crates_downloads": 210
+    "crates_downloads": 210,
+    "pypi_downloads": 1458,
+    "conda_forge_downloads": 0,
+    "github_release_downloads": 196,
+    "zenodo_downloads": 1029,
+    "citations": 1
   },
   "history": [
     {
       "date": "2026-12-13",
-      "crates_rsxcore": 148,
-      "crates_rsx_cli": 62,
-      "pypi_pyrsx": 1458,
+      "all_downloads": 2893,
+      "crates_downloads": 210,
+      "pypi_downloads": 1458,
+      "conda_forge_downloads": 0,
       "github_releases": 196,
       "github_stars": 4,
-      "all_downloads": 2893
+      "citations": 1,
+      "antics_visitor_days": 0,
+      "antics_pageviews": 0
     }
   ]
 }
