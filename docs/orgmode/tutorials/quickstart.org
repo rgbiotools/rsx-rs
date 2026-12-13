@@ -5,10 +5,38 @@
 
 * Installation
 
-** From source (recommended)
+** On HPC clusters via EESSI & EasyBuild
+
+=rsx= is part of the
+[[https://www.eessi.io/][European Environment for Scientific Software Installations (EESSI)]]
+(*2026.06* software layer, contributed by Ruhila Goswami in
+[[https://github.com/EESSI/software-layer/pull/1681][EESSI/software-layer#1681]]
+and
+[[https://github.com/easybuilders/easybuild-easyconfigs/pull/26973][easybuild-easyconfigs#26973]]).
+On any HPC system or VM mounting =/cvmfs/software.eessi.io=:
 
 #+begin_src bash
-git clone https://github.com/HaoZeke/rsx-rs.git
+source /cvmfs/software.eessi.io/versions/2026.06/init/bash
+module load rsx/0.2.10-GCCcore-15.2.0
+rsx --version
+#+end_src
+
+On clusters using EasyBuild directly:
+
+#+begin_src bash
+eb rsx-0.2.10-GCCcore-15.2.0.eb --robot
+#+end_src
+
+** From crates.io
+
+#+begin_src bash
+cargo install rsx-cli
+#+end_src
+
+** From source (recommended for native CPU tuning)
+
+#+begin_src bash
+git clone https://github.com/rgbiotools/rsx-rs.git
 cd rsx-rs
 cargo build --release
 # Binary at target/release/rsx
@@ -18,7 +46,7 @@ cargo build --release
 
 Pre-built binaries are available for Linux (x86_64, aarch64) and macOS
 (x86_64, arm64) from the
-[[https://github.com/HaoZeke/rsx-rs/releases][Releases page]]. On Windows,
+[[https://github.com/rgbiotools/rsx-rs/releases][Releases page]]. On Windows,
 build from source without the =map= feature (minimap2 is not available there).
 
 ** Via pixi
@@ -173,7 +201,7 @@ hardware; the biological results (marker counts and evidence grades) do not.
 ** R bindings (=rsxr=)
 
 #+begin_src r
-# pak::pak("HaoZeke/rsx-rs/rsx-r")  # needs cargo
+# pak::pak("rgbiotools/rsx-rs/rsx-r")  # needs cargo
 library(rsxr)
 rsx_version()
 mt <- marker_table("markers.tsv")

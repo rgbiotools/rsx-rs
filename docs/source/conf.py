@@ -42,7 +42,7 @@ html_baseurl = "https://rsx.rgoswami.me/"
 # Generated RST under docs/source/ stays gitignored (build artifact).
 html_context = {
     "source_type": "github",
-    "source_user": "HaoZeke",
+    "source_user": "rgbiotools",
     "source_repo": "rsx-rs",
     "source_version": "main",
     "source_docs_path": "/docs/orgmode/",
@@ -57,7 +57,7 @@ html_sidebars = {
 }
 
 html_theme_options = {
-    "github_url": "https://github.com/HaoZeke/rsx-rs",
+    "github_url": "https://github.com/rgbiotools/rsx-rs",
     "accent_color": "indigo",
     "dark_code": True,
     "globaltoc_expand_depth": 1,
@@ -89,6 +89,11 @@ html_theme_options = {
                     "url": "howto/r-integration",
                     "summary": "In-process rsxr and CLI subprocess",
                 },
+                {
+                    "title": "MCP Server",
+                    "url": "howto/mcp",
+                    "summary": "Stdio JSON-RPC 2.0 integration",
+                },
             ],
         },
         {
@@ -100,8 +105,10 @@ html_theme_options = {
             ],
         },
         {
-            "title": "Explain",
+            "title": "Project",
             "children": [
+                {"title": "News", "url": "news", "summary": "Releases, EESSI & milestones"},
+                {"title": "Usage stats", "url": "stats", "summary": "Downloads, citations & ecosystem"},
                 {"title": "Architecture", "url": "explanation/architecture"},
                 {"title": "Benchmarks", "url": "explanation/benchmarks"},
                 {"title": "Citation", "url": "explanation/citation"},
@@ -139,9 +146,46 @@ Rust API (``rsx_core``)
 """
 
 
+def _write_sitemap(app, exception):
+    if exception is not None or app.builder.name != "html":
+        return
+    import datetime
+    from pathlib import Path
+    from xml.sax.saxutils import escape
+
+    base = html_baseurl.rstrip("/") + "/"
+    outdir = Path(app.outdir)
+    skip = {"search.html", "genindex.html", "404.html"}
+    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    urls = []
+    for html_file in sorted(outdir.rglob("*.html")):
+        rel = html_file.relative_to(outdir).as_posix()
+        if rel in skip or rel.startswith("_"):
+            continue
+        loc = base if rel == "index.html" else base + rel
+        if rel == "index.html":
+            prio = "1.0"
+        elif "/" not in rel or rel.startswith(("tutorials/", "howto/", "reference/", "explanation/")):
+            prio = "0.8"
+        else:
+            prio = "0.5"
+        urls.append(
+            f"  <url><loc>{escape(loc)}</loc><lastmod>{today}</lastmod><priority>{prio}</priority></url>"
+        )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(urls)
+        + "\n</urlset>\n"
+    )
+    (outdir / "sitemap.xml").write_text(xml, encoding="utf-8")
+
+
 def setup(app):
     # priority > default so we load *after* doxyrest-pygments.css (which paints
     # many Pygments names #000 !important and wins on equal/earlier cascade).
     app.add_css_file("custom.css", priority=1000)
+    app.connect("build-finished", _write_sitemap)
 
-html_extra_path = ["robots.txt", "llms.txt", "llms-full.txt"]
+
+html_extra_path = ["robots.txt", "llms.txt", "llms-full.txt", "feed.xml"]

@@ -14,6 +14,6 @@ project a welcoming place for contributors of every background. Harassment and
 exclusionary behaviour are not tolerated.
 
 The full text and the contact for reporting concerns are in
-[[https://github.com/HaoZeke/rsx-rs/blob/main/CODE_OF_CONDUCT.md][CODE_OF_CONDUCT.md]].
+[[https://github.com/rgbiotools/rsx-rs/blob/main/CODE_OF_CONDUCT.md][CODE_OF_CONDUCT.md]].
 Contribution guidelines are in
-[[https://github.com/HaoZeke/rsx-rs/blob/main/CONTRIBUTING.md][CONTRIBUTING.md]].
+[[https://github.com/rgbiotools/rsx-rs/blob/main/CONTRIBUTING.md][CONTRIBUTING.md]].

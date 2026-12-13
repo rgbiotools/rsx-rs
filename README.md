@@ -7,13 +7,16 @@
 
 `rsx` builds a marker depth table from demultiplexed RAD-seq reads and tests markers for association with two groups named in a population map. The commands follow [RADSex](https://github.com/RomainFeron/RADSex) (`process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`) and add `merge`, `pca`, and `triage`. The library crate is `rsxcore`. The binary is `rsx` (`rsx-cli`). Python bindings are the `pyrsx` package.
 
-[![CI](https://github.com/HaoZeke/rsx-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/HaoZeke/rsx-rs/actions/workflows/ci.yml)
-[![Formal](https://github.com/HaoZeke/rsx-rs/actions/workflows/formal.yml/badge.svg)](https://github.com/HaoZeke/rsx-rs/actions/workflows/formal.yml)
-[![codecov](https://codecov.io/gh/HaoZeke/rsx-rs/graph/badge.svg)](https://app.codecov.io/gh/HaoZeke/rsx-rs)
+[![CI](https://github.com/rgbiotools/rsx-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/rgbiotools/rsx-rs/actions/workflows/ci.yml)
+[![Formal](https://github.com/rgbiotools/rsx-rs/actions/workflows/formal.yml/badge.svg)](https://github.com/rgbiotools/rsx-rs/actions/workflows/formal.yml)
+[![codecov](https://codecov.io/gh/rgbiotools/rsx-rs/graph/badge.svg)](https://app.codecov.io/gh/rgbiotools/rsx-rs)
 [![DOI](https://img.shields.io/badge/BMC%20Bioinformatics-10.1186%2Fs12859--026--06628--4-blue.svg)](https://doi.org/10.1186/s12859-026-06628-4)
 [![Documentation](https://img.shields.io/badge/docs-rsx.rgoswami.me-blue)](https://rsx.rgoswami.me)
 [![Crates.io](https://img.shields.io/crates/v/rsx-cli?label=crates.io)](https://crates.io/crates/rsx-cli)
 [![PyPI](https://img.shields.io/pypi/v/pyrsx)](https://pypi.org/project/pyrsx/)
+[![EESSI 2026.06](https://img.shields.io/badge/EESSI-2026.06-brightgreen)](https://github.com/EESSI/software-layer/pull/1681)
+[![MCP Server](https://img.shields.io/badge/MCP-rsx%20mcp-blueviolet)](https://rsx.rgoswami.me/howto/mcp.html)
+[![Usage Stats](https://img.shields.io/badge/stats-live%20dashboard-informational)](https://rsx.rgoswami.me/stats.html)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 Runtime comparisons with C++ RADSex are in the published *BMC Bioinformatics* (2026) paper cited below. Command output matches RADSex when the same groups are given.
@@ -25,6 +28,21 @@ The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), http
 ## Install
 
 Rust 1.88 or newer (edition 2024). The published binary is 0.3.1.
+
+### HPC (EESSI 2026.06 & EasyBuild)
+
+`rsx` is available on European HPC systems via [EESSI](https://www.eessi.io/) (**2026.06** software stack, contributed by Ruhila Goswami in [`EESSI/software-layer#1681`](https://github.com/EESSI/software-layer/pull/1681) and [`easybuilders/easybuild-easyconfigs#26973`](https://github.com/easybuilders/easybuild-easyconfigs/pull/26973)):
+
+```bash
+source /cvmfs/software.eessi.io/versions/2026.06/init/bash
+module load rsx/0.2.10-GCCcore-15.2.0
+```
+
+### crates.io
+
+```bash
+cargo install rsx-cli
+```
 
 ### GitHub release
 
@@ -38,7 +56,7 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/rgbiotools/rsx-rs/relea
 ### From source
 
 ```bash
-git clone https://github.com/HaoZeke/rsx-rs.git
+git clone https://github.com/rgbiotools/rsx-rs.git
 cd rsx-rs
 cargo build --release
 # binary: target/release/rsx
@@ -307,7 +325,12 @@ When `--reproducibility-archive` is set, these errors are recorded on the archiv
 
 ## Documentation
 
-Command reference, tutorials, and the memory table: https://rsx.rgoswami.me
+Command reference, tutorials, project news, live adoption stats, and the memory table: https://rsx.rgoswami.me
+
+- **Project News & Atom feed**: https://rsx.rgoswami.me/news.html (`feed.xml`)
+- **Usage & Adoption Statistics**: https://rsx.rgoswami.me/stats.html (`_static/stats.json`)
+- **LLM Discovery**: https://rsx.rgoswami.me/llms.txt and https://rsx.rgoswami.me/llms-full.txt
+- **MCP Server (`rsx mcp`)**: built-in stdio JSON-RPC 2.0 Model Context Protocol server (`"command": "rsx", "args": ["mcp"]` — see https://rsx.rgoswami.me/howto/mcp.html)
 
 Library docs for the current tree: `cargo doc --open -p rsxcore --no-deps`.
 

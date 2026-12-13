@@ -1,0 +1,84 @@
+{
+  "updated_utc": "2026-12-13T11:53:58Z",
+  "crates": {
+    "rsxcore": {
+      "name": "rsxcore",
+      "latest_version": "0.3.1",
+      "downloads": 132,
+      "recent_downloads": 37,
+      "versions": 5,
+      "url": "https://crates.io/crates/rsxcore"
+    },
+    "rsx_cli": {
+      "name": "rsx-cli",
+      "latest_version": "0.3.1",
+      "downloads": 60,
+      "recent_downloads": 3,
+      "versions": 4,
+      "url": "https://crates.io/crates/rsx-cli"
+    }
+  },
+  "pypi": {
+    "name": "pyrsx",
+    "url": "https://pypi.org/project/pyrsx/",
+    "latest_version": "0.3.1",
+    "releases": 9,
+    "last_day": 0,
+    "last_week": 22,
+    "last_month": 109,
+    "downloads": 1458
+  },
+  "github": {
+    "repo": "rgbiotools/rsx-rs",
+    "url": "https://github.com/rgbiotools/rsx-rs",
+    "stars": 4,
+    "forks": 0,
+    "watchers": 0,
+    "open_issues": 0,
+    "release_count": 7,
+    "latest_tag": "v0.3.1",
+    "release_downloads": 196,
+    "contributors": 1
+  },
+  "scholarly": {
+    "doi": "10.1186/s12859-026-06628-4",
+    "crossref_citations": 1,
+    "openalex_citations": 0,
+    "zenodo_downloads": 1029,
+    "zenodo_views": 550
+  },
+  "ecosystems": {
+    "eessi": {
+      "stack": "2026.06",
+      "module": "rsx/0.2.10-GCCcore-15.2.0",
+      "pr": "https://github.com/EESSI/software-layer/pull/1681",
+      "contributor": "Ruhila Goswami (@RuhiRG)"
+    },
+    "easybuild": {
+      "easyconfig": "rsx-0.2.10-GCCcore-15.2.0.eb",
+      "pr": "https://github.com/easybuilders/easybuild-easyconfigs/pull/26973",
+      "contributor": "Ruhila Goswami (@RuhiRG)"
+    },
+    "cran": {
+      "package": "rsxr",
+      "version": "0.2.0",
+      "tarball_mb": 3.5,
+      "status": "submission-ready"
+    }
+  },
+  "totals": {
+    "all_downloads": 2875,
+    "crates_downloads": 192
+  },
+  "history": [
+    {
+      "date": "2026-12-13",
+      "crates_rsxcore": 132,
+      "crates_rsx_cli": 60,
+      "pypi_pyrsx": 1458,
+      "github_releases": 196,
+      "github_stars": 4,
+      "all_downloads": 2875
+    }
+  ]
+}

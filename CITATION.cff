@@ -9,7 +9,7 @@ authors:
   - family-names: "Goswami"
     given-names: "Ruhila"
     orcid: "https://orcid.org/0000-0002-5443-9356"
-repository-code: "https://github.com/HaoZeke/rsx-rs"
+repository-code: "https://github.com/rgbiotools/rsx-rs"
 url: "https://rsx.rgoswami.me"
 license: GPL-3.0-or-later
 version: "0.3.1"

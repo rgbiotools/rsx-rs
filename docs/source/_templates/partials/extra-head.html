@@ -1,3 +1,95 @@
+<!-- Discovery & syndication -->
+<link rel="alternate" type="text/plain" href="https://rsx.rgoswami.me/llms.txt" title="LLMs summary" />
+<link rel="alternate" type="application/atom+xml" href="https://rsx.rgoswami.me/feed.xml" title="rsx-rs Project News" />
+
+<!-- Structured data (Schema.org SoftwareSourceCode + ScholarlyArticle) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://rsx.rgoswami.me/#software",
+      "name": "rsx-rs",
+      "alternateName": ["rsx", "rsxcore", "pyrsx", "rsxr"],
+      "description": "High-performance bounded-memory streaming Rust toolkit for RAD-seq sex determination, RADSex-compatible TSV workflows, Bayesian marker evidence, exact contingency-lattice and Ozaki arithmetic, built-in MCP server, and native Python (pyrsx), R (rsxr), and C (rsx.h) bindings.",
+      "url": "https://rsx.rgoswami.me/",
+      "codeRepository": "https://github.com/rgbiotools/rsx-rs",
+      "downloadUrl": "https://github.com/rgbiotools/rsx-rs/releases",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "version": "{{ release }}",
+      "programmingLanguage": ["Rust", "Python", "R", "C"],
+      "operatingSystem": ["Linux", "macOS", "Windows"],
+      "applicationCategory": "Bioinformatics",
+      "keywords": [
+        "RAD-seq",
+        "sex determination",
+        "RADSex",
+        "bioinformatics",
+        "genomics",
+        "Rust",
+        "Bayesian inference",
+        "streaming algorithms",
+        "EESSI",
+        "Model Context Protocol"
+      ],
+      "author": [
+        {
+          "@type": "Person",
+          "name": "Rohit Goswami",
+          "identifier": "https://orcid.org/0000-0002-2393-8056",
+          "url": "https://rgoswami.me"
+        },
+        {
+          "@type": "Person",
+          "name": "Ruhila Goswami",
+          "identifier": "https://orcid.org/0000-0002-5443-9356"
+        }
+      ],
+      "sameAs": [
+        "https://github.com/rgbiotools/rsx-rs",
+        "https://crates.io/crates/rsx-cli",
+        "https://crates.io/crates/rsxcore",
+        "https://pypi.org/project/pyrsx/",
+        "https://doi.org/10.5281/zenodo.20531538"
+      ],
+      "citation": {
+        "@id": "https://doi.org/10.1186/s12859-026-06628-4"
+      }
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "@id": "https://doi.org/10.1186/s12859-026-06628-4",
+      "headline": "rsx: a high-performance streaming toolkit for RAD-seq sex determination",
+      "datePublished": "2026",
+      "isPartOf": {
+        "@type": "Periodical",
+        "name": "BMC Bioinformatics"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "BioMed Central"
+      },
+      "author": [
+        {
+          "@type": "Person",
+          "name": "Rohit Goswami",
+          "identifier": "https://orcid.org/0000-0002-2393-8056"
+        },
+        {
+          "@type": "Person",
+          "name": "Ruhila Goswami",
+          "identifier": "https://orcid.org/0000-0002-5443-9356"
+        }
+      ],
+      "identifier": "https://doi.org/10.1186/s12859-026-06628-4",
+      "url": "https://doi.org/10.1186/s12859-026-06628-4",
+      "sameAs": "https://arxiv.org/abs/2606.06434"
+    }
+  ]
+}
+</script>
+
 <!-- Antics analytics -->
 <script defer src="https://antics-api.turtletech.us/antics.js"></script>
 <script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>rsx-rs Project News</title>
+  <subtitle>Release notes, HPC distribution milestones (EESSI/EasyBuild), and publications for rsx-rs.</subtitle>
+  <link href="https://rsx.rgoswami.me/feed.xml" rel="self" type="application/atom+xml"/>
+  <link href="https://rsx.rgoswami.me/news.html" rel="alternate" type="text/html"/>
+  <id>https://rsx.rgoswami.me/feed.xml</id>
+  <updated>2026-12-13T10:00:00Z</updated>
+  <author>
+    <name>Rohit Goswami and Ruhila Goswami</name>
+    <uri>https://github.com/rgbiotools/rsx-rs</uri>
+  </author>
+
+  <entry>
+    <title>rsx v0.3.1: CRAN-ready rsxr (&lt; 5 MB), crates.io lockstep, built-in MCP server, and adoption stats</title>
+    <link href="https://rsx.rgoswami.me/news.html"/>
+    <id>urn:rsx-rs:news:2026-12-13-v0.3.1</id>
+    <updated>2026-12-13T10:00:00Z</updated>
+    <summary>Lean rsxcore dependency tree shrinks the offline-vendored rsxr CRAN source tarball to 3.5 MB, adds lockstep crates.io/PyPI releases, ships a built-in stdio MCP server (rsx mcp), and launches a live usage statistics dashboard.</summary>
+  </entry>
+
+  <entry>
+    <title>rsx added to EESSI 2026.06 and EasyBuild by Ruhila Goswami</title>
+    <link href="https://github.com/EESSI/software-layer/pull/1681"/>
+    <id>urn:rsx-rs:news:2026-09-30-eessi</id>
+    <updated>2026-09-30T05:38:23Z</updated>
+    <summary>Ruhila Goswami (@RuhiRG) added rsx to EasyBuild (easybuild-easyconfigs#26973) and EESSI 2026.06 (EESSI/software-layer#1681) during the Trinity College Dublin EESSI hackathon, enabling zero-compile module load rsx on European HPC clusters.</summary>
+  </entry>
+
+  <entry>
+    <title>rsx published in BMC Bioinformatics (2026)</title>
+    <link href="https://doi.org/10.1186/s12859-026-06628-4"/>
+    <id>urn:rsx-rs:news:2026-09-01-bmc-bioinformatics</id>
+    <updated>2026-09-01T00:00:00Z</updated>
+    <summary>Goswami R &amp; Goswami R (2026), rsx: a high-performance streaming toolkit for RAD-seq sex determination, published in BMC Bioinformatics with full Zenodo reproducibility archives.</summary>
+  </entry>
+</feed>

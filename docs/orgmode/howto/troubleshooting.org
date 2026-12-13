@@ -61,7 +61,7 @@ female-biased markers as candidate W-linked under ZW.
 
 * Reporting a problem
 
-Open an issue on [[https://github.com/HaoZeke/rsx-rs][GitHub]] with the command,
+Open an issue on [[https://github.com/rgbiotools/rsx-rs][GitHub]] with the command,
 the input shape (individuals, markers, depth), and the exact message. For
 reproducibility questions, point to the
 [[https://doi.org/10.5281/zenodo.20531539][Zenodo archive]].

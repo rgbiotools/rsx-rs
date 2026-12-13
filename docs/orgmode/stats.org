@@ -1,0 +1,86 @@
+#+OPTIONS: author:nil
+#+TITLE: Usage & Adoption Statistics
+#+AUTHOR: Rohit Goswami, Ruhila Goswami
+
+Public, aggregate adoption and distribution metrics for ~rsx~ refreshed
+automatically each week from public registry and scholarly APIs. Machine-readable
+snapshot (including longitudinal history):
+[[https://rsx.rgoswami.me/_static/stats.json][stats.json]].
+
+#+begin_export rst
+.. note::
+
+   **Privacy guarantee**: ``rsx`` binaries, ``rsxcore``, ``pyrsx``, and ``rsxr``
+   contain **zero** runtime telemetry and never phone home. All figures below
+   come exclusively from public package registries, GitHub Releases, and
+   open bibliographic indexes. EESSI/EasyBuild HPC module loads are not
+   centrally tracked and are therefore understated in raw download totals.
+
+.. grid:: 1 2 4 4
+   :gutter: 2
+
+   .. grid-item-card:: Total Downloads
+      :text-align: center
+
+      **2,875**
+
+      crates.io + PyPI + GitHub + Zenodo
+
+   .. grid-item-card:: GitHub Community
+      :text-align: center
+
+      **4 stars · 0 forks**
+
+      7 releases (v0.3.1)
+
+   .. grid-item-card:: Scholarly Citations
+      :text-align: center
+
+      **1**
+
+      *BMC Bioinformatics* (2026)
+
+   .. grid-item-card:: HPC & Ecosystems
+      :text-align: center
+
+      **6 channels**
+
+      crates.io · PyPI · EESSI · EasyBuild · GitHub · R
+
+.. figure:: /_static/figures/adoption_summary.svg
+   :alt: Bar chart of rsx-rs cumulative downloads across crates.io, PyPI, GitHub Releases, and Zenodo
+   :align: center
+   :width: 100%
+
+   Cumulative tracked downloads as of 2026-12-13 UTC (updated weekly via GitHub Actions).
+#+end_export
+
+* Package Registries & Releases
+
+| Channel | Package / Artifact | Latest | Total Downloads | Recent / Notes |
+|---------+--------------------+--------+-----------------+----------------|
+| [[https://crates.io/crates/rsxcore][crates.io (core)]] | =rsxcore= (Rust + C core) | =0.3.1= | 132 | 37 (90d) · 5 versions |
+| [[https://crates.io/crates/rsx-cli][crates.io (CLI)]] | =rsx-cli= (=rsx= binary) | =0.3.1= | 60 | 3 (90d) · 4 versions |
+| [[https://pypi.org/project/pyrsx/][PyPI]] | =pyrsx= (Python wheels) | =0.3.1= | 1,458 | 109 (30d) · 9 releases |
+| [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]] | Prebuilt binaries & installers | =v0.3.1= | 196 | 7 tagged releases |
+| [[https://github.com/EESSI/software-layer/pull/1681][EESSI 2026.06]] | =rsx/0.2.10-GCCcore-15.2.0= | =0.2.10= | HPC CVMFS | Contributed by Ruhila Goswami ([[https://github.com/easybuilders/easybuild-easyconfigs/pull/26973][EasyBuild #26973]]) |
+| [[https://github.com/rgbiotools/rsx-rs/tree/main/rsx-r][R (=rsxr=)]] | In-process =rsx.h= bindings | =0.2.0= | CRAN-ready | 3.5 MB offline tarball, =R CMD check --as-cran= clean |
+
+* Scholarly Impact & Reproducibility Archives
+
+| Source | Identifier | Citations / Downloads | Views / Notes |
+|--------+------------+-----------------------+---------------|
+| *BMC Bioinformatics* (2026) | [[https://doi.org/10.1186/s12859-026-06628-4][doi:10.1186/s12859-026-06628-4]] | 1 (Crossref) / 0 (OpenAlex) | Peer-reviewed reference article |
+| Zenodo Concept Archive | [[https://doi.org/10.5281/zenodo.20531538][doi:10.5281/zenodo.20531538]] | 1,029 unique downloads | 550 unique views (all versions incl. =20531539=) |
+
+* Documentation Traffic
+
+Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting
+[[https://antics.turtletech.us/][Antics]] analytics (outbound link clicks and
+aggregate pageviews only; no cookies, no cross-site tracking).
+
+* Updating These Statistics
+
+This page and =docs/source/_static/stats.json= are regenerated automatically
+every Monday by =.github/workflows/update_stats.yml= using
+=scripts/fetch_stats.py=. Last updated: *2026-12-13T11:53:58Z*.

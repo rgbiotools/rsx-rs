@@ -2,6 +2,31 @@
 
 All notable changes to rsx-rs are documented here.
 
+## [Unreleased]
+
+### Added
+- **Built-in MCP server (`rsx mcp`)**: zero-dependency stdio JSON-RPC 2.0
+  Model Context Protocol server in `rsx-cli` exposing inspection and analysis
+  tools (`rsx_version`, `rsx_inspect_popmap`, `rsx_inspect_markers_header`,
+  `rsx_validate_profile`, `rsx_run_freq`, `rsx_run_depth`, `rsx_run_distrib`,
+  `rsx_run_signif`, `rsx_run_triage`, `rsx_run_pca`), documentation resources,
+  and guided bioinformatics prompts for any MCP-compatible client.
+- **Project News, Atom feed & live Usage Statistics page**: added
+  `docs/orgmode/news.org` (`feed.xml`), `docs/orgmode/stats.org` backed by
+  `scripts/fetch_stats.py` and a weekly SHA-pinned refresh workflow, documenting
+  downloads (crates.io, PyPI, GitHub Releases), citations, and HPC distribution.
+- **HPC / EESSI & EasyBuild documentation**: documented `rsx` availability in
+  the European Environment for Scientific Software Installations (**EESSI
+  2026.06**, [`EESSI/software-layer#1681`](https://github.com/EESSI/software-layer/pull/1681),
+  merged 2026-09-30) and **EasyBuild**
+  ([`easybuilders/easybuild-easyconfigs#26973`](https://github.com/easybuilders/easybuild-easyconfigs/pull/26973),
+  merged 2026-09-29), contributed by Ruhila Goswami (`@RuhiRG`) during the
+  Trinity College Dublin EESSI hackathon.
+- **SEO, LLM discovery & project health**: auto-generated `sitemap.xml`,
+  Schema.org JSON-LD (`SoftwareSourceCode` + `ScholarlyArticle`), updated
+  `llms.txt` / `llms-full.txt` / `context7.json`, root `codemeta.json`,
+  `.github/dependabot.yml`, and `.github/ISSUE_TEMPLATE/config.yml`.
+
 ## [0.3.1] - 2026-12-13
 
 ### Changed

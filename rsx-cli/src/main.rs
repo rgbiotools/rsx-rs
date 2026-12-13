@@ -17,6 +17,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use rsx_core::commands;
 use rsx_core::run_profile::{self, CommandProfile, RunProfile};
 
+mod mcp;
 mod profile_args;
 mod repro_archive;
 
@@ -690,6 +691,14 @@ Creates OUTPUT_DIR and writes:
         #[arg(long = "backend", default_value = "cpu", value_name = "BACKEND")]
         backend: String,
     },
+
+    /// Run a stdio JSON-RPC 2.0 Model Context Protocol (MCP) server.
+    #[command(after_help = "\
+Speaks newline-delimited JSON-RPC 2.0 over stdin/stdout (MCP 2025-11-25).
+Exposes inspection and analysis tools (popmap/header inspection, profile
+validation, freq, depth, distrib, signif, triage, pca), documentation
+resources, and guided RAD-seq analysis prompts.")]
+    Mcp,
 }
 
 fn extract_groups(
@@ -742,6 +751,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err(error);
         }
     };
+
+    if matches!(cli.command, Commands::Mcp) {
+        return mcp::run_stdio();
+    }
+
     let hydrated = resolved_run_profile(&cli)?;
     write_hydrated_profile(&hydrated)?;
     let input_profile = match &cli.profile {
@@ -1032,6 +1046,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 backend,
             })
         }
+
+        Commands::Mcp => unreachable!("Commands::Mcp is dispatched before run profile hydration"),
     };
 
     if let Some(path) = &archive_path {
@@ -1329,6 +1345,11 @@ fn resolved_run_profile(cli: &Cli) -> Result<RunProfile, Box<dyn std::error::Err
             min_depth: *min_depth,
             components: *components,
         }),
+        Commands::Mcp => {
+            return Err(
+                "mcp is an interactive server and cannot be serialized as a run profile".into(),
+            );
+        }
     };
     Ok(RunProfile {
         schema_version: 1,

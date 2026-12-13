@@ -39,7 +39,16 @@ Publications, theses, and reproducibility packages that use ~rsx~.
   clones ~rsx~ at the tagged release, builds it alongside the C++ RADSex
   v1.2.0 reference, and replays the full literature benchmark matrix.
 
+* HPC & Software Distributions
+
+- *EESSI (European Environment for Scientific Software Installations)* ::
+  Included in the *2026.06* software stack
+  ([[https://github.com/EESSI/software-layer/pull/1681][EESSI/software-layer#1681]],
+  contributed by Ruhila Goswami at the Trinity College Dublin EESSI hackathon)
+  and *EasyBuild*
+  ([[https://github.com/easybuilders/easybuild-easyconfigs/pull/26973][easybuild-easyconfigs#26973]]).
+
 * Add your work
 
 Using ~rsx~ in a paper, thesis, or pipeline? Open a pull request adding it
-here, or file an issue on [[https://github.com/HaoZeke/rsx-rs][GitHub]].
+here, or file an issue on [[https://github.com/rgbiotools/rsx-rs][GitHub]].

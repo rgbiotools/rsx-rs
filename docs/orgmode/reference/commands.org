@@ -272,3 +272,22 @@ Use cases:
 
 See =scripts/sympy/tucker_covariance_proof.py= for the mathematical
 proof that this gives exact Tucker mode-2 factors.
+
+* mcp
+
+Run a built-in stdio JSON-RPC 2.0 Model Context Protocol (MCP) server for
+AI-assisted RAD-seq inspection and analysis.
+
+#+begin_src bash
+rsx mcp
+#+end_src
+
+Speaks newline-delimited JSON-RPC 2.0 on =stdin=/=stdout= (MCP =2025-11-25=)
+and exposes tools (=rsx_version=, =rsx_inspect_popmap=,
+=rsx_inspect_markers_header=, =rsx_validate_profile=, =rsx_run_freq=,
+=rsx_run_depth=, =rsx_run_distrib=, =rsx_run_signif=, =rsx_run_triage=,
+=rsx_run_pca=), documentation resources, and guided analysis prompts.
+
+#+begin_export rst
+See :doc:`../howto/mcp` for JSON/TOML stdio client configuration and the full tool catalog.
+#+end_export

@@ -34,10 +34,10 @@ classifiers = [
 plot = ["plotnine>=0.12"]
 
 [project.urls]
-Homepage = "https://github.com/HaoZeke/rsx-rs"
-Repository = "https://github.com/HaoZeke/rsx-rs"
+Homepage = "https://github.com/rgbiotools/rsx-rs"
+Repository = "https://github.com/rgbiotools/rsx-rs"
 Documentation = "https://rsx.rgoswami.me"
-"Bug Tracker" = "https://github.com/HaoZeke/rsx-rs/issues"
+"Bug Tracker" = "https://github.com/rgbiotools/rsx-rs/issues"
 "Paper" = "https://doi.org/10.1186/s12859-026-06628-4"
 "Preprint" = "https://arxiv.org/abs/2606.06434"
 "Zenodo (software)" = "https://doi.org/10.5281/zenodo.20531538"

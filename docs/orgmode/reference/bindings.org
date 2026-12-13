@@ -36,7 +36,7 @@ install it, and a side-by-side "run triage" example.
      - this page + package README
    * - R
      - ``rsxr`` in monorepo ``rsx-r/``
-     - ``pak::pak("HaoZeke/rsx-rs/rsx-r")``
+     - ``pak::pak("rgbiotools/rsx-rs/rsx-r")``
      - yes (C API + ``.Call``)
      - this page + ``rsx-r/README.md``
    * - C / C++
@@ -168,10 +168,10 @@ See the =rsx-python/= tree and PyPI project page for the full surface
 
 #+begin_src r
 # pak
-pak::pak("HaoZeke/rsx-rs/rsx-r")
+pak::pak("rgbiotools/rsx-rs/rsx-r")
 
 # remotes
-remotes::install_github("HaoZeke/rsx-rs", subdir = "rsx-r")
+remotes::install_github("rgbiotools/rsx-rs", subdir = "rsx-r")
 #+end_src
 
 Requirements: a Rust toolchain (=cargo= / =rustc=; see =Config/rsxr/MSRV= in

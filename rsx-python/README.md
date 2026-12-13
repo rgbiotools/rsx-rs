@@ -1,6 +1,6 @@
 # pyrsx
 
-Python bindings for [rsx](https://github.com/HaoZeke/rsx-rs): a high-performance streaming toolkit for RAD-seq sex determination published in *BMC Bioinformatics* (2026), [doi:10.1186/s12859-026-06628-4](https://doi.org/10.1186/s12859-026-06628-4).
+Python bindings for [rsx](https://github.com/rgbiotools/rsx-rs): a high-performance streaming toolkit for RAD-seq sex determination published in *BMC Bioinformatics* (2026), [doi:10.1186/s12859-026-06628-4](https://doi.org/10.1186/s12859-026-06628-4).
 
 ## Installation
 

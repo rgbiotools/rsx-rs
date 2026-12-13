@@ -1,7 +1,7 @@
 {
     "version": 1,
     "project": "rsx-rs",
-    "project_url": "https://github.com/HaoZeke/rsx-rs",
+    "project_url": "https://github.com/rgbiotools/rsx-rs",
     "repo": ".",
     "environment_type": "existing",
     "benchmark_dir": "benchmarks",

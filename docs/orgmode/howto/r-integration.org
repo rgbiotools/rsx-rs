@@ -10,8 +10,8 @@ Two ways to use rsx from R: the *in-process* =rsxr= package (preferred), or
 Install from the monorepo subdirectory (needs =cargo=; see =rsx-r/README.md=):
 
 #+begin_src r
-pak::pak("HaoZeke/rsx-rs/rsx-r")
-# or: remotes::install_github("HaoZeke/rsx-rs", subdir = "rsx-r")
+pak::pak("rgbiotools/rsx-rs/rsx-r")
+# or: remotes::install_github("rgbiotools/rsx-rs", subdir = "rsx-r")
 library(rsxr)
 rsx_version()
 #+end_src

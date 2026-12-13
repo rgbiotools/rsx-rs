@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation & Quickstart
+    url: https://rsx.rgoswami.me/
+    about: Command reference, Python/R/C bindings, EESSI HPC setup, and MCP guide.
+  - name: GitHub Discussions (Questions & Biological Workflows)
+    url: https://github.com/rgbiotools/rsx-rs/discussions
+    about: Ask questions about RAD-seq pipelines, Bayesian triage, or HPC usage.
+  - name: Security Policy
+    url: https://github.com/rgbiotools/rsx-rs/blob/main/SECURITY.md
+    about: Report security vulnerabilities privately instead of opening a public issue.
+  - name: Citation & BMC Bioinformatics Paper
+    url: https://doi.org/10.1186/s12859-026-06628-4
+    about: Reference publication and Zenodo reproducibility archives.

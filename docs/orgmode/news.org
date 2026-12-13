@@ -1,0 +1,78 @@
+#+OPTIONS: author:nil
+#+TITLE: Project News & Milestones
+#+AUTHOR: Rohit Goswami, Ruhila Goswami
+
+Release highlights, HPC distribution milestones, publications, and ecosystem
+updates for ~rsx~. Subscribe via the [[https://rsx.rgoswami.me/feed.xml][Atom feed]]
+or watch releases on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub]].
+
+* December 2026 — v0.3.1: CRAN-ready =rsxr= (< 5 MB), crates.io lockstep, MCP server & adoption stats
+
+- *Lean =rsxcore= & CRAN compliance* :: Dropped unused bzip2/lzma/zstd C
+  backends from =needletail= (gzip handled directly via =flate2=) and made
+  =tempfile= optional, shrinking the offline-vendored =rsxr= CRAN source
+  tarball from 8.1 MB down to *3.5 MB* (63 crates) with a clean offline
+  =R CMD check --as-cran=.
+- *Lockstep publishing* :: =rsxcore= and =rsx-cli= are both live on
+  [[https://crates.io/crates/rsx-cli][crates.io]], =pyrsx= is live on
+  [[https://pypi.org/project/pyrsx/][PyPI]], and pre-built binaries are
+  available on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]].
+- *Built-in MCP server (=rsx mcp=)* :: Added a zero-dependency stdio JSON-RPC
+  2.0 Model Context Protocol server directly in =rsx-cli=, exposing inspection
+  and analysis tools, documentation resources, and guided bioinformatics
+  prompts for MCP-compatible editors and research assistants (see
+  #+begin_export rst
+  :doc:`howto/mcp`
+  #+end_export
+  ).
+- *Public adoption dashboard* :: Added an automatically refreshed
+  #+begin_export rst
+  :doc:`stats`
+  #+end_export
+  page aggregating crates.io, PyPI, GitHub, EESSI, and citation metrics.
+
+* December 2026 — v0.3.0: Exact histogram medians, lattice weighted-BH FDR, Ozaki arithmetic & formal proofs
+
+- Replaced external-sort medians in =depth= with a single-pass parallel
+  =O(n_individuals)= two-tier exact =u16= histogram.
+- Added =O(n_individuals^2)= lattice weighted Benjamini–Hochberg FDR in
+  =signif=, sparse-adaptive parallel exact =u64= PCA Gram matrices with
+  broken-stick dimensionality diagnostics, and Ozaki exact slice / Scheme II
+  kernels backed by Lean 4, Sollya 8.0, SymPy, and TLA+ proofs in =formal/=.
+
+* September 2026 — =rsx= added to EESSI (2026.06) and EasyBuild
+
+- *European Environment for Scientific Software Installations (EESSI)* ::
+  Ruhila Goswami ([[https://github.com/RuhiRG][@RuhiRG]]) contributed the
+  EasyBuild recipe
+  ([[https://github.com/easybuilders/easybuild-easyconfigs/pull/26973][easybuild-easyconfigs#26973]],
+  merged 2026-09-29) and added =rsx= to the *EESSI 2026.06* software stack
+  ([[https://github.com/EESSI/software-layer/pull/1681][EESSI/software-layer#1681]],
+  merged 2026-09-30) during the EESSI hackathon at Trinity College Dublin.
+- On any HPC cluster, cloud VM, or workstation mounting CVMFS
+  =/cvmfs/software.eessi.io=, =rsx= is now available immediately with no
+  compilation:
+
+#+begin_src bash
+source /cvmfs/software.eessi.io/versions/2026.06/init/bash
+module load rsx/0.2.10-GCCcore-15.2.0
+rsx --version
+#+end_src
+
+* September 2026 — Published in /BMC Bioinformatics/
+
+- Goswami, R. & Goswami, R. (2026). /rsx: a high-performance streaming toolkit
+  for RAD-seq sex determination/. *BMC Bioinformatics*,
+  [[https://doi.org/10.1186/s12859-026-06628-4][doi:10.1186/s12859-026-06628-4]]
+  (preprint: [[https://arxiv.org/abs/2606.06434][arXiv:2606.06434]]).
+- Companion Zenodo archives: software
+  [[https://doi.org/10.5281/zenodo.20531538][10.5281/zenodo.20531538]] and full
+  reproducibility workflow
+  [[https://doi.org/10.5281/zenodo.20531539][10.5281/zenodo.20531539]].
+
+* 2026 — M.Sc. Thesis using =rsx=
+
+- Ruhila Goswami completed her M.Sc. thesis at the University of Iceland
+  ([[https://hdl.handle.net/1946/53180][hdl.handle.net/1946/53180]]), applying
+  =rsx= to map /sdY/ sex-chromosome architecture across Icelandic /Salmo trutta/
+  and /Salvelinus alpinus/ populations and sympatric morphs.

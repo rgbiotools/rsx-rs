@@ -5,15 +5,20 @@
 
 
 The authoritative, per-release changelog is
-[[https://github.com/HaoZeke/rsx-rs/blob/main/CHANGELOG.md][CHANGELOG.md]] (Keep
+[[https://github.com/rgbiotools/rsx-rs/blob/main/CHANGELOG.md][CHANGELOG.md]] (Keep
 a Changelog format). Tagged releases with prebuilt Linux and macOS binaries are
-on the [[https://github.com/HaoZeke/rsx-rs/releases][GitHub releases page]], and
+on the [[https://github.com/rgbiotools/rsx-rs/releases][GitHub releases page]], and
 the library and CLI are versioned on
-[[https://crates.io/crates/rsx-cli][crates.io]] (=rsxcore=, =rsx-cli=) and
-[[https://pypi.org/project/pyrsx/][PyPI]] (=pyrsx=).
+[[https://crates.io/crates/rsx-cli][crates.io]] (=rsxcore=, =rsx-cli=),
+[[https://pypi.org/project/pyrsx/][PyPI]] (=pyrsx=), and *EESSI 2026.06*
+([[https://github.com/EESSI/software-layer/pull/1681][EESSI/software-layer#1681]]).
 
 * Recent releases
 
+- *Unreleased* -- Built-in stdio MCP server (=rsx mcp=), Project News + Atom
+  feed, live Adoption & Usage Statistics page (=stats.html=), auto-generated
+  =sitemap.xml= + Schema.org JSON-LD, root =codemeta.json=, and EESSI /
+  EasyBuild HPC documentation.
 - *0.3.1* -- Lean =rsxcore= dependency tree (drops unused bzip2/lzma/zstd C
   backends and required =tempfile=/=windows-sys=/=rustix= so the vendored
   =rsxr= CRAN tarball stays well under 5 MB), standalone =rsx-cli= crates.io
@@ -51,5 +56,5 @@ the library and CLI are versioned on
 - *0.2.0* -- Bayesian marker-evidence layer, Python/C bindings, bounded-memory
   streaming across the command set.
 
-See [[https://github.com/HaoZeke/rsx-rs/blob/main/CHANGELOG.md][CHANGELOG.md]]
+See [[https://github.com/rgbiotools/rsx-rs/blob/main/CHANGELOG.md][CHANGELOG.md]]
 for the complete history.

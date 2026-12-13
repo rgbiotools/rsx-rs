@@ -28,7 +28,7 @@ exclude = [
   # Edit-this-page / view-source targets main RST under docs/source/, which is
   # generated from docs/orgmode/ and gitignored (same pattern as LODE readcon-core
   # excluding blob links during CI). Canonical narrative is docs/orgmode/.
-  '^https://github\.com/HaoZeke/rsx-rs/blob/',
+  '^https://github\.com/rgbiotools/rsx-rs/blob/',
   # Live site lags deploy; CI checks local HTML. Remote may 404 for new pages.
   '^https://rsx\.rgoswami\.me/',
   # Theme / analytics vendor (Shibuya / TurtleTech antics); not content links.

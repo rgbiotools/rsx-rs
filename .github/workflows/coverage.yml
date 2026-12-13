@@ -1,6 +1,6 @@
 # Multi-language coverage for Codecov (rust / python / r flags).
 #
-# Live dashboard: https://app.codecov.io/gh/HaoZeke/rsx-rs
+# Live dashboard: https://app.codecov.io/gh/rgbiotools/rsx-rs
 #
 # Auth: Codecov GitHub App OIDC (use_oidc: true). Optional CODECOV_TOKEN is
 # also passed for accounts that still use upload tokens. fail_ci_if_error:

@@ -1,5 +1,5 @@
 # Codecov config for rsx-rs multi-language coverage.
-# Dashboard: https://app.codecov.io/gh/HaoZeke/rsx-rs
+# Dashboard: https://app.codecov.io/gh/rgbiotools/rsx-rs
 # Uploads use OIDC (Codecov GitHub App) via .github/workflows/coverage.yml.
 
 codecov:

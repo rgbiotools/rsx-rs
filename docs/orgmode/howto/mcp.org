@@ -1,0 +1,81 @@
+#+OPTIONS: author:nil
+#+TITLE: Model Context Protocol (MCP) Server
+#+AUTHOR: Rohit Goswami, Ruhila Goswami
+
+=rsx-cli= ships a built-in, zero-dependency
+[[https://modelcontextprotocol.io/][Model Context Protocol (MCP)]] server over
+stdio JSON-RPC 2.0 (=rsx mcp=). Because it is compiled directly into the =rsx=
+binary, it works automatically everywhere =rsx= is installed — via
+=cargo install rsx-cli=, GitHub Releases, or *EESSI 2026.06*.
+
+* Client Setup
+
+Any MCP-compatible desktop, IDE, or CLI host that supports stdio transport can
+launch =rsx mcp= directly without extra packages or wrappers.
+
+** Standard JSON configuration (=mcpServers=)
+
+Add this entry to your MCP client's JSON configuration file (for example
+=.mcp.json= or an IDE/desktop MCP server config):
+
+#+begin_src json
+{
+  "mcpServers": {
+    "rsx": {
+      "command": "rsx",
+      "args": ["mcp"]
+    }
+  }
+}
+#+end_src
+
+** TOML configuration
+
+For hosts that configure MCP servers in TOML:
+
+#+begin_src toml
+[mcp_servers.rsx]
+command = "rsx"
+args = ["mcp"]
+#+end_src
+
+** Quick smoke test from the shell
+
+#+begin_src bash
+printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"0.1"}}}\n' | rsx mcp
+#+end_src
+
+* Exposed Tools
+
+| Tool | Description |
+|------+-------------|
+| =rsx_version= | Return version, compiled optional features (=map=, =cuda=, =parquet-io=, =mpi=), citation DOI, and EESSI module info. |
+| =rsx_inspect_popmap= | Parse a population map TSV and report total individuals, per-group counts, and auto-resolved group pair. |
+| =rsx_inspect_markers_header= | Inspect a marker depth table header (file size, =#Number of markers=, individual columns) without loading data rows. |
+| =rsx_validate_profile= | Validate and hydrate a =schema_version = 1= TOML run profile, returning canonical TOML and its SHA-256 digest. |
+| =rsx_run_freq= | Compute marker frequency histogram at =min_depth=. |
+| =rsx_run_depth= | Compute exact per-individual depth summary via single-pass two-tier histograms. |
+| =rsx_run_distrib= | Compute 2D group-presence contingency distribution (=chisq=, =fisher=, =gtest=; =bonferroni=, =fdr=, =none=; optional =--bayes=). |
+| =rsx_run_signif= | Extract significant markers (TSV or FASTA, optional Bayesian columns). |
+| =rsx_run_triage= | Rank candidate markers combining Bonferroni strict calls, Bayes factors, and directional posteriors; returns class counts and preview. |
+| =rsx_run_pca= | Run streaming exact-Gram sample-space PCA and return =summary.txt= including broken-stick dimensionality diagnostics. |
+
+* Exposed Resources & Prompts
+
+- *Resources* ::
+  - =rsx://docs/overview= — toolkit architecture, bindings, and memory guarantees
+  - =rsx://docs/commands= — CLI command quick reference
+  - =rsx://docs/citation= — *BMC Bioinformatics* (2026) citation & Zenodo DOIs
+  - =rsx://docs/eessi-hpc= — EESSI 2026.06 & EasyBuild HPC module usage
+- *Prompts* ::
+  - =radsex-sex-determination-workflow= — step-by-step QC and sex-marker discovery checklist
+  - =bayesian-triage-interpretation= — interpreting =Candidate_Class= calls (=strict+posterior=, =posterior_only=, =bayes_factor_only=, =strict_only=, =exploratory=)
+
+* Protocol Notes
+
+- Speaks newline-delimited JSON-RPC 2.0 on =stdin=/=stdout= (MCP =2025-11-25=,
+  with version negotiation back to =2024-11-05=).
+- All diagnostic messages go strictly to =stderr=; =stdout= carries only
+  JSON-RPC frames.
+- Tool domain errors (missing files, invalid group names, invalid TOML) return
+  structured MCP =isError: true= payloads rather than crashing the server.

@@ -36,7 +36,7 @@ cargo install rsx-cli      # installs the `rsx` binary
 #+end_src
 
 Or grab a prebuilt binary from the
-[[https://github.com/HaoZeke/rsx-rs/releases][releases page]] (Linux and macOS),
+[[https://github.com/rgbiotools/rsx-rs/releases][releases page]] (Linux and macOS),
 or build from source with =cargo build --release=.
 
 ** How do I install the R bindings?
@@ -45,7 +45,7 @@ The package is =rsxr= in the =rsx-r/= subdirectory of this repository (not yet
 on CRAN). With =cargo= on =PATH=:
 
 #+begin_src r
-pak::pak("HaoZeke/rsx-rs/rsx-r")
+pak::pak("rgbiotools/rsx-rs/rsx-r")
 #+end_src
 
 See the Language bindings page and =rsx-r/README.md=.

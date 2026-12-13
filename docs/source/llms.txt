@@ -1,25 +1,33 @@
 # rsx-rs
 
-> High-performance bounded-memory streaming toolkit in Rust for RAD-seq sex determination, RADSex-compatible TSV workflows, Bayesian marker evidence, exact contingency-lattice and Ozaki arithmetic, and native CLI / Python (`pyrsx`) / R (`rsxr`) / C (`rsx.h`) interfaces.
+> High-performance bounded-memory streaming toolkit in Rust for RAD-seq sex determination, RADSex-compatible TSV workflows, Bayesian marker evidence, exact contingency-lattice and Ozaki arithmetic, a built-in stdio MCP server (`rsx mcp`), and native CLI / Python (`pyrsx`) / R (`rsxr`) / C (`rsx.h`) interfaces.
 
 Published in *BMC Bioinformatics* (2026): https://doi.org/10.1186/s12859-026-06628-4
+Available on crates.io (`rsx-cli`, `rsxcore`), PyPI (`pyrsx`), GitHub Releases, **EESSI 2026.06** (`module load rsx/0.2.10-GCCcore-15.2.0`), EasyBuild, and R (`rsxr`, CRAN-ready 3.5 MB offline tarball).
 
 - [Reproducing the paper](https://rsx.rgoswami.me/howto/reproduce.html): open-access paper (doi:10.1186/s12859-026-06628-4) and the archive with its workflow and results (doi:10.5281/zenodo.20531538, latest version).
 
-## Key Components
+## Documentation
 
-- `rsxcore`: Rust core library (staticlib + cdylib + rlib) with streaming `mmap` + `memchr` table parsing, 2-bit packed DNA counting, contingency lattices (`AssociationLattice`, `TriageLattice`), `O(n_ind)` two-tier exact `u16` histogram medians, `O(n_ind^2)` weighted Benjamini-Hochberg FDR, sparse-adaptive parallel exact `u64` PCA Gram with broken-stick dimensionality estimation, exact slice arithmetic (`ozaki_exact`), Ozaki Scheme II Gram kernels (`ozaki_ii`), optional CUDA and Parquet support, and a panic-safe `extern "C"` API (`rsxcore/include/rsx.h`).
-- `rsx-cli` (`rsx`): Standalone CLI implementing RADSex-compatible commands (`process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`) plus `merge`, `pca`, and `triage`, with strict TOML run-profile archives.
-- `rsx-python` (`pyrsx`): PyO3 + Arrow + narwhals Python bindings (`MarkerTable`, `TriageResult`, low-level wrappers, `pyrsx` CLI).
-- `rsx-r` (`rsxr`): In-process R package binding `rsx.h` directly via `.Call` with a tibble-returning `marker_table` workflow (`frequencies`, `depth`, `distrib`, `signif_markers`, `triage`, `pca_markers`).
-- `formal/`: Lean 4, Sollya 8.0, SymPy, and TLA+ verification artifacts for exact slice arithmetic, panelled `ln` bounds, and sharded merge determinism.
+- [Home & Feature Overview](https://rsx.rgoswami.me/): Core capabilities, quickstart, and architecture entry points.
+- [Quick Start & Installation](https://rsx.rgoswami.me/tutorials/quickstart.html): Installing via EESSI/EasyBuild, crates.io, GitHub Releases, pixi, Python (`pyrsx`), and R (`rsxr`), plus end-to-end RAD-seq examples.
+- [Command Reference](https://rsx.rgoswami.me/reference/commands.html): Complete CLI flags and output formats for `process`, `distrib`, `signif`, `triage`, `freq`, `depth`, `map`, `subset`, `merge`, `pca`, and `mcp`.
+- [Language Bindings](https://rsx.rgoswami.me/reference/bindings.html): Feature parity matrix and examples across CLI, Python (`pyrsx`), R (`rsxr`), and C (`rsx.h`).
+- [R Integration (`rsxr`)](https://rsx.rgoswami.me/howto/r-integration.html): In-process `.Call` bindings and `marker_table` tibble verbs.
+- [MCP Server (`rsx mcp`)](https://rsx.rgoswami.me/howto/mcp.html): Stdio JSON-RPC 2.0 Model Context Protocol setup, plus tool, resource, and prompt catalog.
+- [Architecture](https://rsx.rgoswami.me/explanation/architecture.html): Zero-copy `mmap` streaming, exact two-tier histograms, contingency lattices, Ozaki slice arithmetic, and formal verification (`formal/`).
+- [Benchmarks](https://rsx.rgoswami.me/explanation/benchmarks.html): Four-panel literature benchmarks (8.38x geometric-mean speedup over C++ RADSex) and memory scaling.
+- [Project News](https://rsx.rgoswami.me/news.html): Releases, EESSI 2026.06 inclusion, and publications (Atom feed: https://rsx.rgoswami.me/feed.xml).
+- [Usage & Adoption Stats](https://rsx.rgoswami.me/stats.html): Live downloads across crates.io, PyPI, GitHub Releases, citations, and HPC availability (`_static/stats.json`).
+- [Citation](https://rsx.rgoswami.me/explanation/citation.html): BibTeX, Zenodo software/reproducibility DOIs, and RADSex attribution.
 
-## Links
+## Optional
 
-- Documentation: https://rsx.rgoswami.me/
-- Full technical overview: https://rsx.rgoswami.me/llms-full.txt
-- Source repository: https://github.com/HaoZeke/rsx-rs
-- Paper (*BMC Bioinformatics*, 2026): https://doi.org/10.1186/s12859-026-06628-4
-- Preprint: https://arxiv.org/abs/2606.06434
-- Crates.io: https://crates.io/crates/rsx-cli
-- PyPI: https://pypi.org/project/pyrsx/
+- [Full Technical Overview (single file)](https://rsx.rgoswami.me/llms-full.txt): Consolidated architecture, CLI syntax, MCP reference, and installation instructions.
+- [Rust API (`rsx_core`)](https://rsx.rgoswami.me/reference/rust-api.html): Generated Rustdoc reference.
+- [C API (`rsx.h`)](https://rsx.rgoswami.me/reference/c-api.html): cbindgen / Doxyrest reference.
+- [FAQ](https://rsx.rgoswami.me/howto/faq.html) & [Troubleshooting](https://rsx.rgoswami.me/howto/troubleshooting.html)
+- [Source Repository](https://github.com/rgbiotools/rsx-rs)
+- [Crates.io (`rsx-cli`)](https://crates.io/crates/rsx-cli) & [Crates.io (`rsxcore`)](https://crates.io/crates/rsxcore)
+- [PyPI (`pyrsx`)](https://pypi.org/project/pyrsx/)
+- [EESSI PR](https://github.com/EESSI/software-layer/pull/1681) & [EasyBuild PR](https://github.com/easybuilders/easybuild-easyconfigs/pull/26973)

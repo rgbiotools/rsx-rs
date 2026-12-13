@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320" role="img" aria-label="rsx-rs cumulative downloads by distribution channel">
+  <style>
+    .bg { fill: #0f172a; rx: 12px; }
+    .title { font: 600 16px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #f8fafc; }
+    .sub { font: 400 12px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #94a3b8; }
+    .lbl { font: 500 13px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #e2e8f0; }
+    .val { font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #f8fafc; }
+    .track { fill: #1e293b; }
+  </style>
+  <rect class="bg" x="0" y="0" width="760" height="320" rx="12" />
+  <text class="title" x="24" y="32">rsx-rs Cumulative Downloads by Channel</text>
+  <text class="sub" x="24" y="50">Updated 2026-12-13 UTC · Total tracked downloads: 2,875</text>
+  <text class="lbl" x="24" y="84">PyPI: pyrsx</text>
+  <rect class="track" x="185" y="69" width="465" height="20" rx="5" />
+  <rect x="185" y="69" width="465" height="20" rx="5" fill="#0ea5e9" />
+  <text class="val" x="664" y="84">1,458</text>
+  <text class="lbl" x="24" y="128">Zenodo Archive</text>
+  <rect class="track" x="185" y="113" width="465" height="20" rx="5" />
+  <rect x="185" y="113" width="328" height="20" rx="5" fill="#f59e0b" />
+  <text class="val" x="664" y="128">1,029</text>
+  <text class="lbl" x="24" y="172">GitHub Releases</text>
+  <rect class="track" x="185" y="157" width="465" height="20" rx="5" />
+  <rect x="185" y="157" width="63" height="20" rx="5" fill="#10b981" />
+  <text class="val" x="664" y="172">196</text>
+  <text class="lbl" x="24" y="216">crates.io: rsxcore</text>
+  <rect class="track" x="185" y="201" width="465" height="20" rx="5" />
+  <rect x="185" y="201" width="42" height="20" rx="5" fill="#6366f1" />
+  <text class="val" x="664" y="216">132</text>
+  <text class="lbl" x="24" y="260">crates.io: rsx-cli</text>
+  <rect class="track" x="185" y="245" width="465" height="20" rx="5" />
+  <rect x="185" y="245" width="19" height="20" rx="5" fill="#4f46e5" />
+  <text class="val" x="664" y="260">60</text>
+  <text class="sub" x="24" y="306">Sources: crates.io, pypistats.org (non-mirror), GitHub Releases API, Zenodo API · EESSI HPC module loads are not centrally counted.</text>
+</svg>

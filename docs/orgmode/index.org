@@ -53,6 +53,18 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
       :link-type: doc
 
       Streaming kernels, evidence layer, and how bindings sit on the C API.
+
+   .. grid-item-card:: MCP Server
+      :link: howto/mcp
+      :link-type: doc
+
+      Built-in stdio Model Context Protocol server (``rsx mcp``) for MCP-compatible editors and assistants.
+
+   .. grid-item-card:: News & Adoption Stats
+      :link: stats
+      :link-type: doc
+
+      Live downloads (crates.io, PyPI, GitHub), citations, and EESSI 2026.06 HPC availability.
 #+end_export
 
 * Features
@@ -61,23 +73,25 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
   =depth=, =freq=, =map=, =subset=
 - Sex-linked marker evidence: strict calls, Bayes factors, posterior
   P(sex-linked), penetrance, bias direction, marker class (=triage=)
-- =merge= (external sort for 75M+ tables) and streaming =pca=
+- =merge= (external sort for 75M+ tables), streaming =pca=, and stdio =mcp= server
 - Byte-identical TSV to C++ RADSex when groups are specified explicitly
 - Bounded-memory streaming on multi-GB tables; =rayon= parallelism
-- Optional Parquet for merge (=--features parquet-io=)
+- Optional Parquet for merge (=--features parquet-io=) and CUDA chi-square (=--features cuda=)
 - Bindings: Python (=pyrsx=), R (=rsxr=), C (=rsx.h= / cargo-c)
+- HPC-ready via *EESSI 2026.06* and *EasyBuild* (=module load rsx/0.2.10-GCCcore-15.2.0=)
 - Cross-platform Linux / macOS / Windows (map feature varies)
 
 * Quick start
 
 #+begin_src bash
-git clone https://github.com/HaoZeke/rsx-rs.git
-cd rsx-rs
-cargo build --release
-# or: pixi run build
+# HPC via EESSI 2026.06 (zero compilation)
+source /cvmfs/software.eessi.io/versions/2026.06/init/bash
+module load rsx/0.2.10-GCCcore-15.2.0
 
+# Or via crates.io / PyPI / R
+cargo install rsx-cli
 pip install pyrsx
-# R (needs cargo): pak::pak("HaoZeke/rsx-rs/rsx-r")
+# R (needs cargo): pak::pak("rgbiotools/rsx-rs/rsx-r")
 
 rsx process -i reads/ -o markers.tsv -T 8
 rsx triage -t markers.tsv -p popmap.tsv -o triage.tsv -d 10 -G M,F
@@ -106,6 +120,7 @@ rsx triage -t markers.tsv -p popmap.tsv -o triage.tsv -d 10 -G M,F
 
    howto/reproduce
    howto/r-integration
+   howto/mcp
    howto/faq
    howto/troubleshooting
 
@@ -113,6 +128,8 @@ rsx triage -t markers.tsv -p popmap.tsv -o triage.tsv -d 10 -G M,F
    :caption: Explanations & meta
    :maxdepth: 1
 
+   news
+   stats
    explanation/architecture
    explanation/benchmarks
    explanation/citation
