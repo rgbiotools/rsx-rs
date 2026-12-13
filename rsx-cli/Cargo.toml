@@ -7,7 +7,11 @@ edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
 description = "Rust CLI for RAD-seq sex-determination marker analysis (RADSex-compatible)"
-repository = "https://github.com/HaoZeke/rsx-rs"
+repository = "https://github.com/rgbiotools/rsx-rs"
+
+keywords = ["bioinformatics", "genomics", "rad-seq", "sex-determination", "cli"]
+categories = ["command-line-utilities", "science"]
+readme = "README.md"
 
 [[bin]]
 name = "rsx"

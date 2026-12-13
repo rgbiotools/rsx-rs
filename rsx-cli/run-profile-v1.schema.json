@@ -1,0 +1,930 @@
+{
+  "$defs": {
+    "BayesFactorProfile": {
+      "additionalProperties": false,
+      "description": "Priors for separate group prevalences and the shared null prevalence.",
+      "properties": {
+        "alternative_group1": {
+          "$ref": "#/$defs/BetaPriorProfile"
+        },
+        "alternative_group2": {
+          "$ref": "#/$defs/BetaPriorProfile"
+        },
+        "null": {
+          "$ref": "#/$defs/BetaPriorProfile"
+        }
+      },
+      "title": "BayesFactorProfile",
+      "type": "object"
+    },
+    "BetaPrevalencePriorProfile": {
+      "additionalProperties": false,
+      "description": "A Beta prior integrated over marker prevalence.",
+      "properties": {
+        "alpha": {
+          "exclusiveMinimum": 0.0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "beta": {
+          "exclusiveMinimum": 0.0,
+          "title": "Beta",
+          "type": "number"
+        },
+        "family": {
+          "const": "beta",
+          "title": "Family",
+          "type": "string"
+        }
+      },
+      "required": [
+        "family",
+        "alpha",
+        "beta"
+      ],
+      "title": "BetaPrevalencePriorProfile",
+      "type": "object"
+    },
+    "BetaPriorProfile": {
+      "additionalProperties": false,
+      "description": "Positive shape parameters for a Beta distribution.",
+      "properties": {
+        "alpha": {
+          "default": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "beta": {
+          "default": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Beta",
+          "type": "number"
+        }
+      },
+      "title": "BetaPriorProfile",
+      "type": "object"
+    },
+    "DepthProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "depth",
+          "title": "Command",
+          "type": "string"
+        },
+        "markers_table": {
+          "title": "Markers Table",
+          "type": "string"
+        },
+        "min_frequency": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Min Frequency",
+          "type": "number"
+        },
+        "output_file": {
+          "title": "Output File",
+          "type": "string"
+        },
+        "popmap": {
+          "title": "Popmap",
+          "type": "string"
+        },
+        "streaming_mode": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "memory",
+            "streaming"
+          ],
+          "title": "Streaming Mode",
+          "type": "string"
+        },
+        "streaming_threshold_bytes": {
+          "default": 2000000000,
+          "minimum": 0,
+          "title": "Streaming Threshold Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command",
+        "markers_table",
+        "popmap",
+        "output_file",
+        "min_frequency"
+      ],
+      "title": "DepthProfile",
+      "type": "object"
+    },
+    "DirectionalModelProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "bayes_factor": {
+          "$ref": "#/$defs/BayesFactorProfile"
+        },
+        "group1_linked_weight": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Group1 Linked Weight",
+          "type": "number"
+        },
+        "linkage_prior": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Linkage Prior",
+          "type": "number"
+        },
+        "linked_prevalence": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Linked Prevalence",
+          "type": "number"
+        },
+        "null_prevalence": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Null Prevalence",
+          "type": "number"
+        },
+        "posterior": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PosteriorProfile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "linkage_prior",
+        "linked_prevalence",
+        "null_prevalence",
+        "group1_linked_weight"
+      ],
+      "title": "DirectionalModelProfile",
+      "type": "object"
+    },
+    "DistribProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "bayes_model": {
+          "$ref": "#/$defs/DirectionalModelProfile"
+        },
+        "command": {
+          "const": "distrib",
+          "title": "Command",
+          "type": "string"
+        },
+        "correction": {
+          "title": "Correction",
+          "type": "string"
+        },
+        "disable_correction": {
+          "title": "Disable Correction",
+          "type": "boolean"
+        },
+        "groups": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Groups"
+        },
+        "markers_table": {
+          "title": "Markers Table",
+          "type": "string"
+        },
+        "min_depth": {
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Min Depth",
+          "type": "integer"
+        },
+        "output_bayes": {
+          "title": "Output Bayes",
+          "type": "boolean"
+        },
+        "output_file": {
+          "title": "Output File",
+          "type": "string"
+        },
+        "popmap": {
+          "title": "Popmap",
+          "type": "string"
+        },
+        "signif_threshold": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Signif Threshold",
+          "type": "number"
+        },
+        "test_method": {
+          "title": "Test Method",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "markers_table",
+        "popmap",
+        "output_file",
+        "min_depth",
+        "signif_threshold",
+        "disable_correction",
+        "correction",
+        "test_method",
+        "output_bayes",
+        "bayes_model"
+      ],
+      "title": "DistribProfile",
+      "type": "object"
+    },
+    "FixedPrevalencePriorProfile": {
+      "additionalProperties": false,
+      "description": "A fixed marker-prevalence probability.",
+      "properties": {
+        "family": {
+          "const": "fixed",
+          "title": "Family",
+          "type": "string"
+        },
+        "probability": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Probability",
+          "type": "number"
+        }
+      },
+      "required": [
+        "family",
+        "probability"
+      ],
+      "title": "FixedPrevalencePriorProfile",
+      "type": "object"
+    },
+    "FreqProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "freq",
+          "title": "Command",
+          "type": "string"
+        },
+        "markers_table": {
+          "title": "Markers Table",
+          "type": "string"
+        },
+        "min_depth": {
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Min Depth",
+          "type": "integer"
+        },
+        "output_file": {
+          "title": "Output File",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "markers_table",
+        "output_file",
+        "min_depth"
+      ],
+      "title": "FreqProfile",
+      "type": "object"
+    },
+    "MapProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "map",
+          "title": "Command",
+          "type": "string"
+        },
+        "disable_correction": {
+          "title": "Disable Correction",
+          "type": "boolean"
+        },
+        "genome_file": {
+          "title": "Genome File",
+          "type": "string"
+        },
+        "groups": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Groups"
+        },
+        "markers_file": {
+          "title": "Markers File",
+          "type": "string"
+        },
+        "min_depth": {
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Min Depth",
+          "type": "integer"
+        },
+        "min_frequency": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Min Frequency",
+          "type": "number"
+        },
+        "min_quality": {
+          "minimum": 0,
+          "title": "Min Quality",
+          "type": "integer"
+        },
+        "output_file": {
+          "title": "Output File",
+          "type": "string"
+        },
+        "popmap": {
+          "title": "Popmap",
+          "type": "string"
+        },
+        "signif_threshold": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Signif Threshold",
+          "type": "number"
+        }
+      },
+      "required": [
+        "command",
+        "markers_file",
+        "output_file",
+        "popmap",
+        "genome_file",
+        "min_depth",
+        "min_quality",
+        "min_frequency",
+        "signif_threshold",
+        "disable_correction"
+      ],
+      "title": "MapProfile",
+      "type": "object"
+    },
+    "MergeProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "buffer_size": {
+          "minimum": 1,
+          "title": "Buffer Size",
+          "type": "integer"
+        },
+        "command": {
+          "const": "merge",
+          "title": "Command",
+          "type": "string"
+        },
+        "input_files": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "title": "Input Files",
+          "type": "array"
+        },
+        "output_file": {
+          "title": "Output File",
+          "type": "string"
+        },
+        "output_parquet": {
+          "title": "Output Parquet",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command",
+        "input_files",
+        "output_file",
+        "buffer_size",
+        "output_parquet"
+      ],
+      "title": "MergeProfile",
+      "type": "object"
+    },
+    "PcaProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "pca",
+          "title": "Command",
+          "type": "string"
+        },
+        "components": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Components"
+        },
+        "markers_table": {
+          "title": "Markers Table",
+          "type": "string"
+        },
+        "min_depth": {
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Min Depth",
+          "type": "integer"
+        },
+        "output_dir": {
+          "title": "Output Dir",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "markers_table",
+        "output_dir",
+        "min_depth"
+      ],
+      "title": "PcaProfile",
+      "type": "object"
+    },
+    "PosteriorProfile": {
+      "additionalProperties": false,
+      "description": "Prevalence models for linked and null posterior hypotheses.",
+      "properties": {
+        "linked": {
+          "$ref": "#/$defs/PrevalencePriorProfile"
+        },
+        "null": {
+          "$ref": "#/$defs/PrevalencePriorProfile"
+        }
+      },
+      "required": [
+        "linked",
+        "null"
+      ],
+      "title": "PosteriorProfile",
+      "type": "object"
+    },
+    "PrevalencePriorProfile": {
+      "discriminator": {
+        "mapping": {
+          "beta": "#/$defs/BetaPrevalencePriorProfile",
+          "fixed": "#/$defs/FixedPrevalencePriorProfile"
+        },
+        "propertyName": "family"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FixedPrevalencePriorProfile"
+        },
+        {
+          "$ref": "#/$defs/BetaPrevalencePriorProfile"
+        }
+      ]
+    },
+    "ProcessProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "process",
+          "title": "Command",
+          "type": "string"
+        },
+        "input_dir": {
+          "title": "Input Dir",
+          "type": "string"
+        },
+        "kmer_dedup": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kmer Dedup"
+        },
+        "min_depth": {
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Min Depth",
+          "type": "integer"
+        },
+        "output_file": {
+          "title": "Output File",
+          "type": "string"
+        },
+        "threads": {
+          "minimum": 1,
+          "title": "Threads",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command",
+        "input_dir",
+        "output_file",
+        "threads",
+        "min_depth"
+      ],
+      "title": "ProcessProfile",
+      "type": "object"
+    },
+    "RunCommand": {
+      "discriminator": {
+        "mapping": {
+          "depth": "#/$defs/DepthProfile",
+          "distrib": "#/$defs/DistribProfile",
+          "freq": "#/$defs/FreqProfile",
+          "map": "#/$defs/MapProfile",
+          "merge": "#/$defs/MergeProfile",
+          "pca": "#/$defs/PcaProfile",
+          "process": "#/$defs/ProcessProfile",
+          "signif": "#/$defs/SignifProfile",
+          "subset": "#/$defs/SubsetProfile",
+          "triage": "#/$defs/TriageProfile"
+        },
+        "propertyName": "command"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ProcessProfile"
+        },
+        {
+          "$ref": "#/$defs/DistribProfile"
+        },
+        {
+          "$ref": "#/$defs/SignifProfile"
+        },
+        {
+          "$ref": "#/$defs/TriageProfile"
+        },
+        {
+          "$ref": "#/$defs/FreqProfile"
+        },
+        {
+          "$ref": "#/$defs/DepthProfile"
+        },
+        {
+          "$ref": "#/$defs/MapProfile"
+        },
+        {
+          "$ref": "#/$defs/SubsetProfile"
+        },
+        {
+          "$ref": "#/$defs/MergeProfile"
+        },
+        {
+          "$ref": "#/$defs/PcaProfile"
+        }
+      ]
+    },
+    "SignifProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "title": "Backend",
+          "type": "string"
+        },
+        "bayes_model": {
+          "$ref": "#/$defs/DirectionalModelProfile"
+        },
+        "command": {
+          "const": "signif",
+          "title": "Command",
+          "type": "string"
+        },
+        "correction": {
+          "title": "Correction",
+          "type": "string"
+        },
+        "groups": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Groups"
+        },
+        "markers_table": {
+          "title": "Markers Table",
+          "type": "string"
+        },
+        "min_depth": {
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Min Depth",
+          "type": "integer"
+        },
+        "output_bayes": {
+          "title": "Output Bayes",
+          "type": "boolean"
+        },
+        "output_fasta": {
+          "title": "Output Fasta",
+          "type": "boolean"
+        },
+        "output_file": {
+          "title": "Output File",
+          "type": "string"
+        },
+        "popmap": {
+          "title": "Popmap",
+          "type": "string"
+        },
+        "signif_threshold": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Signif Threshold",
+          "type": "number"
+        },
+        "test_method": {
+          "title": "Test Method",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "markers_table",
+        "popmap",
+        "output_file",
+        "min_depth",
+        "signif_threshold",
+        "correction",
+        "test_method",
+        "backend",
+        "output_fasta",
+        "output_bayes",
+        "bayes_model"
+      ],
+      "title": "SignifProfile",
+      "type": "object"
+    },
+    "SubsetProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "subset",
+          "title": "Command",
+          "type": "string"
+        },
+        "disable_correction": {
+          "title": "Disable Correction",
+          "type": "boolean"
+        },
+        "groups": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Groups"
+        },
+        "markers_table": {
+          "title": "Markers Table",
+          "type": "string"
+        },
+        "max_group1": {
+          "minimum": 0,
+          "title": "Max Group1",
+          "type": "integer"
+        },
+        "max_group2": {
+          "minimum": 0,
+          "title": "Max Group2",
+          "type": "integer"
+        },
+        "max_individuals": {
+          "minimum": 0,
+          "title": "Max Individuals",
+          "type": "integer"
+        },
+        "min_depth": {
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Min Depth",
+          "type": "integer"
+        },
+        "min_group1": {
+          "minimum": 0,
+          "title": "Min Group1",
+          "type": "integer"
+        },
+        "min_group2": {
+          "minimum": 0,
+          "title": "Min Group2",
+          "type": "integer"
+        },
+        "min_individuals": {
+          "minimum": 0,
+          "title": "Min Individuals",
+          "type": "integer"
+        },
+        "output_fasta": {
+          "title": "Output Fasta",
+          "type": "boolean"
+        },
+        "output_file": {
+          "title": "Output File",
+          "type": "string"
+        },
+        "popmap": {
+          "title": "Popmap",
+          "type": "string"
+        },
+        "signif_threshold": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Signif Threshold",
+          "type": "number"
+        }
+      },
+      "required": [
+        "command",
+        "markers_table",
+        "popmap",
+        "output_file",
+        "min_depth",
+        "signif_threshold",
+        "disable_correction",
+        "output_fasta",
+        "min_group1",
+        "min_group2",
+        "max_group1",
+        "max_group2",
+        "min_individuals",
+        "max_individuals"
+      ],
+      "title": "SubsetProfile",
+      "type": "object"
+    },
+    "TriageProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "bayes_factor_threshold": {
+          "exclusiveMinimum": 0.0,
+          "title": "Bayes Factor Threshold",
+          "type": "number"
+        },
+        "bayes_model": {
+          "$ref": "#/$defs/DirectionalModelProfile"
+        },
+        "command": {
+          "const": "triage",
+          "title": "Command",
+          "type": "string"
+        },
+        "groups": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Groups"
+        },
+        "markers_table": {
+          "title": "Markers Table",
+          "type": "string"
+        },
+        "min_depth": {
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Min Depth",
+          "type": "integer"
+        },
+        "output_file": {
+          "title": "Output File",
+          "type": "string"
+        },
+        "popmap": {
+          "title": "Popmap",
+          "type": "string"
+        },
+        "posterior_threshold": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Posterior Threshold",
+          "type": "number"
+        },
+        "signif_threshold": {
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Signif Threshold",
+          "type": "number"
+        }
+      },
+      "required": [
+        "command",
+        "markers_table",
+        "popmap",
+        "output_file",
+        "min_depth",
+        "signif_threshold",
+        "posterior_threshold",
+        "bayes_factor_threshold",
+        "bayes_model"
+      ],
+      "title": "TriageProfile",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Schema-versioned, fully specified rsx invocation.",
+  "properties": {
+    "profile_name": {
+      "minLength": 1,
+      "title": "Profile Name",
+      "type": "string"
+    },
+    "reproducibility_archive": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reproducibility Archive"
+    },
+    "run": {
+      "$ref": "#/$defs/RunCommand"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "write_hydrated_profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Write Hydrated Profile"
+    }
+  },
+  "required": [
+    "schema_version",
+    "profile_name",
+    "run"
+  ],
+  "title": "RunProfile",
+  "type": "object"
+}
