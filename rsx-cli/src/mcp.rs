@@ -131,9 +131,7 @@ fn handle_message(msg: &Value) -> Option<Value> {
     };
 
     // JSON-RPC notifications have no `id` and MUST NOT receive a response.
-    let Some(req_id) = id else {
-        return None;
-    };
+    let req_id = id?;
 
     let params = obj.get("params").cloned().unwrap_or_else(|| json!({}));
 
