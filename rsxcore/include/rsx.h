@@ -23,6 +23,31 @@
 #define RSX_VERSION_PATCH 10
 
 /**
+ * Strict upper bound on the absolute polynomial error, above the Sollya
+ * supnorm endpoint `0x1.f48729117040bf06373d6p-55`.
+ */
+#define LN_POLY_ABS_BOUND 6.0e-17
+
+/**
+ * `ln(2)` as an IEEE-754 binary64 bit pattern. Matches `f64::consts::LN_2`.
+ */
+#define LN2_BITS 4604418534313441775
+
+/**
+ * Largest positive integer prior accepted by the exact Bayes factor.
+ * Every integer in `1..=4096` is an exact `f64`, and RAD-seq Beta priors sit
+ * far below this cutoff. Non-integers, including a Jeffreys prior, return
+ * [`None`] so the caller keeps the `lgamma` kernel.
+ */
+#define MAX_INTEGER_PRIOR 4096
+
+/**
+ * Largest integer that is still an exact `f64` and whose every smaller
+ * non-negative integer is exact as well.
+ */
+#define F64_EXACT_INTEGER_MAX (1ull << 53)
+
+/**
  * Bytes per depth cell. We always store u16 in the marker buffer
  * regardless of the inbound Arrow type, so this is a fixed 2 bytes.
  */

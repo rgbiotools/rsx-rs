@@ -41,7 +41,7 @@ test -f "${DEST}/include/rsx.h"
 cp "${DEST}/include/rsx.h" "${PKG_ROOT}/src/rsx.h"
 
 # Read workspace version from monorepo root when available; else default.
-WS_VERSION="0.2.6"
+WS_VERSION="0.2.10"
 if [ -f "${PKG_ROOT}/../Cargo.toml" ]; then
   v=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${PKG_ROOT}/../Cargo.toml" | head -1)
   [ -n "$v" ] && WS_VERSION="$v"
@@ -56,7 +56,7 @@ else
     -e "s/^version\\.workspace = true/version = \"${WS_VERSION}\"/" \
     -e "s/^edition\\.workspace = true/edition = \"2024\"/" \
     -e "s/^license\\.workspace = true/license = \"GPL-3.0-or-later\"/" \
-    -e "s/^rust-version\\.workspace = true/rust-version = \"1.85\"/" \
+    -e "s/^rust-version\\.workspace = true/rust-version = \"1.88\"/" \
     -e "s/^repository\\.workspace = true/repository = \"https:\\/\\/github.com\\/HaoZeke\\/rsx-rs\"/" \
     "${DEST}/Cargo.toml" > "${tmp}"
   mv "${tmp}" "${DEST}/Cargo.toml"

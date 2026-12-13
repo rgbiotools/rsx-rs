@@ -1,15 +1,17 @@
 # rsxr
 
 <!-- badges: start -->
-[![Project Status: WIP](https://www.repostatus.org/badges/latest/wip.svg)](https://www.repostatus.org/#wip)
-[![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
+[![Project Status: Active](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
+[![Lifecycle: stable](https://img.shields.io/badge/lifecycle-stable-brightgreen.svg)](https://lifecycle.r-lib.org/articles/stages.html#stable)
+[![DOI](https://img.shields.io/badge/BMC%20Bioinformatics-10.1186%2Fs12859--026--06628--4-blue.svg)](https://doi.org/10.1186/s12859-026-06628-4)
 [![R-CMD-check](https://github.com/HaoZeke/rsx-rs/actions/workflows/rsxr-R-CMD-check.yaml/badge.svg)](https://github.com/HaoZeke/rsx-rs/actions/workflows/rsxr-R-CMD-check.yaml)
 [![pkgcheck](https://github.com/HaoZeke/rsx-rs/actions/workflows/rsxr-pkgcheck.yaml/badge.svg)](https://github.com/HaoZeke/rsx-rs/actions/workflows/rsxr-pkgcheck.yaml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 <!-- badges: end -->
 
 R bindings for [rsx](https://github.com/HaoZeke/rsx-rs), a high-performance
-streaming toolkit for RAD-seq sex determination.
+streaming toolkit for RAD-seq sex determination published in
+*BMC Bioinformatics* (2026), [doi:10.1186/s12859-026-06628-4](https://doi.org/10.1186/s12859-026-06628-4).
 
 ## Statement of need
 
@@ -27,8 +29,8 @@ no intermediate serialization beyond the marker TSVs the commands already stream
 
 ## Requirements
 
-- A Rust toolchain (`cargo`, `rustc`); see <https://rustup.rs>. Minimum supported
-  Rust version is recorded in `DESCRIPTION` as `Config/rsxr/MSRV`.
+- A Rust toolchain (`cargo`, `rustc >= 1.88.0`); see <https://rustup.rs>. Minimum
+  supported Rust version is recorded in `DESCRIPTION` as `Config/rsxr/MSRV`.
 - The **rsxcore** sources as a sibling of this package (`../rsxcore` inside the
   rsx-rs monorepo). Otherwise set `RSX_CORE_DIR` before installing.
 - On Linux, development headers for zlib, bzip2, and xz if the linker cannot
@@ -76,18 +78,30 @@ rsx_triage("markers.tsv", "popmap.tsv", "triage.tsv", min_depth = 10L)
 mt <- marker_table("markers.tsv")
 
 triaged <- triage(mt, popmap = "popmap.tsv", min_depth = 10L)
-sig     <- signif_markers(mt, popmap = "popmap.tsv", test = "fisher")
+sig     <- signif_markers(mt, popmap = "popmap.tsv", test = "fisher", correction = "fdr")
 dist    <- distrib(mt, popmap = "popmap.tsv", group1 = "M", group2 = "F")
 freqs   <- frequencies(mt, min_depth = 5L)
+depths  <- depth(mt, popmap = "popmap.tsv")
+pca     <- pca_markers(mt, min_depth = 1L, n_components = 5L)
 ```
 
 See `vignette("rsxr", package = "rsxr")` after install.
 
+## Citation
+
+If you use **rsxr** or **rsx**, please cite:
+
+> Goswami R, Goswami R (2026). rsx: a high-performance streaming toolkit for
+> RAD-seq sex determination. *BMC Bioinformatics*.
+> <https://doi.org/10.1186/s12859-026-06628-4>
+
+Run `citation("rsxr")` in R for the BibTeX entry.
+
 ## Ecosystem
 
-rsxr is the R entry point to the rsx engine. Companion R packages for
-sex-balanced FST / heterozygosity (ChromSex) and sdY PCR assay audit (SexPCR)
-consume the same marker outputs; those repositories are not yet public.
+rsxr is the R entry point to the rsx engine alongside the standalone CLI (`rsx`)
+and Python package (`pyrsx`). All three consume and emit RADSex-compatible TSV
+tables and share the same bounded-memory Rust core (`rsxcore`).
 
 ## Contributing and community guidelines
 
@@ -108,6 +122,7 @@ pixi install
 pixi run document   # roxygen2
 pixi run test
 pixi run check      # rcmdcheck --no-manual
+pixi run check-cran # rcmdcheck --as-cran --no-manual
 ```
 
 ## License

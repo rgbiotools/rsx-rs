@@ -75,17 +75,26 @@ rsx_triage("markers.tsv", "popmap.tsv", "triage.tsv", min_depth = 10L)
 ## High-level `marker_table` workflow
 
 `marker_table()` holds a path (or writes a data frame to a temp TSV). Verbs run
-the corresponding command into a temporary file and return a tibble:
+the corresponding command into a temporary file and return a tibble (or a list
+of tibbles for `pca_markers()`):
 
 ```{r highlevel}
 mt <- marker_table("markers.tsv")
 
 triaged <- triage(mt, popmap = "popmap.tsv", min_depth = 10L)
-sig     <- signif_markers(mt, popmap = "popmap.tsv", test = "fisher")
+sig     <- signif_markers(mt, popmap = "popmap.tsv", test = "fisher", correction = "fdr")
 dist    <- distrib(mt, popmap = "popmap.tsv", group1 = "M", group2 = "F")
 freqs   <- frequencies(mt, min_depth = 5L)
 depths  <- depth(mt, popmap = "popmap.tsv")
+pca     <- pca_markers(mt, min_depth = 1L, n_components = 5L)
+pca$eigenvalues
 ```
+
+## Citation
+
+> Goswami R, Goswami R (2026). rsx: a high-performance streaming toolkit for
+> RAD-seq sex determination. *BMC Bioinformatics*.
+> <https://doi.org/10.1186/s12859-026-06628-4>
 
 ## System requirements and CRAN builds
 

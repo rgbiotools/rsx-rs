@@ -2,40 +2,51 @@
 # Produce a self-contained, CRAN-submittable rsxr by vendoring the Rust
 # dependency tree into src/rust/vendor and compressing it to vendor.tar.xz.
 #
-# CRAN requires the package to build offline. cargo vendor only vendors
-# registry (crates.io) dependencies, not path dependencies, so this script
-# first rewrites the rsxcore dependency to its published crates.io version.
+# Modes:
+#   Default (crates.io mode): rewrites rsxcore to its published crates.io
+#   version and vendors the entire dependency graph.
+#   RSXR_VENDOR_STAGED=1 (bundled-core mode): stages the monorepo rsxcore into
+#   src/rust/rsxcore and vendors all crates.io transitive dependencies offline.
 #
-# Prerequisite: rsxcore must be published to crates.io at the version below
-# (it carries the C API the bindings call). Until then this script reports the
-# gap and exits non-zero.
-#
-# Usage: RSX_CORE_VERSION=0.2.6 tools/vendor.sh
+# Usage:
+#   RSX_CORE_VERSION=0.2.10 tools/vendor.sh
+#   RSXR_VENDOR_STAGED=1 tools/vendor.sh
 
 set -e
 
-RSX_CORE_VERSION="${RSX_CORE_VERSION:-0.2.6}"
 PKG_DIR=$(cd "$(dirname "$0")/.." && pwd)
 RUST_DIR="${PKG_DIR}/src/rust"
 
-cd "${RUST_DIR}"
-
-echo "rsxr/vendor: targeting rsxcore ${RSX_CORE_VERSION} from crates.io"
-
-# Confirm the published crate exists before rewriting the manifest.
-if ! cargo search rsxcore 2>/dev/null | grep -q "^rsxcore = \"${RSX_CORE_VERSION}\""; then
-  echo "WARNING: rsxcore ${RSX_CORE_VERSION} not confirmed on crates.io." >&2
-  echo "Publish rsxcore (with the C API) before vendoring, or set" >&2
-  echo "RSX_CORE_VERSION to a published version." >&2
+WS_VERSION="0.2.10"
+if [ -f "${PKG_DIR}/../Cargo.toml" ]; then
+  v=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${PKG_DIR}/../Cargo.toml" | head -1)
+  [ -n "$v" ] && WS_VERSION="$v"
 fi
+RSX_CORE_VERSION="${RSX_CORE_VERSION:-${WS_VERSION}}"
 
-# Rewrite the path dependency to the crates.io version (kept reversible: the
-# committed Cargo.toml uses the path dep for in-repo development).
-cp Cargo.toml Cargo.toml.dev.bak
-sed -i.tmp \
-  "s|^rsxcore = .*|rsxcore = { version = \"${RSX_CORE_VERSION}\", default-features = false, features = [\"parallel\"] }|" \
-  Cargo.toml
-rm -f Cargo.toml.tmp
+if [ "${RSXR_VENDOR_STAGED:-0}" = "1" ]; then
+  RSXR_FORCE_STAGE=1 sh "${PKG_DIR}/tools/stage_rsxcore.sh" "${PKG_DIR}"
+  cd "${RUST_DIR}"
+  echo "rsxr/vendor: vendoring crates.io dependencies for staged rsxcore ${RSX_CORE_VERSION}"
+else
+  cd "${RUST_DIR}"
+  echo "rsxr/vendor: targeting rsxcore ${RSX_CORE_VERSION} from crates.io"
+
+  # Confirm the published crate exists before rewriting the manifest.
+  if ! cargo search rsxcore 2>/dev/null | grep -q "^rsxcore = \"${RSX_CORE_VERSION}\""; then
+    echo "WARNING: rsxcore ${RSX_CORE_VERSION} not confirmed on crates.io." >&2
+    echo "Publish rsxcore (with the C API) before vendoring, set RSX_CORE_VERSION," >&2
+    echo "or run with RSXR_VENDOR_STAGED=1 to vendor against staged src/rust/rsxcore." >&2
+  fi
+
+  # Rewrite the path dependency to the crates.io version (kept reversible: the
+  # committed Cargo.toml uses the path dep for in-repo development).
+  cp Cargo.toml Cargo.toml.dev.bak
+  sed -i.tmp \
+    "s|^rsxcore = .*|rsxcore = { version = \"${RSX_CORE_VERSION}\", default-features = false, features = [\"parallel\"] }|" \
+    Cargo.toml
+  rm -f Cargo.toml.tmp
+fi
 
 # Vendor the full dependency tree and write the offline source replacement.
 cargo generate-lockfile
@@ -52,4 +63,6 @@ tar --create --xz --file vendor.tar.xz vendor
 rm -rf vendor
 
 echo "rsxr/vendor: wrote src/rust/vendor.tar.xz and cargo_vendor_config.toml"
-echo "rsxr/vendor: restore the dev manifest with 'mv src/rust/Cargo.toml.dev.bak src/rust/Cargo.toml' if needed"
+if [ -f Cargo.toml.dev.bak ]; then
+  echo "rsxr/vendor: restore the dev manifest with 'mv src/rust/Cargo.toml.dev.bak src/rust/Cargo.toml' if needed"
+fi

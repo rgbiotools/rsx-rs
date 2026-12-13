@@ -3,7 +3,7 @@ authors = ["Rohit Goswami <rgoswami@ieee.org>"]
 channels = ["conda-forge"]
 name = "rsxr"
 platforms = ["linux-64"]
-version = "0.1.0"
+version = "0.2.0"
 
 [tasks]
 # Isolated CARGO_HOME avoids host ~/.cargo/config.toml (e.g. mold + clang)
@@ -11,6 +11,7 @@ version = "0.1.0"
 document = "env CARGO_HOME=\"$PWD/.pixi/cargo-home\" Rscript --no-init-file -e 'roxygen2::roxygenise()'"
 install = "env CARGO_HOME=\"$PWD/.pixi/cargo-home\" R CMD INSTALL --preclean --no-multiarch ."
 check = "env CARGO_HOME=\"$PWD/.pixi/cargo-home\" Rscript --no-init-file -e 'rcmdcheck::rcmdcheck(args = c(\"--no-manual\"), error_on = \"warning\")'"
+check-cran = "env CARGO_HOME=\"$PWD/.pixi/cargo-home\" Rscript --no-init-file -e 'rcmdcheck::rcmdcheck(args = c(\"--as-cran\", \"--no-manual\"), error_on = \"warning\")'"
 test = "env CARGO_HOME=\"$PWD/.pixi/cargo-home\" Rscript --no-init-file -e 'devtools::test()'"
 vendor = "sh tools/vendor.sh"
 # Structural gate for the monorepo pkgcheck Actions contract (no R required).

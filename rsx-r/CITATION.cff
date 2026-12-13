@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 title: "rsxr: R bindings for the rsx RAD-seq sex-determination toolkit"
-message: "If you use this software, please cite the rsx software entry below."
+message: "If you use this software, please cite the BMC Bioinformatics paper below."
 type: software
 authors:
   - family-names: "Goswami"
@@ -12,14 +12,17 @@ authors:
 repository-code: "https://github.com/HaoZeke/rsx-rs"
 url: "https://rsx.rgoswami.me"
 license: GPL-3.0-or-later
-version: "0.1.0"
+version: "0.2.0"
 references:
-  - type: software
+  - type: article
     title: "rsx: a high-performance streaming toolkit for RAD-seq sex determination"
     authors:
       - family-names: "Goswami"
         given-names: "Rohit"
       - family-names: "Goswami"
         given-names: "Ruhila"
-    url: "https://rsx.rgoswami.me"
+    year: 2026
+    month: 9
+    journal: "BMC Bioinformatics"
+    url: "https://doi.org/10.1186/s12859-026-06628-4"
     doi: "10.1186/s12859-026-06628-4"

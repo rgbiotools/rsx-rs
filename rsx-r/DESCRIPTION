@@ -1,15 +1,16 @@
 Package: rsxr
-Title: R Bindings for the Rsx RAD-Seq Sex-Determination Toolkit
-Version: 0.1.0
+Title: R Bindings for the 'rsx' RAD-Seq Sex-Determination Toolkit
+Version: 0.2.0
 Authors@R: c(
     person("Rohit", "Goswami", email = "rgoswami@ieee.org",
            role = c("aut", "cre"),
            comment = c(ORCID = "0000-0002-2393-8056")),
     person("Ruhila", "Goswami", role = "aut",
            comment = c(ORCID = "0000-0002-5443-9356")))
-Description: A thin, ergonomic R interface to rsx, a high-performance
-    streaming toolkit for RAD-seq sex determination. The package binds the
-    rsx C API directly through R's native C interface (no intermediate
+Description: A thin, ergonomic R interface to 'rsx', a high-performance
+    streaming toolkit for RAD-seq sex determination described in Goswami and
+    Goswami (2026) <doi:10.1186/s12859-026-06628-4>. The package binds the
+    'rsx' C API directly through R's native C interface (no intermediate
     process), exposing the process, freq, distrib, signif, triage, depth,
     merge, and pca commands, and a tibble-returning high-level 'marker_table'
     workflow.
@@ -17,8 +18,7 @@ License: GPL-3 + file LICENSE
 Encoding: UTF-8
 Language: en-US
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 8.0.0
-SystemRequirements: Cargo (Rust's package manager), rustc
+SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.88.0)
 VignetteBuilder: knitr
 Imports:
     tibble,
@@ -29,11 +29,11 @@ Suggests:
     rmarkdown,
     pkgdown
 Config/testthat/edition: 3
-Config/rsxr/MSRV: 1.85.0
+Config/rsxr/MSRV: 1.88.0
 Config/Needs/website: pkgdown
 Config/Needs/pkgcheck: pkgcheck
-Config/roxygen2/version: 8.0.0
 Biarch: TRUE
 URL: https://github.com/HaoZeke/rsx-rs,
     https://rsx.rgoswami.me
 BugReports: https://github.com/HaoZeke/rsx-rs/issues
+Config/roxygen2/version: 8.0.0
