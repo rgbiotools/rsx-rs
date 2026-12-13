@@ -5,7 +5,7 @@ Reproducibility materials for the benchmarks reported in the rsx BMC Bioinformat
 If you use this repository or its parts please cite the corresponding publication.
 
 *** Primary Publication
-Rohit Goswami and Ruhila Goswami, "rsx: a high-performance streaming toolkit for RAD-seq sex determination," manuscript prepared for BMC Bioinformatics.
+Rohit Goswami and Ruhila Goswami, "rsx: a high-performance streaming toolkit for RAD-seq sex determination," /BMC Bioinformatics/ (2026), https://doi.org/10.1186/s12859-026-06628-4.
 
 ** Replication data
 The exact input data, generated marker tables, and benchmark result CSV used for the numbers in the manuscript are in the repository under `benchmarks/data/` and `benchmarks/results/`. The package script in `repro/benchmarks/` prepares the same layout for DOI deposition.
@@ -66,7 +66,7 @@ This prints a summary table and writes SVG plots under `docs/figures/`.
 
 * Data and code availability
 
-- All source code: https://github.com/HaoZeke/rsx-rs
+- All source code: https://github.com/rgbiotools/rsx-rs
 - Exact benchmark data and results for the manuscript: `benchmarks/data/` and `benchmarks/results/benchmark_results.csv`
 - Paper source: https://github.com/HaoZeke/rsx_bmc (or the arXiv source tarball)
 

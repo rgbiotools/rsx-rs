@@ -104,6 +104,7 @@ rsx triage -t markers.tsv -p popmap.tsv -o triage.tsv -d 10 -G M,F
    :caption: How-to guides
    :maxdepth: 1
 
+   howto/reproduce
    howto/r-integration
    howto/faq
    howto/troubleshooting

@@ -1,0 +1,39 @@
+#+OPTIONS: author:nil
+#+TITLE: Reproducing the paper
+#+AUTHOR: Rohit Goswami, Ruhila Goswami
+
+Every figure, table and number in the paper regenerates from a public archive.
+The paper is open access and the software is open source.
+
+- Paper :: Goswami and Goswami, /BMC Bioinformatics/ (2026), https://doi.org/10.1186/s12859-026-06628-4
+- Archive :: https://doi.org/10.5281/zenodo.20531539
+- Data :: NCBI BioProjects =PRJNA548074= (the RADSex study) and =PRJNA253959= (medaka, Wilson et al.)
+
+* Run it
+
+Download =rsx_bmc_repro_archive_20260604.tar.xz= from the Zenodo record, then:
+
+#+begin_src bash
+tar xf rsx_bmc_repro_archive_20260604.tar.xz
+cd rsx_bmc_repro
+pixi install
+pixi run bench
+#+end_src
+
+=pixi run bench= clones =rsx-rs= at =v0.2.3=, the version the paper used.
+The same command builds =rsx=, C++ RADSex v1.2.0 and the Python bindings, then writes =results/= and =results/figures/=.
+
+The workflow downloads the literature reads from ENA on its first run.
+For those reads and marker tables as a single 35 GB file, use the same Zenodo record.
+
+* What should match
+
+Expect identical marker counts and evidence grades on any hardware.
+Timings do: the paper measured them on an AMD Ryzen Threadripper PRO 3955WX with 16 threads.
+
+* Contents of the archive
+
+- The synthetic regression suite.
+- Four literature datasets (=danio_albolineatus=, =notothenia_rossii=, =plecoglossus_altivelis=, =tinca_tinca=), with timings against RADSex.
+- Bayesian evidence, triage, prior sensitivity and depth stability.
+- The parity check for the Python bindings.

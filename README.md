@@ -18,6 +18,10 @@
 
 Runtime comparisons with C++ RADSex are in the published *BMC Bioinformatics* (2026) paper cited below. Command output matches RADSex when the same groups are given.
 
+## Paper and reproduction
+
+The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), https://doi.org/10.1186/s12859-026-06628-4. Its figures, tables and numbers regenerate from the archive at https://doi.org/10.5281/zenodo.20531539. See [Reproducing the paper](https://rsx.rgoswami.me/howto/reproduce.html).
+
 ## Install
 
 Rust 1.88 or newer (edition 2024). The published binary is 0.3.1.

@@ -4,6 +4,8 @@
 
 Published in *BMC Bioinformatics* (2026): https://doi.org/10.1186/s12859-026-06628-4
 
+- [Reproducing the paper](https://rsx.rgoswami.me/howto/reproduce.html): open-access paper (doi:10.1186/s12859-026-06628-4) and the archive that regenerates its figures and numbers (doi:10.5281/zenodo.20531539).
+
 ## Key Components
 
 - `rsxcore`: Rust core library (staticlib + cdylib + rlib) with streaming `mmap` + `memchr` table parsing, 2-bit packed DNA counting, contingency lattices (`AssociationLattice`, `TriageLattice`), `O(n_ind)` two-tier exact `u16` histogram medians, `O(n_ind^2)` weighted Benjamini-Hochberg FDR, sparse-adaptive parallel exact `u64` PCA Gram with broken-stick dimensionality estimation, exact slice arithmetic (`ozaki_exact`), Ozaki Scheme II Gram kernels (`ozaki_ii`), optional CUDA and Parquet support, and a panic-safe `extern "C"` API (`rsxcore/include/rsx.h`).
