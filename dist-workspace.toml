@@ -13,3 +13,8 @@ installers = ["shell"]
 # No Windows target: the default `map` feature pulls minimap2-sys, which does
 # not build on MSVC. Windows users build from source without the map feature.
 targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu"]
+# Allow SHA-pinned actions in .github/workflows/release.yml
+allow-dirty = ["ci"]
+
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"

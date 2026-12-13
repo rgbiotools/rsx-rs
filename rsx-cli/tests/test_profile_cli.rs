@@ -3,7 +3,9 @@
 use std::fs;
 use std::io::Read;
 use std::process::Command;
+#[cfg(unix)]
 use std::thread;
+#[cfg(unix)]
 use std::time::Duration;
 
 use rsx_core::run_profile::{CommandProfile, RunProfile};
