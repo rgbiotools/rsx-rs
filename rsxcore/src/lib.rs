@@ -25,6 +25,7 @@
 pub mod bayes_profile;
 pub mod bitset;
 pub mod c_api;
+pub mod citations;
 pub mod commands;
 pub mod compute_backend;
 mod erfc_panels;

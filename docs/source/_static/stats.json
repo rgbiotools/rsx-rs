@@ -1,24 +1,36 @@
 {
-  "updated_utc": "2026-12-13T11:53:58Z",
+  "updated_utc": "2026-12-13T13:00:29Z",
   "crates": {
     "rsxcore": {
       "name": "rsxcore",
       "latest_version": "0.3.1",
-      "downloads": 132,
-      "recent_downloads": 37,
+      "downloads": 148,
+      "recent_downloads": 53,
       "versions": 5,
       "url": "https://crates.io/crates/rsxcore"
     },
     "rsx_cli": {
       "name": "rsx-cli",
       "latest_version": "0.3.1",
-      "downloads": 60,
-      "recent_downloads": 3,
+      "downloads": 62,
+      "recent_downloads": 5,
       "versions": 4,
       "url": "https://crates.io/crates/rsx-cli"
     }
   },
   "pypi": {
+    "pyrsx": {
+      "name": "pyrsx",
+      "url": "https://pypi.org/project/pyrsx/",
+      "latest_version": "0.3.1",
+      "releases": 9,
+      "last_day": 0,
+      "last_week": 22,
+      "last_month": 109,
+      "downloads": 1458,
+      "status": "ok",
+      "fetched_at": "2026-12-13T12:51:33Z"
+    },
     "name": "pyrsx",
     "url": "https://pypi.org/project/pyrsx/",
     "latest_version": "0.3.1",
@@ -34,18 +46,54 @@
     "stars": 4,
     "forks": 0,
     "watchers": 0,
-    "open_issues": 0,
+    "open_issues": 10,
     "release_count": 7,
     "latest_tag": "v0.3.1",
     "release_downloads": 196,
-    "contributors": 1
+    "contributors": 1,
+    "status": "ok",
+    "fetched_at": "2026-12-13T12:51:33Z"
   },
   "scholarly": {
+    "works": [
+      {
+        "doi": "10.1186/s12859-026-06628-4",
+        "label": "*BMC Bioinformatics* (2026)",
+        "kind": "Peer-reviewed reference article",
+        "own": true,
+        "crossref_citations": 1,
+        "openalex_citations": 0,
+        "citations": 1,
+        "status": "ok",
+        "fetched_at": "2026-12-13T12:51:33Z"
+      }
+    ],
+    "zenodo": [
+      {
+        "record_id": "20531538",
+        "doi": "10.5281/zenodo.20531538",
+        "label": "Zenodo Concept Archive",
+        "note": "(all versions incl. =20531539=)",
+        "unique_downloads": 1029,
+        "unique_views": 550,
+        "status": "ok",
+        "fetched_at": "2026-12-13T12:51:33Z"
+      }
+    ],
+    "total_citations": 1,
+    "zenodo_downloads": 1029,
+    "zenodo_views": 550,
+    "status": "ok",
+    "fetched_at": "2026-12-13T12:51:33Z",
     "doi": "10.1186/s12859-026-06628-4",
     "crossref_citations": 1,
-    "openalex_citations": 0,
-    "zenodo_downloads": 1029,
-    "zenodo_views": 550
+    "openalex_citations": 0
+  },
+  "antics": {
+    "dashboard_url": "https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84",
+    "widget_url": "https://antics-api.turtletech.us/d/9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b/widget",
+    "visitor_days_30d": 422,
+    "pageviews_30d": 597
   },
   "ecosystems": {
     "eessi": {
@@ -67,18 +115,18 @@
     }
   },
   "totals": {
-    "all_downloads": 2875,
-    "crates_downloads": 192
+    "all_downloads": 2893,
+    "crates_downloads": 210
   },
   "history": [
     {
       "date": "2026-12-13",
-      "crates_rsxcore": 132,
-      "crates_rsx_cli": 60,
+      "crates_rsxcore": 148,
+      "crates_rsx_cli": 62,
       "pypi_pyrsx": 1458,
       "github_releases": 196,
       "github_stars": 4,
-      "all_downloads": 2875
+      "all_downloads": 2893
     }
   ]
 }

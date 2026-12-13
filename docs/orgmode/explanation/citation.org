@@ -90,3 +90,33 @@ BibTeX/APA.
 
 For the software, use the Zenodo concept DOI (https://doi.org/10.5281/zenodo.20531538)
 or GitHub's Cite button / =CITATION.cff= (it can generate BibTeX, APA, etc.).
+
+* Method-Specific Run Citations (CLI, BibTeX & Reproducibility Archives)
+
+Following scientific-computing conventions established by LAMMPS, GROMACS,
+ORCA, and GPAW, every successful ~rsx~ analysis run prints a compact citation
+notice to =stderr= listing the exact peer-reviewed papers for the methods
+actually invoked (leaving =stdout= untouched).
+
+- Export a run-specific =.bib= file (like LAMMPS =log.cite=):
+  =rsx signif ... --test fisher --correction fdr --bayes --write-citations run.bib=
+- Inspect or export BibTeX on demand without running an analysis:
+  =rsx cite --command signif --test fisher --correction fdr --bayes --format bibtex=
+  or =rsx cite --all --format bibtex=
+- Reproducibility archives (=--reproducibility-archive run.zip=) automatically
+  bundle a checksummed =citations.bib= matching the exact methods in that run.
+- Suppress the =stderr= notice in batch scripts with =--no-cite= or
+  =RSX_NO_CITE=1=.
+
+| Method / Flag | Reference | DOI |
+|---------------+-----------+-----|
+| All ~rsx~ runs | Goswami & Goswami (2026), *BMC Bioinformatics* | [[https://doi.org/10.1186/s12859-026-06628-4][10.1186/s12859-026-06628-4]] |
+| RADSex workflow (=process=, =distrib=, =signif=, =triage=, =freq=, =depth=, =map=, =subset=) | Feron et al. (2021), *Mol. Ecol. Resour.* | [[https://doi.org/10.1111/1755-0998.13360][10.1111/1755-0998.13360]] |
+| =--test chisq= (Yates-corrected 2×2 \(\chi^2\)) | Yates (1934), *Suppl. J. R. Stat. Soc.* | [[https://doi.org/10.2307/2983604][10.2307/2983604]] |
+| =--test fisher= (two-sided Fisher's exact test) | Fisher (1922), *J. R. Stat. Soc.* | [[https://doi.org/10.2307/2340521][10.2307/2340521]] |
+| =--test gtest= (log-likelihood ratio G-test) | Woolf (1957), *Ann. Hum. Genet.* | [[https://doi.org/10.1111/j.1469-1809.1972.tb00293.x][10.1111/j.1469-1809.1972.tb00293.x]] |
+| =--correction bonferroni= | Dunn (1961), *JASA* | [[https://doi.org/10.1080/01621459.1961.10482090][10.1080/01621459.1961.10482090]] |
+| =--correction fdr= (Benjamini-Hochberg) | Benjamini & Hochberg (1995), *JRSS-B* | [[https://doi.org/10.1111/j.2517-6161.1995.tb02031.x][10.1111/j.2517-6161.1995.tb02031.x]] |
+| =--bayes= / =triage= (Bayes factors) | Kass & Raftery (1995), *JASA* | [[https://doi.org/10.1080/01621459.1995.10476572][10.1080/01621459.1995.10476572]] |
+| =map= (nucleotide genome alignment) | Li (2018), *Bioinformatics* (minimap2) | [[https://doi.org/10.1093/bioinformatics/bty191][10.1093/bioinformatics/bty191]] |
+| =pca= (sample-space PCA) | Hotelling (1933), *J. Educ. Psychol.* | [[https://doi.org/10.1037/h0071325][10.1037/h0071325]] |

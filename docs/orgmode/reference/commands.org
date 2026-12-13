@@ -291,3 +291,27 @@ and exposes tools (=rsx_version=, =rsx_inspect_popmap=,
 #+begin_export rst
 See :doc:`../howto/mcp` for JSON/TOML stdio client configuration and the full tool catalog.
 #+end_export
+
+* cite
+
+Print scholarly citations for ~rsx~ and the specific statistical/algorithmic
+methods invoked by a command (in human-readable text or BibTeX).
+
+#+begin_src bash
+rsx cite --all --format bibtex
+rsx cite --command signif --test fisher --correction fdr --bayes --format bibtex
+#+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-c=, =--command= | =rsx= | Resolve citations for a specific command (=signif=, =distrib=, =triage=, =map=, =pca=, ...) |
+| =--test= | command default | Association test (=chisq=, =fisher=, =gtest=) |
+| =--correction= | command default | Multiple-testing correction (=bonferroni=, =fdr=, =none=) |
+| =--bayes= | false | Include Bayes-factor citation |
+| =--all= | false | Print every reference in the ~rsx~ citation registry |
+| =-f=, =--format= | =text= | Output format: =text= or =bibtex= |
+
+Every successful analysis command also prints a compact citation notice to
+=stderr= for the exact methods executed. Use the global flag
+=--write-citations run.bib= to save a run-specific BibTeX file, or suppress the
+notice with =--no-cite= / =RSX_NO_CITE=1=.

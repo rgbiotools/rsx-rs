@@ -88,6 +88,12 @@ pub fn write_archive(
         error_message,
     };
     let mut members = common_members()?;
+    members.insert(
+        "citations.bib".into(),
+        rsx_core::citations::for_command_profile(&hydrated.run)
+            .format_bibtex()
+            .into_bytes(),
+    );
     members.insert("profile.hydrated.toml".into(), hydrated_toml.into_bytes());
     members.insert(
         "profile.input.toml".into(),

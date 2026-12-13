@@ -22,7 +22,7 @@ snapshot (including longitudinal history):
    .. grid-item-card:: Total Downloads
       :text-align: center
 
-      **2,875**
+      **2,893**
 
       crates.io + PyPI + GitHub + Zenodo
 
@@ -59,8 +59,8 @@ snapshot (including longitudinal history):
 
 | Channel | Package / Artifact | Latest | Total Downloads | Recent / Notes |
 |---------+--------------------+--------+-----------------+----------------|
-| [[https://crates.io/crates/rsxcore][crates.io (core)]] | =rsxcore= (Rust + C core) | =0.3.1= | 132 | 37 (90d) · 5 versions |
-| [[https://crates.io/crates/rsx-cli][crates.io (CLI)]] | =rsx-cli= (=rsx= binary) | =0.3.1= | 60 | 3 (90d) · 4 versions |
+| [[https://crates.io/crates/rsxcore][crates.io (core)]] | =rsxcore= (Rust + C core) | =0.3.1= | 148 | 53 (90d) · 5 versions |
+| [[https://crates.io/crates/rsx-cli][crates.io (CLI)]] | =rsx-cli= (=rsx= binary) | =0.3.1= | 62 | 5 (90d) · 4 versions |
 | [[https://pypi.org/project/pyrsx/][PyPI]] | =pyrsx= (Python wheels) | =0.3.1= | 1,458 | 109 (30d) · 9 releases |
 | [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]] | Prebuilt binaries & installers | =v0.3.1= | 196 | 7 tagged releases |
 | [[https://github.com/EESSI/software-layer/pull/1681][EESSI 2026.06]] | =rsx/0.2.10-GCCcore-15.2.0= | =0.2.10= | HPC CVMFS | Contributed by Ruhila Goswami ([[https://github.com/easybuilders/easybuild-easyconfigs/pull/26973][EasyBuild #26973]]) |
@@ -77,10 +77,29 @@ snapshot (including longitudinal history):
 
 Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting
 [[https://antics.turtletech.us/][Antics]] analytics (outbound link clicks and
-aggregate pageviews only; no cookies, no cross-site tracking).
+aggregate pageviews only; no cookies, no cross-site tracking). Over the last
+30 days: *422* visitor-days and *597*
+pageviews.
+
+- [[https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84][Open full interactive Antics public dashboard]]
+- [[https://antics-api.turtletech.us/d/9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b][Open standalone read-only 30-day traffic report]]
+
+#+begin_export rst
+.. raw:: html
+
+   <div style="margin: 1rem 0;">
+     <iframe
+       src="https://antics-api.turtletech.us/d/9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b/widget"
+       title="rsx.rgoswami.me live 30-day documentation traffic (Antics)"
+       loading="lazy"
+       referrerpolicy="no-referrer"
+       style="width: 100%; max-width: 720px; height: 320px; border: 0; border-radius: 8px; display: block; margin: 0 auto;"
+     ></iframe>
+   </div>
+#+end_export
 
 * Updating These Statistics
 
 This page and =docs/source/_static/stats.json= are regenerated automatically
 every Monday by =.github/workflows/update_stats.yml= using
-=scripts/fetch_stats.py=. Last updated: *2026-12-13T11:53:58Z*.
+=scripts/fetch_stats.py=. Last updated: *2026-12-13T13:00:29Z*.

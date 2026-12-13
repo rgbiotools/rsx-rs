@@ -56,8 +56,23 @@ struct Cli {
     /// Write a zip of the resolved configuration, build, and citation files
     #[arg(long, global = true, value_name = "ZIP")]
     reproducibility_archive: Option<String>,
+    /// Write a BibTeX (.bib) file for the exact methods used in this run
+    #[arg(long, global = true, value_name = "FILE")]
+    write_citations: Option<String>,
+    /// Suppress the method-specific citation notice printed to stderr (or set RSX_NO_CITE=1)
+    #[arg(long, global = true)]
+    no_cite: bool,
     #[command(subcommand)]
     command: Commands,
+}
+
+#[derive(Clone, Copy, Debug, Default, ValueEnum)]
+enum CitationFormat {
+    /// Human-readable summary notice (default).
+    #[default]
+    Text,
+    /// BibTeX entries ready for a .bib file.
+    Bibtex,
 }
 
 #[derive(Clone, Copy, Debug, Default, ValueEnum)]
@@ -699,6 +714,34 @@ Exposes inspection and analysis tools (popmap/header inspection, profile
 validation, freq, depth, distrib, signif, triage, pca), documentation
 resources, and guided RAD-seq analysis prompts.")]
     Mcp,
+
+    /// Print scholarly citations for rsx and its statistical/algorithmic methods.
+    #[command(after_help = "\
+Examples:
+  rsx cite --format bibtex
+  rsx cite --all --format bibtex
+  rsx cite --command signif --test fisher --correction fdr --bayes --format bibtex
+  rsx cite --command map --format text")]
+    Cite {
+        /// Analysis command to resolve citations for (process, distrib, signif, triage, freq, depth, map, subset, merge, pca)
+        #[arg(short = 'c', long = "command", value_name = "CMD")]
+        command: Option<String>,
+        /// Association test: chisq, fisher, or gtest (for distrib/signif)
+        #[arg(long = "test", value_name = "TEST")]
+        test_method: Option<String>,
+        /// Multiple-testing correction: bonferroni, fdr, or none
+        #[arg(long = "correction", value_name = "METHOD")]
+        correction: Option<String>,
+        /// Include Bayesian marker evidence (Bayes factors) citation
+        #[arg(long = "bayes")]
+        bayes: bool,
+        /// List every peer-reviewed reference in the rsx citation registry
+        #[arg(long = "all")]
+        all: bool,
+        /// Output format: text (default) or bibtex
+        #[arg(short = 'f', long = "format", value_enum, default_value = "text")]
+        format: CitationFormat,
+    },
 }
 
 fn extract_groups(
@@ -755,6 +798,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if matches!(cli.command, Commands::Mcp) {
         return mcp::run_stdio();
     }
+
+    if let Commands::Cite {
+        command,
+        test_method,
+        correction,
+        bayes,
+        all,
+        format,
+    } = &cli.command
+    {
+        let citations = resolve_cite_command(
+            command.as_deref(),
+            test_method.as_deref(),
+            correction.as_deref(),
+            *bayes,
+            *all,
+        )?;
+        match format {
+            CitationFormat::Text => print!("{}", citations.format_notice()),
+            CitationFormat::Bibtex => print!("{}", citations.format_bibtex()),
+        }
+        return Ok(());
+    }
+
+    let no_cite = cli.no_cite;
+    let write_citations = cli.write_citations.clone();
 
     let hydrated = resolved_run_profile(&cli)?;
     write_hydrated_profile(&hydrated)?;
@@ -1047,7 +1116,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             })
         }
 
-        Commands::Mcp => unreachable!("Commands::Mcp is dispatched before run profile hydration"),
+        Commands::Mcp | Commands::Cite { .. } => {
+            unreachable!(
+                "Commands::Mcp and Commands::Cite are dispatched before run profile hydration"
+            )
+        }
     };
 
     if let Some(path) = &archive_path {
@@ -1065,7 +1138,70 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("error: could not enrich reproducibility archive: {archive_error}");
         }
     }
+
+    if result.is_ok() {
+        let citations = rsx_core::citations::for_command_profile(&hydrated.run);
+        if let Some(path) = &write_citations {
+            fs::write(path, citations.format_bibtex())
+                .map_err(|error| format!("cannot write citations file {path}: {error}"))?;
+        }
+        if !no_cite && !env_suppresses_citations() {
+            eprint!("{}", citations.format_notice());
+        }
+    }
+
     result
+}
+
+fn env_suppresses_citations() -> bool {
+    match std::env::var("RSX_NO_CITE") {
+        Ok(val) => matches!(
+            val.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Err(_) => false,
+    }
+}
+
+fn resolve_cite_command(
+    command: Option<&str>,
+    test_method: Option<&str>,
+    correction: Option<&str>,
+    bayes: bool,
+    all: bool,
+) -> Result<rsx_core::citations::CitationSet, Box<dyn std::error::Error>> {
+    if all {
+        return Ok(rsx_core::citations::all_citations_set());
+    }
+    let cmd = command.unwrap_or("rsx");
+    let test = match test_method {
+        Some(raw) => Some(
+            rsx_core::test_method::TestMethod::parse_str(raw).map_err(|e| format!("cite: {e}"))?,
+        ),
+        None if matches!(
+            cmd.to_ascii_lowercase().as_str(),
+            "distrib" | "signif" | "triage" | "map" | "subset"
+        ) =>
+        {
+            Some(rsx_core::test_method::TestMethod::ChiSquared)
+        }
+        None => None,
+    };
+    let corr = match correction {
+        Some(raw) => Some(
+            rsx_core::test_method::CorrectionMethod::parse_str(raw)
+                .map_err(|e| format!("cite: {e}"))?,
+        ),
+        None if matches!(
+            cmd.to_ascii_lowercase().as_str(),
+            "distrib" | "signif" | "triage" | "map" | "subset"
+        ) =>
+        {
+            Some(rsx_core::test_method::CorrectionMethod::Bonferroni)
+        }
+        None => None,
+    };
+    Ok(rsx_core::citations::for_methods(cmd, test, corr, bayes))
 }
 
 fn capture_profile_resolution_failure(
@@ -1345,9 +1481,10 @@ fn resolved_run_profile(cli: &Cli) -> Result<RunProfile, Box<dyn std::error::Err
             min_depth: *min_depth,
             components: *components,
         }),
-        Commands::Mcp => {
+        Commands::Mcp | Commands::Cite { .. } => {
             return Err(
-                "mcp is an interactive server and cannot be serialized as a run profile".into(),
+                "mcp/cite is not an analysis command and cannot be serialized as a run profile"
+                    .into(),
             );
         }
     };

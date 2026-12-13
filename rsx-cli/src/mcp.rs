@@ -601,8 +601,9 @@ fn call_run_freq(args: &Value) -> Result<String, String> {
     .map_err(|e| e.to_string())?;
 
     let (lines, preview) = preview_file(&output_file, 30)?;
+    let cite = rsx_core::citations::for_methods("freq", None, None, false).format_notice();
     Ok(format!(
-        "Wrote frequency histogram to {output_file} ({lines} lines).\n\n{preview}"
+        "Wrote frequency histogram to {output_file} ({lines} lines).\n\n{preview}\n\n{cite}"
     ))
 }
 
@@ -622,8 +623,9 @@ fn call_run_depth(args: &Value) -> Result<String, String> {
     .map_err(|e| e.to_string())?;
 
     let (lines, preview) = preview_file(&output_file, 30)?;
+    let cite = rsx_core::citations::for_methods("depth", None, None, false).format_notice();
     Ok(format!(
-        "Wrote depth summary to {output_file} ({lines} lines).\n\n{preview}"
+        "Wrote depth summary to {output_file} ({lines} lines).\n\n{preview}\n\n{cite}"
     ))
 }
 
@@ -660,8 +662,15 @@ fn call_run_distrib(args: &Value) -> Result<String, String> {
     .map_err(|e| e.to_string())?;
 
     let (lines, preview) = preview_file(&output_file, 25)?;
+    let cite = rsx_core::citations::for_methods(
+        "distrib",
+        Some(test_method),
+        Some(correction),
+        output_bayes,
+    )
+    .format_notice();
     Ok(format!(
-        "Wrote distribution table to {output_file} ({lines} lines).\n\n{preview}"
+        "Wrote distribution table to {output_file} ({lines} lines).\n\n{preview}\n\n{cite}"
     ))
 }
 
@@ -703,8 +712,15 @@ fn call_run_signif(args: &Value) -> Result<String, String> {
     .map_err(|e| e.to_string())?;
 
     let (lines, preview) = preview_file(&output_file, 20)?;
+    let cite = rsx_core::citations::for_methods(
+        "signif",
+        Some(test_method),
+        Some(correction),
+        output_bayes,
+    )
+    .format_notice();
     Ok(format!(
-        "Wrote significant markers to {output_file} ({lines} lines).\n\n{preview}"
+        "Wrote significant markers to {output_file} ({lines} lines).\n\n{preview}\n\n{cite}"
     ))
 }
 
@@ -751,11 +767,31 @@ fn call_run_triage(args: &Value) -> Result<String, String> {
         }
     }
 
+    let cite_set = rsx_core::citations::for_methods(
+        "triage",
+        Some(TestMethod::ChiSquared),
+        Some(CorrectionMethod::Bonferroni),
+        true,
+    );
+    let citations: Vec<Value> = cite_set
+        .entries
+        .iter()
+        .map(|entry| {
+            json!({
+                "key": entry.key,
+                "method": entry.method,
+                "citation": entry.short,
+                "doi": format!("https://doi.org/{}", entry.doi),
+            })
+        })
+        .collect();
+
     let summary = json!({
         "output_file": output_file,
         "retained_candidates": rows,
         "candidate_classes": class_counts,
         "preview": preview,
+        "citations": citations,
     });
     serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())
 }
@@ -786,8 +822,9 @@ fn call_run_pca(args: &Value) -> Result<String, String> {
     let summary_path = Path::new(&output_dir).join("summary.txt");
     let summary_txt = fs::read_to_string(&summary_path)
         .map_err(|e| format!("cannot read {}: {e}", summary_path.display()))?;
+    let cite = rsx_core::citations::for_methods("pca", None, None, false).format_notice();
     Ok(format!(
-        "Wrote PCA outputs to {output_dir} (eigenvalues.tsv, loadings.tsv, sample_scores.tsv, summary.txt).\n\n{summary_txt}"
+        "Wrote PCA outputs to {output_dir} (eigenvalues.tsv, loadings.tsv, sample_scores.tsv, summary.txt).\n\n{summary_txt}\n\n{cite}"
     ))
 }
 
@@ -857,13 +894,16 @@ rsx mcp\n\
 ```\n\n\
 Always specify `-G M,F` explicitly when comparing byte-for-byte against C++ RADSex.\n"
             .to_string(),
-        "rsx://docs/citation" => "\
-# Citation\n\n\
+        "rsx://docs/citation" => format!(
+            "# Citation\n\n\
 Goswami R, Goswami R (2026). *rsx: a high-performance streaming toolkit for RAD-seq sex determination*. BMC Bioinformatics. https://doi.org/10.1186/s12859-026-06628-4\n\n\
 - Preprint: https://arxiv.org/abs/2606.06434\n\
 - Zenodo archive: https://doi.org/10.5281/zenodo.20531538\n\
-- Original RADSex: Feron et al., *Molecular Ecology Resources* (2021), https://doi.org/10.1111/1755-0998.13360\n"
-            .to_string(),
+- Original RADSex: Feron et al., *Molecular Ecology Resources* (2021), https://doi.org/10.1111/1755-0998.13360\n\n\
+## Method-specific citations (`rsx cite --all --format bibtex`)\n\n\
+```bibtex\n{}\n```\n",
+            rsx_core::citations::all_citations_set().format_bibtex()
+        ),
         "rsx://docs/eessi-hpc" => "\
 # EESSI & EasyBuild HPC Usage\n\n\
 `rsx` is included in **EESSI 2026.06** (contributed by Ruhila Goswami in `EESSI/software-layer#1681` and `easybuilders/easybuild-easyconfigs#26973`).\n\n\

@@ -9,7 +9,7 @@
   </style>
   <rect class="bg" x="0" y="0" width="760" height="320" rx="12" />
   <text class="title" x="24" y="32">rsx-rs Cumulative Downloads by Channel</text>
-  <text class="sub" x="24" y="50">Updated 2026-12-13 UTC · Total tracked downloads: 2,875</text>
+  <text class="sub" x="24" y="50">Updated 2026-12-13 UTC · Total tracked downloads: 2,893</text>
   <text class="lbl" x="24" y="84">PyPI: pyrsx</text>
   <rect class="track" x="185" y="69" width="465" height="20" rx="5" />
   <rect x="185" y="69" width="465" height="20" rx="5" fill="#0ea5e9" />
@@ -24,11 +24,11 @@
   <text class="val" x="664" y="172">196</text>
   <text class="lbl" x="24" y="216">crates.io: rsxcore</text>
   <rect class="track" x="185" y="201" width="465" height="20" rx="5" />
-  <rect x="185" y="201" width="42" height="20" rx="5" fill="#6366f1" />
-  <text class="val" x="664" y="216">132</text>
+  <rect x="185" y="201" width="47" height="20" rx="5" fill="#6366f1" />
+  <text class="val" x="664" y="216">148</text>
   <text class="lbl" x="24" y="260">crates.io: rsx-cli</text>
   <rect class="track" x="185" y="245" width="465" height="20" rx="5" />
-  <rect x="185" y="245" width="19" height="20" rx="5" fill="#4f46e5" />
-  <text class="val" x="664" y="260">60</text>
+  <rect x="185" y="245" width="20" height="20" rx="5" fill="#4f46e5" />
+  <text class="val" x="664" y="260">62</text>
   <text class="sub" x="24" y="306">Sources: crates.io, pypistats.org (non-mirror), GitHub Releases API, Zenodo API · EESSI HPC module loads are not centrally counted.</text>
 </svg>

@@ -30,6 +30,15 @@ STATS_ORG = ROOT / "docs" / "orgmode" / "stats.org"
 USER_AGENT = "rsx-rs-stats-bot/1.0 (+https://rsx.rgoswami.me/stats.html)"
 DOI = "10.1186/s12859-026-06628-4"
 REPO = "rgbiotools/rsx-rs"
+ANTICS_SHARE_TOKEN = "e791a6fa-2abc-419f-9bb6-6bb0090e0f84"
+ANTICS_DASHBOARD_URL = f"https://antics.turtletech.us/share/{ANTICS_SHARE_TOKEN}"
+ANTICS_OVERVIEW_URL = f"https://antics-api.turtletech.us/share/{ANTICS_SHARE_TOKEN}/overview?period=30d"
+ANTICS_WIDGET_PATH = (
+    "9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc."
+    "dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b"
+)
+ANTICS_WIDGET_URL = f"https://antics-api.turtletech.us/d/{ANTICS_WIDGET_PATH}/widget"
+ANTICS_READONLY_URL = f"https://antics-api.turtletech.us/d/{ANTICS_WIDGET_PATH}"
 
 
 def fetch_json(url: str, extra_headers: dict[str, str] | None = None, timeout: int = 20) -> Any | None:
@@ -217,6 +226,7 @@ def render_org(stats: dict[str, Any]) -> str:
     py = stats["pypi"]
     gh = stats["github"]
     sc = stats["scholarly"]
+    an = stats["antics"]
     tot = stats["totals"]
     updated = stats["updated_utc"][:10]
     citations = max(sc["crossref_citations"], sc["openalex_citations"])
@@ -300,7 +310,26 @@ snapshot (including longitudinal history):
 
 Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting
 [[https://antics.turtletech.us/][Antics]] analytics (outbound link clicks and
-aggregate pageviews only; no cookies, no cross-site tracking).
+aggregate pageviews only; no cookies, no cross-site tracking). Over the last
+30 days: *{an["visitor_days_30d"]:,}* visitor-days and *{an["pageviews_30d"]:,}*
+pageviews.
+
+- [[{ANTICS_DASHBOARD_URL}][Open full interactive Antics public dashboard]]
+- [[{ANTICS_READONLY_URL}][Open standalone read-only 30-day traffic report]]
+
+#+begin_export rst
+.. raw:: html
+
+   <div style="margin: 1rem 0;">
+     <iframe
+       src="{ANTICS_WIDGET_URL}"
+       title="rsx.rgoswami.me live 30-day documentation traffic (Antics)"
+       loading="lazy"
+       referrerpolicy="no-referrer"
+       style="width: 100%; max-width: 720px; height: 320px; border: 0; border-radius: 8px; display: block; margin: 0 auto;"
+     ></iframe>
+   </div>
+#+end_export
 
 * Updating These Statistics
 
@@ -308,6 +337,24 @@ This page and =docs/source/_static/stats.json= are regenerated automatically
 every Monday by =.github/workflows/update_stats.yml= using
 =scripts/fetch_stats.py=. Last updated: *{stats["updated_utc"]}*.
 """
+
+
+def fetch_antics(prev: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "dashboard_url": ANTICS_DASHBOARD_URL,
+        "widget_url": ANTICS_WIDGET_URL,
+        "visitor_days_30d": int(prev.get("visitor_days_30d", 0)),
+        "pageviews_30d": int(prev.get("pageviews_30d", 0)),
+    }
+    data = fetch_json(ANTICS_OVERVIEW_URL)
+    if isinstance(data, dict):
+        summary = data.get("overview", {}).get("summary", {})
+        if isinstance(summary, dict):
+            if "visitor_days" in summary:
+                out["visitor_days_30d"] = int(summary["visitor_days"])
+            if "total_pageviews" in summary:
+                out["pageviews_30d"] = int(summary["total_pageviews"])
+    return out
 
 
 def main() -> int:
@@ -321,6 +368,7 @@ def main() -> int:
     pypi = fetch_pypi("pyrsx", prev.get("pypi", {}))
     github = fetch_github(prev.get("github", {}))
     scholarly = fetch_scholarly(prev.get("scholarly", {}))
+    antics = fetch_antics(prev.get("antics", {}))
 
     all_downloads = (
         rsxcore["downloads"]
@@ -350,6 +398,7 @@ def main() -> int:
         "pypi": pypi,
         "github": github,
         "scholarly": scholarly,
+        "antics": antics,
         "ecosystems": {
             "eessi": {
                 "stack": "2026.06",
