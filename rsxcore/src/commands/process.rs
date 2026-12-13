@@ -14,9 +14,13 @@ use std::path::Path;
 
 /// Parameters for the `process` command.
 pub struct ProcessParams {
+    /// Directory of demultiplexed FASTA or FASTQ files.
     pub input_dir_path: String,
+    /// Path of the file to write.
     pub output_file_path: String,
+    /// Worker threads. Must be at least 1.
     pub n_threads: u32,
+    /// Depth at or above which an individual counts as carrying a marker.
     pub min_depth: u16,
     /// If set, group markers by min-hash of canonical k-mers of this size.
     /// Heuristic (not exact) collapse of sequencing error variants.
@@ -52,6 +56,15 @@ fn estimate_parallel_merge_capacity(input_files: &[crate::io::seq_reader::InputF
 
 /// Run the `process` command.
 pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
+    if params.n_threads == 0 {
+        return Err("process: n_threads must be at least 1 (CLI: --threads / -T)".into());
+    }
+    if params.kmer_dedup == Some(0) {
+        return Err(
+            "process: kmer_dedup must be at least 1 when set (CLI: --kmer-dedup). Omit it to disable deduplication."
+                .into(),
+        );
+    }
     log::info!("RADSex process started");
     let start = std::time::Instant::now();
 
@@ -86,7 +99,11 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
             .par_iter()
             .map(|f| {
                 let counts = count_sequences_packed(&f.path).map_err(|e| {
-                    format!("process failed while reading {}: {e}", f.path.display())
+                    format!(
+                        "cannot read {} for individual {}: {e}. Expected FASTA or FASTQ, optionally gzipped",
+                        f.path.display(),
+                        f.individual_name
+                    )
                 })?;
                 log::debug!("Finished processing individual {}", f.individual_name);
                 Ok(counts)
@@ -111,7 +128,12 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
                     per_file.push(counts);
                 }
                 Err(e) => {
-                    return Err(format!("Error processing {}: {e}", f.path.display()).into());
+                    return Err(format!(
+                        "cannot read {} for individual {}: {e}. Expected FASTA or FASTQ, optionally gzipped",
+                        f.path.display(),
+                        f.individual_name
+                    )
+                    .into());
                 }
             }
         }

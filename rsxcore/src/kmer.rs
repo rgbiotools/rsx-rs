@@ -15,7 +15,8 @@
 /// (see test_group_single_base_error). Use for approximate collapse only.
 pub fn canonical_kmer_hash(seq: &[u8], k: usize) -> u64 {
     // `windows(0)` panics, and k = 0 has no k-mer to encode. Hash the whole
-    // sequence so callers can reject or ignore the grouping without aborting.
+    // sequence so callers can reject or ignore the grouping without aborting;
+    // the CLI rejects `--kmer-dedup 0` before calling this.
     if k == 0 || seq.len() < k {
         return hash_bytes(seq);
     }
