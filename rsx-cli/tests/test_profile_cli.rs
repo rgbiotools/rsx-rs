@@ -62,13 +62,13 @@ fn triage_profile_priors_reach_the_runtime_calculation() {
             r#"
 schema_version = 1
 profile_name = "custom-priors-v1"
-write_hydrated_profile = "{}"
+write_hydrated_profile = '{}'
 
 [run]
 command = "triage"
-markers_table = "{}"
-popmap = "{}"
-output_file = "{}"
+markers_table = '{}'
+popmap = '{}'
+output_file = '{}'
 min_depth = 1
 groups = ["M", "F"]
 signif_threshold = 0.05
@@ -143,13 +143,13 @@ fn triage_profile_posterior_family_reaches_the_runtime_calculation() {
             r#"
 schema_version = 1
 profile_name = "custom-posterior-v1"
-write_hydrated_profile = "{}"
+write_hydrated_profile = '{}'
 
 [run]
 command = "triage"
-markers_table = "{}"
-popmap = "{}"
-output_file = "{}"
+markers_table = '{}'
+popmap = '{}'
+output_file = '{}'
 min_depth = 1
 groups = ["M", "F"]
 signif_threshold = 0.05
@@ -221,13 +221,13 @@ fn depth_profile_controls_and_hydrates_streaming_policy() {
             r#"
 schema_version = 1
 profile_name = "depth-streaming-v1"
-write_hydrated_profile = "{}"
+write_hydrated_profile = '{}'
 
 [run]
 command = "depth"
-markers_table = "{}"
-popmap = "{}"
-output_file = "{}"
+markers_table = '{}'
+popmap = '{}'
+output_file = '{}'
 min_frequency = 0.5
 streaming_mode = "streaming"
 streaming_threshold_bytes = 123
@@ -267,13 +267,13 @@ fn failed_analysis_keeps_the_hydrated_profile_written_before_execution() {
             r#"
 schema_version = 1
 profile_name = "failure-capture-v1"
-write_hydrated_profile = "{}"
-reproducibility_archive = "{}"
+write_hydrated_profile = '{}'
+reproducibility_archive = '{}'
 
 [run]
 command = "freq"
-markers_table = "{}"
-output_file = "{}"
+markers_table = '{}'
+output_file = '{}'
 min_depth = 1
 "#,
             hydrated_path.display(),
@@ -401,12 +401,12 @@ fn successful_analysis_creates_a_completed_repeatable_archive() {
             r#"
 schema_version = 1
 profile_name = "completed-v1"
-reproducibility_archive = "{}"
+reproducibility_archive = '{}'
 
 [run]
 command = "freq"
-markers_table = "{}"
-output_file = "{}"
+markers_table = '{}'
+output_file = '{}'
 min_depth = 1
 "#,
             archive_path.display(),
@@ -459,12 +459,12 @@ fn unhandled_termination_leaves_the_started_archive() {
             r#"
 schema_version = 1
 profile_name = "interrupted-v1"
-reproducibility_archive = "{}"
+reproducibility_archive = '{}'
 
 [run]
 command = "freq"
-markers_table = "{}"
-output_file = "{}"
+markers_table = '{}'
+output_file = '{}'
 min_depth = 1
 "#,
             archive_path.display(),
