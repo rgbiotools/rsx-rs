@@ -1,5 +1,5 @@
 {
-  "updated_utc": "2026-12-13T13:00:29Z",
+  "updated_utc": "2026-12-13T17:02:39Z",
   "crates": {
     "rsxcore": {
       "name": "rsxcore",
@@ -46,7 +46,7 @@
     "stars": 4,
     "forks": 0,
     "watchers": 0,
-    "open_issues": 10,
+    "open_issues": 2,
     "release_count": 7,
     "latest_tag": "v0.3.1",
     "release_downloads": 196,
@@ -82,7 +82,7 @@
     ],
     "total_citations": 1,
     "zenodo_downloads": 1029,
-    "zenodo_views": 550,
+    "zenodo_views": 551,
     "status": "ok",
     "fetched_at": "2026-12-13T12:51:33Z",
     "doi": "10.1186/s12859-026-06628-4",
@@ -92,8 +92,8 @@
   "antics": {
     "dashboard_url": "https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84",
     "widget_url": "https://antics-api.turtletech.us/d/9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b/widget",
-    "visitor_days_30d": 422,
-    "pageviews_30d": 597
+    "visitor_days_30d": 424,
+    "pageviews_30d": 601
   },
   "ecosystems": {
     "eessi": {

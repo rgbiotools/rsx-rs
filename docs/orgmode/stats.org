@@ -71,14 +71,14 @@ snapshot (including longitudinal history):
 | Source | Identifier | Citations / Downloads | Views / Notes |
 |--------+------------+-----------------------+---------------|
 | *BMC Bioinformatics* (2026) | [[https://doi.org/10.1186/s12859-026-06628-4][doi:10.1186/s12859-026-06628-4]] | 1 (Crossref) / 0 (OpenAlex) | Peer-reviewed reference article |
-| Zenodo Concept Archive | [[https://doi.org/10.5281/zenodo.20531538][doi:10.5281/zenodo.20531538]] | 1,029 unique downloads | 550 unique views (all versions incl. =20531539=) |
+| Zenodo Concept Archive | [[https://doi.org/10.5281/zenodo.20531538][doi:10.5281/zenodo.20531538]] | 1,029 unique downloads | 551 unique views (all versions incl. =20531539=) |
 
 * Documentation Traffic
 
 Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting
 [[https://antics.turtletech.us/][Antics]] analytics (outbound link clicks and
 aggregate pageviews only; no cookies, no cross-site tracking). Over the last
-30 days: *422* visitor-days and *597*
+30 days: *424* visitor-days and *601*
 pageviews.
 
 - [[https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84][Open full interactive Antics public dashboard]]
@@ -102,4 +102,4 @@ pageviews.
 
 This page and =docs/source/_static/stats.json= are regenerated automatically
 every Monday by =.github/workflows/update_stats.yml= using
-=scripts/fetch_stats.py=. Last updated: *2026-12-13T13:00:29Z*.
+=scripts/fetch_stats.py=. Last updated: *2026-12-13T17:02:39Z*.
