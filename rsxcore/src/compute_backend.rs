@@ -729,33 +729,126 @@ fn compute_cpu(
     use crate::test_method::TestMethod;
 
     let started = Instant::now();
-    // Select the test once rather than per marker. Dispatching inside the loop
-    // cost about twice the scalar call it wraps, because the call and the match
-    // dominate a test this small.
-    let p_values: Vec<f64> = match test {
-        TestMethod::ChiSquared => counts
-            .iter()
-            .map(|counts| {
-                crate::stats::p_association(
-                    counts.group1,
-                    counts.group2,
-                    total_group1,
-                    total_group2,
-                )
-            })
-            .collect(),
-        TestMethod::Fisher => counts
-            .iter()
-            .map(|counts| {
-                crate::stats::fisher_exact(counts.group1, counts.group2, total_group1, total_group2)
-            })
-            .collect(),
-        TestMethod::GTest => counts
-            .iter()
-            .map(|counts| {
-                crate::stats::g_test(counts.group1, counts.group2, total_group1, total_group2)
-            })
-            .collect(),
+    let rows = total_group1 as usize + 1;
+    let cols = total_group2 as usize + 1;
+    let cells = rows.saturating_mul(cols);
+
+    // Lazy-populated lattice: evaluates each distinct observed (g1, g2) cell at
+    // most once, avoiding wasted precomputation on small batches while staying
+    // bit-for-bit identical to scalar evaluation.
+    let p_values: Vec<f64> = if counts.len() > 32 && cells <= 250_000 {
+        let mut cache = vec![f64::NAN; cells];
+        let mut out = Vec::with_capacity(counts.len());
+        match test {
+            TestMethod::ChiSquared => {
+                for entry in counts {
+                    if entry.group1 <= total_group1 && entry.group2 <= total_group2 {
+                        let idx = entry.group1 as usize * cols + entry.group2 as usize;
+                        let mut v = cache[idx];
+                        if v.is_nan() {
+                            v = crate::stats::p_association(
+                                entry.group1,
+                                entry.group2,
+                                total_group1,
+                                total_group2,
+                            );
+                            cache[idx] = v;
+                        }
+                        out.push(v);
+                    } else {
+                        out.push(crate::stats::p_association(
+                            entry.group1,
+                            entry.group2,
+                            total_group1,
+                            total_group2,
+                        ));
+                    }
+                }
+            }
+            TestMethod::Fisher => {
+                for entry in counts {
+                    if entry.group1 <= total_group1 && entry.group2 <= total_group2 {
+                        let idx = entry.group1 as usize * cols + entry.group2 as usize;
+                        let mut v = cache[idx];
+                        if v.is_nan() {
+                            v = crate::stats::fisher_exact(
+                                entry.group1,
+                                entry.group2,
+                                total_group1,
+                                total_group2,
+                            );
+                            cache[idx] = v;
+                        }
+                        out.push(v);
+                    } else {
+                        out.push(crate::stats::fisher_exact(
+                            entry.group1,
+                            entry.group2,
+                            total_group1,
+                            total_group2,
+                        ));
+                    }
+                }
+            }
+            TestMethod::GTest => {
+                for entry in counts {
+                    if entry.group1 <= total_group1 && entry.group2 <= total_group2 {
+                        let idx = entry.group1 as usize * cols + entry.group2 as usize;
+                        let mut v = cache[idx];
+                        if v.is_nan() {
+                            v = crate::stats::g_test(
+                                entry.group1,
+                                entry.group2,
+                                total_group1,
+                                total_group2,
+                            );
+                            cache[idx] = v;
+                        }
+                        out.push(v);
+                    } else {
+                        out.push(crate::stats::g_test(
+                            entry.group1,
+                            entry.group2,
+                            total_group1,
+                            total_group2,
+                        ));
+                    }
+                }
+            }
+        }
+        out
+    } else {
+        // Select the test once rather than per marker.
+        match test {
+            TestMethod::ChiSquared => counts
+                .iter()
+                .map(|counts| {
+                    crate::stats::p_association(
+                        counts.group1,
+                        counts.group2,
+                        total_group1,
+                        total_group2,
+                    )
+                })
+                .collect(),
+            TestMethod::Fisher => counts
+                .iter()
+                .map(|counts| {
+                    crate::stats::fisher_exact(
+                        counts.group1,
+                        counts.group2,
+                        total_group1,
+                        total_group2,
+                    )
+                })
+                .collect(),
+            TestMethod::GTest => counts
+                .iter()
+                .map(|counts| {
+                    crate::stats::g_test(counts.group1, counts.group2, total_group1, total_group2)
+                })
+                .collect(),
+        }
     };
     let total_seconds = started.elapsed().as_secs_f64();
     BatchResult {
@@ -966,21 +1059,69 @@ fn bayes_evidence_cpu(
     let started = Instant::now();
     let mut bayes_factors = Vec::with_capacity(counts.len());
     let mut posteriors = Vec::with_capacity(counts.len());
-    for entry in counts {
-        bayes_factors.push(crate::stats::bayes_factor_2x2_with_validated_model(
-            entry.group1,
-            entry.group2,
-            total_group1,
-            total_group2,
-            &model.bayes_factor,
-        ));
-        posteriors.push(crate::stats::posterior_sex_linked_with_model(
-            entry.group1,
-            entry.group2,
-            total_group1,
-            total_group2,
-            model,
-        ));
+    let rows = total_group1 as usize + 1;
+    let cols = total_group2 as usize + 1;
+    let cells = rows.saturating_mul(cols);
+
+    if counts.len() > 32 && cells <= 250_000 {
+        let mut cache = vec![(f64::NAN, f64::NAN); cells];
+        for entry in counts {
+            if entry.group1 <= total_group1 && entry.group2 <= total_group2 {
+                let idx = entry.group1 as usize * cols + entry.group2 as usize;
+                let (mut bf, mut post) = cache[idx];
+                if bf.is_nan() {
+                    bf = crate::stats::bayes_factor_2x2_with_validated_model(
+                        entry.group1,
+                        entry.group2,
+                        total_group1,
+                        total_group2,
+                        &model.bayes_factor,
+                    );
+                    post = crate::stats::posterior_sex_linked_with_model(
+                        entry.group1,
+                        entry.group2,
+                        total_group1,
+                        total_group2,
+                        model,
+                    );
+                    cache[idx] = (bf, post);
+                }
+                bayes_factors.push(bf);
+                posteriors.push(post);
+            } else {
+                bayes_factors.push(crate::stats::bayes_factor_2x2_with_validated_model(
+                    entry.group1,
+                    entry.group2,
+                    total_group1,
+                    total_group2,
+                    &model.bayes_factor,
+                ));
+                posteriors.push(crate::stats::posterior_sex_linked_with_model(
+                    entry.group1,
+                    entry.group2,
+                    total_group1,
+                    total_group2,
+                    model,
+                ));
+            }
+        }
+    } else {
+        for entry in counts {
+            bayes_factors.push(crate::stats::bayes_factor_2x2_with_validated_model(
+                entry.group1,
+                entry.group2,
+                total_group1,
+                total_group2,
+                &model.bayes_factor,
+            ));
+            posteriors.push(crate::stats::posterior_sex_linked_with_model(
+                entry.group1,
+                entry.group2,
+                total_group1,
+                total_group2,
+                model,
+            ));
+        }
     }
     let total_seconds = started.elapsed().as_secs_f64();
     BayesEvidenceResult {

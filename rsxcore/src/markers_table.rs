@@ -146,21 +146,20 @@ impl MarkersTableStream {
     }
 
     /// Markers whose parsed depth meets `min_depth` in at least one individual.
+    ///
+    /// Stops scanning a row as soon as the first present individual is found.
     fn count_present_slice(&self, data: &[u8]) -> u64 {
         let min_depth = self.config.min_depth;
         let n_individuals = self.n_individuals as usize;
+        if n_individuals == 0 {
+            return 0;
+        }
         let mut n = 0_u64;
         for_each_line(data, |line| {
             let Some((_, tab2)) = find_first_two_tabs(line) else {
                 return;
             };
-            let mut present = 0_u32;
-            for_each_depth_field(line, tab2, |col, field| {
-                if col < n_individuals && fast_parse_u16(field) >= min_depth {
-                    present += 1;
-                }
-            });
-            if present > 0 {
+            if any_depth_field_present(line, tab2, n_individuals, min_depth) {
                 n += 1;
             }
         });
@@ -211,7 +210,7 @@ impl MarkersTableStream {
     where
         F: FnMut(&Marker),
     {
-        let mut marker = Marker::new(self.n_individuals);
+        let mut marker = Marker::new_presence_only(self.n_individuals);
 
         for_each_line(data, |line| {
             let (_, tab2) = match find_first_two_tabs(line) {
@@ -238,7 +237,11 @@ impl MarkersTableStream {
         F: FnMut(&Marker),
     {
         let min_depth = self.config.min_depth;
-        let mut marker = Marker::new(self.n_individuals);
+        let mut marker = if self.config.store_depths {
+            Marker::new(self.n_individuals)
+        } else {
+            Marker::new_presence_only(self.n_individuals)
+        };
 
         for_each_line(data, |line| {
             let (_, tab2) = match find_first_two_tabs(line) {
@@ -500,13 +503,15 @@ impl MarkersTableStream {
 
         let result = chunks
             .into_par_iter()
-            .map(|chunk| {
-                let mut local = init.clone();
-                let _ = self.dispatch_on_slice(chunk, |marker| {
-                    fold(&mut local, marker);
-                });
-                local
-            })
+            .fold(
+                || init.clone(),
+                |mut local, chunk| {
+                    let _ = self.dispatch_on_slice(chunk, |marker| {
+                        fold(&mut local, marker);
+                    });
+                    local
+                },
+            )
             .reduce(|| init.clone(), reduce);
 
         Ok(result)
@@ -532,6 +537,47 @@ fn depth_field_is_present(field: &[u8]) -> bool {
         }
     }
     nonzero
+}
+
+/// Return true as soon as any individual column in `[0, n_individuals)` meets `min_depth`.
+#[inline]
+fn any_depth_field_present(line: &[u8], tab2: usize, n_individuals: usize, min_depth: u16) -> bool {
+    let depth_start = tab2 + 1;
+    if depth_start >= line.len() {
+        return false;
+    }
+
+    let depth_section = &line[depth_start..];
+    let mut col = 0usize;
+    let mut field_start = 0usize;
+
+    for tab_pos in memchr::memchr_iter(b'\t', depth_section) {
+        if col >= n_individuals {
+            return false;
+        }
+        let field = &depth_section[field_start..tab_pos];
+        let present = if min_depth == 1 {
+            depth_field_is_present(field)
+        } else {
+            fast_parse_u16(field) >= min_depth
+        };
+        if present {
+            return true;
+        }
+        col += 1;
+        field_start = tab_pos + 1;
+    }
+
+    if col < n_individuals && field_start < depth_section.len() {
+        let field = &depth_section[field_start..];
+        return if min_depth == 1 {
+            depth_field_is_present(field)
+        } else {
+            fast_parse_u16(field) >= min_depth
+        };
+    }
+
+    false
 }
 
 /// Calls `f(col, field_bytes)` for every depth field after the second tab.

@@ -40,6 +40,22 @@ impl Marker {
         }
     }
 
+    /// Create a presence-only marker with no `individual_depths` buffer.
+    ///
+    /// Used by streaming paths (`store_depths == false`) to avoid zeroing an
+    /// unused `Vec<u16>` on every row.
+    pub fn new_presence_only(n_individuals: u16) -> Self {
+        Marker {
+            id: String::new(),
+            sequence: String::new(),
+            individual_depths: Vec::new(),
+            presence: BitsetRow::new(n_individuals),
+            n_individuals: 0,
+            p: 0.0,
+            p_corrected: 0.0,
+        }
+    }
+
     /// Reset marker fields for reuse (avoids reallocation).
     pub fn reset(&mut self, keep_sequence: bool) {
         if !keep_sequence {

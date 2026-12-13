@@ -317,9 +317,11 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     let col1 = a + b;
     let row2 = n - row1;
 
+    let log_const = lfact(row1) + lfact(row2) + lfact(col1) + lfact(n - col1) - lfact(n);
+
     // P(table) = C(row1,a) * C(row2,b) / C(n, col1)
     // Sum probabilities of all tables as or more extreme
-    let log_p_observed = log_hypergeometric(a, b, c, d, n, row1, col1);
+    let log_p_observed = log_const - lfact(a) - lfact(b) - lfact(c) - lfact(d);
 
     let min_a = col1.saturating_sub(row2);
     let max_a = row1.min(col1);
@@ -335,7 +337,7 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
         let b_i = col1 - a_i;
         let c_i = row1 - a_i;
         let d_i = row2 - b_i;
-        let log_p = log_hypergeometric(a_i, b_i, c_i, d_i, n, row1, col1);
+        let log_p = log_const - lfact(a_i) - lfact(b_i) - lfact(c_i) - lfact(d_i);
         if log_p <= log_p_observed + 1e-9 {
             // Standard online logsumexp update (Goldberg / Press et al.)
             if !any {
@@ -360,19 +362,23 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     p_sum.clamp(1e-16, 1.0)
 }
 
-fn log_hypergeometric(a: u64, b: u64, c: u64, d: u64, n: u64, row1: u64, col1: u64) -> f64 {
-    let col2 = n - col1;
-    let row2 = n - row1;
-    lfact(row1) + lfact(row2) + lfact(col1) + lfact(col2)
-        - lfact(n)
-        - lfact(a)
-        - lfact(b)
-        - lfact(c)
-        - lfact(d)
-}
+const LFACT_LUT_LEN: usize = 2048;
 
+#[inline]
 fn lfact(n: u64) -> f64 {
-    libm::lgamma(n as f64 + 1.0)
+    static LUT: std::sync::OnceLock<Box<[f64; LFACT_LUT_LEN]>> = std::sync::OnceLock::new();
+    if (n as usize) < LFACT_LUT_LEN {
+        let table = LUT.get_or_init(|| {
+            let mut arr = Box::new([0.0f64; LFACT_LUT_LEN]);
+            for (i, slot) in arr.iter_mut().enumerate() {
+                *slot = libm::lgamma(i as f64 + 1.0);
+            }
+            arr
+        });
+        table[n as usize]
+    } else {
+        libm::lgamma(n as f64 + 1.0)
+    }
 }
 
 // ========================================================================
@@ -813,17 +819,77 @@ pub fn empirical_bayes_em(
     if m == 0 {
         return (0.0, Vec::new());
     }
+
+    // Group identical (n_g1, n_g2) pairs and precompute the pi-independent
+    // log-likelihood ratio once, reducing each EM iteration from O(m) to
+    // O(distinct count pairs).
+    let mut cell_index: ahash::AHashMap<(u32, u32), usize> = ahash::AHashMap::new();
+    let mut cells: Vec<((u32, u32), u64, Option<f64>)> = Vec::new();
+    let mut marker_cells = Vec::with_capacity(m);
+
+    let linked_total = u64::from(total_g1) + u64::from(total_g2);
+    let linked_prior = PrevalencePrior::Fixed { probability: p_sex };
+    let null_prior = PrevalencePrior::Fixed { probability: 0.5 };
+    let log_half = 0.5_f64.ln();
+
+    for &pair in group_counts {
+        let idx = *cell_index.entry(pair).or_insert_with(|| {
+            let next_idx = cells.len();
+            let (n_g1, n_g2) = pair;
+            let delta_ll = match (total_g1.checked_sub(n_g1), total_g2.checked_sub(n_g2)) {
+                (Some(absent_g1), Some(absent_g2)) => {
+                    let ll_g1 = log_prevalence_marginal(
+                        u64::from(n_g1) + u64::from(absent_g2),
+                        linked_total,
+                        linked_prior,
+                    );
+                    let ll_g2 = log_prevalence_marginal(
+                        u64::from(absent_g1) + u64::from(n_g2),
+                        linked_total,
+                        linked_prior,
+                    );
+                    let ll_linked = logsumexp2(ll_g1 + log_half, ll_g2 + log_half);
+                    let ll_null = log_prevalence_marginal(
+                        u64::from(n_g1) + u64::from(n_g2),
+                        linked_total,
+                        null_prior,
+                    );
+                    Some(ll_linked - ll_null)
+                }
+                _ => None,
+            };
+            cells.push((pair, 0, delta_ll));
+            next_idx
+        });
+        cells[idx].1 += 1;
+        marker_cells.push(idx);
+    }
+
+    #[inline]
+    fn eval_cell_posterior(delta_ll: Option<f64>, log_prior_odds: f64) -> f64 {
+        let Some(delta) = delta_ll else {
+            return 0.0;
+        };
+        let log_odds = delta + log_prior_odds;
+        if log_odds > 20.0 {
+            1.0
+        } else if log_odds < -20.0 {
+            0.0
+        } else {
+            1.0 / (1.0 + (-log_odds).exp())
+        }
+    }
+
     let mut pi = 0.01f64; // initial estimate
-    let mut posteriors = vec![0.0f64; m];
+    let inv_m = 1.0 / m as f64;
 
     for _iter in 0..max_iter {
-        // E-step: compute posteriors
-        for (i, &(n_g1, n_g2)) in group_counts.iter().enumerate() {
-            posteriors[i] = posterior_sex_linked(n_g1, n_g2, total_g1, total_g2, pi, p_sex);
+        let log_prior_odds = (pi / (1.0 - pi)).ln();
+        let mut weighted_sum = 0.0f64;
+        for &(_, count, delta_ll) in &cells {
+            weighted_sum += count as f64 * eval_cell_posterior(delta_ll, log_prior_odds);
         }
-
-        // M-step: update pi
-        let new_pi: f64 = posteriors.iter().sum::<f64>() / m as f64;
+        let new_pi = weighted_sum * inv_m;
         if (new_pi - pi).abs() < 1e-8 {
             pi = new_pi;
             break;
@@ -831,10 +897,15 @@ pub fn empirical_bayes_em(
         pi = new_pi;
     }
 
-    // Final E-step with converged pi
-    for (i, &(n_g1, n_g2)) in group_counts.iter().enumerate() {
-        posteriors[i] = posterior_sex_linked(n_g1, n_g2, total_g1, total_g2, pi, p_sex);
-    }
+    let final_log_prior_odds = (pi / (1.0 - pi)).ln();
+    let cell_posteriors: Vec<f64> = cells
+        .iter()
+        .map(|&(_, _, delta_ll)| eval_cell_posterior(delta_ll, final_log_prior_odds))
+        .collect();
+    let posteriors: Vec<f64> = marker_cells
+        .into_iter()
+        .map(|idx| cell_posteriors[idx])
+        .collect();
 
     (pi, posteriors)
 }
@@ -953,9 +1024,79 @@ fn solve_linear(a: &[f64], b: &[f64], n: usize) -> Vec<f64> {
     x
 }
 
+// ========================================================================
+// Spectral / PCA dimensionality diagnostics (broken-stick model)
+// ========================================================================
+
+/// Broken-stick expected variance proportions for `n_dims` principal components
+/// (Frontier 1976; Jackson 1993).
+///
+/// Component `k` (1-indexed, `1..=n_dims`) has null expectation:
+/// `b_k = (1 / n_dims) * sum_{j=k..=n_dims} (1 / j)`.
+/// The returned vector has length `n_dims` and sums to `1.0`.
+pub fn broken_stick_expectations(n_dims: usize) -> Vec<f64> {
+    if n_dims == 0 {
+        return Vec::new();
+    }
+    let mut out = vec![0.0f64; n_dims];
+    let mut suffix_harmonic = 0.0f64;
+    let inv_p = 1.0 / n_dims as f64;
+    for k in (1..=n_dims).rev() {
+        suffix_harmonic += 1.0 / k as f64;
+        out[k - 1] = suffix_harmonic * inv_p;
+    }
+    out
+}
+
+/// Count leading principal components whose variance fraction exceeds the
+/// broken-stick null model expectation (Jackson 1993 stopping rule).
+///
+/// `eigenvalues_desc` should be sorted in descending order; non-positive
+/// entries are clamped to `0.0`.
+pub fn broken_stick_significant_pcs(eigenvalues_desc: &[f64]) -> usize {
+    let n_dims = eigenvalues_desc.len();
+    if n_dims == 0 {
+        return 0;
+    }
+    let total: f64 = eigenvalues_desc.iter().map(|&v| v.max(0.0)).sum();
+    if total <= 0.0 {
+        return 0;
+    }
+    let thresholds = broken_stick_expectations(n_dims);
+    let mut significant = 0usize;
+    for (&ev, &threshold) in eigenvalues_desc.iter().zip(thresholds.iter()) {
+        if ev.max(0.0) / total > threshold {
+            significant += 1;
+        } else {
+            break;
+        }
+    }
+    significant
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_broken_stick_expectations_and_stopping_rule() {
+        assert!(broken_stick_expectations(0).is_empty());
+        let b4 = broken_stick_expectations(4);
+        assert_eq!(b4.len(), 4);
+        // Exact analytical values for p = 4: (25/48, 13/48, 7/48, 3/48)
+        assert!((b4[0] - 25.0 / 48.0).abs() < 1e-12);
+        assert!((b4[1] - 13.0 / 48.0).abs() < 1e-12);
+        assert!((b4[2] - 7.0 / 48.0).abs() < 1e-12);
+        assert!((b4[3] - 3.0 / 48.0).abs() < 1e-12);
+        assert!((b4.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+
+        // One strong sex-separating axis + 3 flat noise axes -> 1 significant PC
+        assert_eq!(broken_stick_significant_pcs(&[8.0, 0.7, 0.65, 0.65]), 1);
+        // Flat isotropic noise -> 0 significant PCs
+        assert_eq!(broken_stick_significant_pcs(&[1.0, 1.0, 1.0, 1.0]), 0);
+        // Two strong axes (e.g. population structure + sex) -> 2 significant PCs
+        assert_eq!(broken_stick_significant_pcs(&[6.0, 3.5, 0.25, 0.25]), 2);
+    }
 
     #[test]
     fn test_chi_squared_known_values() {

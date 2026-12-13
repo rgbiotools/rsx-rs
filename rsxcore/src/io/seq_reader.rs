@@ -129,7 +129,7 @@ fn pack_into(seq: &[u8], packed: &mut [u8]) {
         shift -= 2;
         index += 1;
     }
-    if n % 4 != 0 {
+    if !n.is_multiple_of(4) {
         packed[byte_idx] = acc;
     }
 }

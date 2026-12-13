@@ -1083,10 +1083,10 @@ fn option_value(arguments: &[OsString], name: &str) -> Option<String> {
                 .get(index + 1)
                 .map(|value| value.to_string_lossy().into_owned());
         }
-        if let Some(value) = argument.strip_prefix(&prefix) {
-            if !value.is_empty() {
-                return Some(value.to_owned());
-            }
+        if let Some(value) = argument.strip_prefix(&prefix)
+            && !value.is_empty()
+        {
+            return Some(value.to_owned());
         }
         index += 1;
     }

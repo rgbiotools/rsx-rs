@@ -53,6 +53,28 @@ pub fn run_with_backend(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let table_path = Path::new(&params.markers_table_path);
     let popmap = Popmap::from_file(Path::new(&params.popmap_file_path))?;
+
+    // Fast path for CPU FDR on disk tables: Pass 1 only needs presence counts
+    // to build the O(n_ind^2) contingency histogram, skipping all id/sequence/
+    // depth parsing before Pass 2 writes only surviving rows.
+    if matches!(params.correction, CorrectionMethod::Fdr) && matches!(backend, PValueBackend::Cpu) {
+        let pass1_config = ParserConfig {
+            store_sequence: false,
+            store_depths: false,
+            compute_groups: true,
+            min_depth: params.min_depth,
+        };
+        let pass2_config = ParserConfig {
+            store_sequence: true,
+            store_depths: true,
+            compute_groups: true,
+            min_depth: params.min_depth,
+        };
+        let pass1 = MarkersTableStream::open(table_path, Some(&popmap), pass1_config)?;
+        let pass2 = MarkersTableStream::open(table_path, Some(&popmap), pass2_config)?;
+        return run_fdr_cpu_with_streams(&pass1, &pass2, &popmap, params);
+    }
+
     let config = ParserConfig {
         store_sequence: true,
         store_depths: true,
@@ -146,97 +168,12 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
     let lattice =
         crate::test_method::AssociationLattice::build(params.test_method, total_g1, total_g2);
 
-    // FDR: two full table passes only (p-values, then re-stream write). n_markers
-    // for the header is p_values.len() — no separate count_markers pass.
-    // Stores O(n_markers) p/q floats only. Documented in commands.org / README.
+    // FDR: when the contingency lattice fits in memory ((total_g1+1)*(total_g2+1) <= 250k),
+    // Pass 1 accumulates a 2D (g1, g2) count histogram in O(n_ind^2) RAM and computes exact
+    // Benjamini-Hochberg q-values via weighted BH (zero O(n_markers) allocation or sort).
+    // Larger cohorts fall back cleanly to the O(n_markers) p-value vector path.
     if matches!(params.correction, CorrectionMethod::Fdr) {
-        log::info!("signif FDR pass 1: collecting p-values");
-        #[cfg(feature = "parallel")]
-        let p_values = source.par_filter_map_collect(|marker| {
-            if marker.n_individuals == 0 {
-                return None;
-            }
-            let g1 = marker.presence.count_masked(&mask_g1);
-            let g2 = marker.presence.count_masked(&mask_g2);
-            Some(lattice.p(g1, g2))
-        })?;
-        #[cfg(not(feature = "parallel"))]
-        let p_values = {
-            let mut p_values: Vec<f64> = Vec::new();
-            source.for_each(|marker| {
-                if marker.n_individuals > 0 {
-                    let g1 = marker.presence.count_masked(&mask_g1);
-                    let g2 = marker.presence.count_masked(&mask_g2);
-                    p_values.push(lattice.p(g1, g2));
-                }
-            })?;
-            p_values
-        };
-        let n_markers = p_values.len() as u64;
-        log::info!("signif FDR pass 1: {} markers", n_markers);
-
-        let q_values = stats::benjamini_hochberg(&p_values);
-
-        log::info!("signif FDR pass 2: filtering and writing");
-        let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
-        writeln!(
-            output,
-            "#source:rsx-signif;min_depth:{};signif_threshold:{};correction:{};test:{};n_markers:{}",
-            params.min_depth, params.signif_threshold, corr_name, test_name, n_markers
-        )?;
-        if params.output_bayes {
-            writeln!(
-                output,
-                "{}\tBayes_Factor\tPosterior_SexLinked",
-                header_columns.join("\t")
-            )?;
-        } else {
-            writeln!(output, "{}", header_columns.join("\t"))?;
-        }
-
-        let mut idx = 0usize;
-        let mut write_err: Option<std::io::Error> = None;
-        source.for_each(|marker| {
-            if write_err.is_some() || marker.n_individuals == 0 {
-                return;
-            }
-            let q = q_values[idx];
-            idx += 1;
-            if q >= threshold {
-                return;
-            }
-            let g1 = marker.presence.count_masked(&mask_g1);
-            let g2 = marker.presence.count_masked(&mask_g2);
-            let result = if params.output_bayes {
-                write_marker_bayes_row(
-                    &mut output,
-                    marker,
-                    stats::bayes_factor_2x2_with_validated_model(
-                        g1,
-                        g2,
-                        total_g1,
-                        total_g2,
-                        &params.bayes_model.bayes_factor,
-                    ),
-                    stats::posterior_sex_linked_with_model(
-                        g1,
-                        g2,
-                        total_g1,
-                        total_g2,
-                        &params.bayes_model,
-                    ),
-                )
-            } else {
-                marker.write_as_table(&mut output)
-            };
-            if let Err(e) = result {
-                write_err = Some(e);
-            }
-        })?;
-        if let Some(e) = write_err {
-            return Err(e.into());
-        }
-        return Ok(());
+        return run_fdr_cpu_with_streams(source, source, popmap, params);
     }
 
     // Bonferroni / none: count then single filter/write pass.
@@ -530,6 +467,311 @@ fn write_marker_bayes_row<W: Write>(
     writeln!(output, "\t{:.4}\t{:.4}", bf, post)
 }
 
+/// CPU FDR execution using separate Pass 1 (presence-only) and Pass 2 (full) streams.
+///
+/// When the `(total_g1 + 1) * (total_g2 + 1)` contingency lattice fits in memory,
+/// Pass 1 accumulates a 2D count histogram in `O(n_ind^2)` RAM and evaluates exact
+/// Benjamini-Hochberg q-values via [`stats::benjamini_hochberg_weighted`],
+/// avoiding `O(n_markers)` memory and `O(n_markers log n_markers)` sorting.
+fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
+    pass1_source: &S1,
+    pass2_source: &S2,
+    popmap: &Popmap,
+    params: &SignifParams,
+) -> Result<(), Box<dyn std::error::Error>> {
+    params.bayes_model.bayes_factor.validate()?;
+    if params.output_fasta {
+        return Err(
+            "signif: --output-fasta is not supported with --correction fdr \
+             (FDR needs a full p-value pass then a re-stream table write; \
+             use table output or correction=bonferroni/none for FASTA)"
+                .into(),
+        );
+    }
+
+    let mut groups = GroupConfig {
+        group1: params.group1.clone(),
+        group2: params.group2.clone(),
+    };
+    popmap.resolve_groups(&mut groups)?;
+
+    let total_g1 = popmap.get_count(&groups.group1);
+    let total_g2 = popmap.get_count(&groups.group2);
+
+    let header_columns = pass2_source.header().columns.clone();
+    let n_individuals = pass2_source.header().n_individuals;
+    let mask_g1 = GroupMask::from_columns(pass1_source.groups(), &groups.group1, n_individuals);
+    let mask_g2 = GroupMask::from_columns(pass1_source.groups(), &groups.group2, n_individuals);
+    popmap.check_compared_columns(
+        &groups.group1,
+        mask_g1.count(),
+        &groups.group2,
+        mask_g2.count(),
+    )?;
+
+    let test_name = match params.test_method {
+        TestMethod::ChiSquared => "chisq",
+        TestMethod::Fisher => "fisher",
+        TestMethod::GTest => "gtest",
+    };
+    let threshold = params.signif_threshold as f64;
+    let lattice =
+        crate::test_method::AssociationLattice::build(params.test_method, total_g1, total_g2);
+
+    if lattice.is_cached() {
+        let stride = lattice.stride();
+        let cells = lattice.values().len();
+        log::info!(
+            "signif FDR pass 1: accumulating {cells}-cell contingency histogram (O(n_ind^2) RAM)"
+        );
+
+        #[cfg(feature = "parallel")]
+        let cell_counts = pass1_source.par_fold_reduce(
+            vec![0u64; cells],
+            |counts, marker| {
+                if marker.n_individuals == 0 {
+                    return;
+                }
+                let g1 = marker.presence.count_masked(&mask_g1) as usize;
+                let g2 = marker.presence.count_masked(&mask_g2) as usize;
+                let idx = g1 * stride + g2;
+                if idx < counts.len() {
+                    counts[idx] += 1;
+                }
+            },
+            |mut left, right| {
+                for (dst, src) in left.iter_mut().zip(right) {
+                    *dst += src;
+                }
+                left
+            },
+        )?;
+
+        #[cfg(not(feature = "parallel"))]
+        let cell_counts = {
+            let mut counts = vec![0u64; cells];
+            pass1_source.for_each(|marker| {
+                if marker.n_individuals == 0 {
+                    return;
+                }
+                let g1 = marker.presence.count_masked(&mask_g1) as usize;
+                let g2 = marker.presence.count_masked(&mask_g2) as usize;
+                let idx = g1 * stride + g2;
+                if idx < counts.len() {
+                    counts[idx] += 1;
+                }
+            })?;
+            counts
+        };
+
+        let n_markers: u64 = cell_counts.iter().sum();
+        log::info!("signif FDR pass 1: {} markers", n_markers);
+
+        let weighted: Vec<(f64, u64)> = lattice
+            .values()
+            .iter()
+            .zip(cell_counts.iter())
+            .map(|(&p, &w)| (p, w))
+            .collect();
+        let q_lattice = stats::benjamini_hochberg_weighted(&weighted);
+
+        log::info!("signif FDR pass 2: filtering and writing");
+        let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
+        writeln!(
+            output,
+            "#source:rsx-signif;min_depth:{};signif_threshold:{};correction:fdr;test:{};n_markers:{}",
+            params.min_depth, params.signif_threshold, test_name, n_markers
+        )?;
+        if params.output_bayes {
+            writeln!(
+                output,
+                "{}\tBayes_Factor\tPosterior_SexLinked",
+                header_columns.join("\t")
+            )?;
+        } else {
+            writeln!(output, "{}", header_columns.join("\t"))?;
+        }
+
+        #[cfg(feature = "parallel")]
+        let hits = pass2_source.par_filter_map_collect(|marker| {
+            if marker.n_individuals == 0 {
+                return None;
+            }
+            let g1 = marker.presence.count_masked(&mask_g1);
+            let g2 = marker.presence.count_masked(&mask_g2);
+            let idx = g1 as usize * stride + g2 as usize;
+            let q = q_lattice.get(idx).copied().unwrap_or(1.0);
+            if q >= threshold {
+                return None;
+            }
+            Some((marker.clone(), g1, g2))
+        })?;
+        #[cfg(feature = "parallel")]
+        {
+            for (marker, g1, g2) in &hits {
+                let result = if params.output_bayes {
+                    write_marker_bayes_row(
+                        &mut output,
+                        marker,
+                        stats::bayes_factor_2x2_with_validated_model(
+                            *g1,
+                            *g2,
+                            total_g1,
+                            total_g2,
+                            &params.bayes_model.bayes_factor,
+                        ),
+                        stats::posterior_sex_linked_with_model(
+                            *g1,
+                            *g2,
+                            total_g1,
+                            total_g2,
+                            &params.bayes_model,
+                        ),
+                    )
+                } else {
+                    marker.write_as_table(&mut output)
+                };
+                result?;
+            }
+        }
+
+        #[cfg(not(feature = "parallel"))]
+        {
+            let mut write_err: Option<std::io::Error> = None;
+            pass2_source.for_each(|marker| {
+                if write_err.is_some() || marker.n_individuals == 0 {
+                    return;
+                }
+                let g1 = marker.presence.count_masked(&mask_g1);
+                let g2 = marker.presence.count_masked(&mask_g2);
+                let idx = g1 as usize * stride + g2 as usize;
+                let q = q_lattice.get(idx).copied().unwrap_or(1.0);
+                if q >= threshold {
+                    return;
+                }
+                let result = if params.output_bayes {
+                    write_marker_bayes_row(
+                        &mut output,
+                        marker,
+                        stats::bayes_factor_2x2_with_validated_model(
+                            g1,
+                            g2,
+                            total_g1,
+                            total_g2,
+                            &params.bayes_model.bayes_factor,
+                        ),
+                        stats::posterior_sex_linked_with_model(
+                            g1,
+                            g2,
+                            total_g1,
+                            total_g2,
+                            &params.bayes_model,
+                        ),
+                    )
+                } else {
+                    marker.write_as_table(&mut output)
+                };
+                if let Err(e) = result {
+                    write_err = Some(e);
+                }
+            })?;
+            if let Some(e) = write_err {
+                return Err(e.into());
+            }
+        }
+        return Ok(());
+    }
+
+    // Fallback for huge cohorts where (total_g1 + 1) * (total_g2 + 1) > 250_000.
+    log::info!("signif FDR pass 1: collecting p-values");
+    #[cfg(feature = "parallel")]
+    let p_values = pass1_source.par_filter_map_collect(|marker| {
+        if marker.n_individuals == 0 {
+            return None;
+        }
+        let g1 = marker.presence.count_masked(&mask_g1);
+        let g2 = marker.presence.count_masked(&mask_g2);
+        Some(lattice.p(g1, g2))
+    })?;
+    #[cfg(not(feature = "parallel"))]
+    let p_values = {
+        let mut p_values: Vec<f64> = Vec::new();
+        pass1_source.for_each(|marker| {
+            if marker.n_individuals > 0 {
+                let g1 = marker.presence.count_masked(&mask_g1);
+                let g2 = marker.presence.count_masked(&mask_g2);
+                p_values.push(lattice.p(g1, g2));
+            }
+        })?;
+        p_values
+    };
+    let n_markers = p_values.len() as u64;
+    log::info!("signif FDR pass 1: {} markers", n_markers);
+
+    let q_values = stats::benjamini_hochberg(&p_values);
+
+    log::info!("signif FDR pass 2: filtering and writing");
+    let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
+    writeln!(
+        output,
+        "#source:rsx-signif;min_depth:{};signif_threshold:{};correction:fdr;test:{};n_markers:{}",
+        params.min_depth, params.signif_threshold, test_name, n_markers
+    )?;
+    if params.output_bayes {
+        writeln!(
+            output,
+            "{}\tBayes_Factor\tPosterior_SexLinked",
+            header_columns.join("\t")
+        )?;
+    } else {
+        writeln!(output, "{}", header_columns.join("\t"))?;
+    }
+
+    let mut idx = 0usize;
+    let mut write_err: Option<std::io::Error> = None;
+    pass2_source.for_each(|marker| {
+        if write_err.is_some() || marker.n_individuals == 0 {
+            return;
+        }
+        let q = q_values[idx];
+        idx += 1;
+        if q >= threshold {
+            return;
+        }
+        let g1 = marker.presence.count_masked(&mask_g1);
+        let g2 = marker.presence.count_masked(&mask_g2);
+        let result = if params.output_bayes {
+            write_marker_bayes_row(
+                &mut output,
+                marker,
+                stats::bayes_factor_2x2_with_validated_model(
+                    g1,
+                    g2,
+                    total_g1,
+                    total_g2,
+                    &params.bayes_model.bayes_factor,
+                ),
+                stats::posterior_sex_linked_with_model(
+                    g1,
+                    g2,
+                    total_g1,
+                    total_g2,
+                    &params.bayes_model,
+                ),
+            )
+        } else {
+            marker.write_as_table(&mut output)
+        };
+        if let Err(e) = result {
+            write_err = Some(e);
+        }
+    })?;
+    if let Some(e) = write_err {
+        return Err(e.into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -671,6 +913,94 @@ mod tests {
             body.contains("AAAAAAAA"),
             "FDR should keep strong marker: {body}"
         );
+    }
+
+    #[test]
+    fn signif_fdr_lattice_matches_expanded_bh_across_tests_and_bayes() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = dir.path().join("markers_multi.tsv");
+        let pop = dir.path().join("popmap.tsv");
+        let mut f = std::fs::File::create(&table).unwrap();
+        writeln!(f, "#Number of markers : 6").unwrap();
+        write!(f, "id\tsequence").unwrap();
+        for i in 0..8 {
+            write!(f, "\tm{i}").unwrap();
+        }
+        for i in 0..8 {
+            write!(f, "\tf{i}").unwrap();
+        }
+        writeln!(f).unwrap();
+        // Mix of strong, moderate, tied, and all-zero markers
+        let rows = [
+            ("0", "AAAAAAAA", 8, 0),
+            ("1", "AACCCCCC", 8, 0),
+            ("2", "GGGGGGGG", 7, 1),
+            ("3", "TTTTTTTT", 4, 4),
+            ("4", "CCCCCCCC", 4, 4),
+            ("5", "ATATATAT", 0, 0),
+        ];
+        for (id, seq, g1, g2) in rows {
+            write!(f, "{id}\t{seq}").unwrap();
+            for i in 0..8 {
+                write!(f, "\t{}", if i < g1 { 10 } else { 0 }).unwrap();
+            }
+            for i in 0..8 {
+                write!(f, "\t{}", if i < g2 { 10 } else { 0 }).unwrap();
+            }
+            writeln!(f).unwrap();
+        }
+        let mut p = std::fs::File::create(&pop).unwrap();
+        for i in 0..8 {
+            writeln!(p, "m{i}\tM").unwrap();
+        }
+        for i in 0..8 {
+            writeln!(p, "f{i}\tF").unwrap();
+        }
+
+        for method in [
+            TestMethod::ChiSquared,
+            TestMethod::Fisher,
+            TestMethod::GTest,
+        ] {
+            let out = dir.path().join(format!("fdr_{method:?}.tsv"));
+            run(&SignifParams {
+                markers_table_path: table.to_str().unwrap().to_string(),
+                popmap_file_path: pop.to_str().unwrap().to_string(),
+                output_file_path: out.to_str().unwrap().to_string(),
+                min_depth: 1,
+                signif_threshold: 0.05,
+                correction: CorrectionMethod::Fdr,
+                test_method: method,
+                output_fasta: false,
+                output_bayes: true,
+                bayes_model: stats::DirectionalModel::directional_screening_v1(),
+                group1: "M".into(),
+                group2: "F".into(),
+            })
+            .unwrap();
+            let body = std::fs::read_to_string(&out).unwrap();
+            assert!(body.contains("n_markers:5"), "skip all-zero row: {body}");
+            assert!(body.contains("Bayes_Factor\tPosterior_SexLinked"));
+
+            // Reference expanded BH on the 5 non-empty rows
+            let raw_p: Vec<f64> = [(8, 0), (8, 0), (7, 1), (4, 4), (4, 4)]
+                .iter()
+                .map(|&(g1, g2)| crate::test_method::compute_p(method, g1, g2, 8, 8))
+                .collect();
+            let q = stats::benjamini_hochberg(&raw_p);
+            let expected_ids: Vec<&str> = ["0", "1", "2", "3", "4"]
+                .iter()
+                .zip(q.iter())
+                .filter(|(_, qv)| **qv < 0.05)
+                .map(|(&id, _)| id)
+                .collect();
+            let actual_ids: Vec<&str> = body
+                .lines()
+                .filter(|l| !l.starts_with('#') && !l.starts_with("id\t"))
+                .map(|l| l.split('\t').next().unwrap())
+                .collect();
+            assert_eq!(actual_ids, expected_ids, "method={method:?}");
+        }
     }
 
     #[cfg(feature = "cuda")]

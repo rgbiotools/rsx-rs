@@ -274,7 +274,7 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
                 n_merged += 1;
                 current_depths.fill(0);
 
-                if n_merged % 5_000_000 == 0 {
+                if n_merged.is_multiple_of(5_000_000) {
                     eprintln!("    Written {} merged markers", n_merged);
                 }
             }

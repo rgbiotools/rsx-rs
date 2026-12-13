@@ -34,7 +34,7 @@ name = "rsx"
 [features]
 default = ["parallel", "map"]
 gen-header = ["dep:cbindgen"]
-parallel = ["dep:rayon", "dep:dashmap"]
+parallel = ["dep:rayon"]
 mpi = ["dep:mpi"]
 map = ["dep:minimap2"]
 parquet-io = ["dep:arrow", "dep:parquet"]
@@ -53,10 +53,8 @@ cudarc = { version = "0.18", optional = true, default-features = false, features
 indexmap = "2"
 memchr = "2"
 ahash = "0.8"
-dashmap = { version = "6", optional = true }
 rayon = { version = "1.10", optional = true }
 memmap2 = "0.9"
-ryu = "1"
 # mpi 0.8.2 uses bindgen 0.72, which exposes OpenMPI 5 status fields.
 mpi = { version = "0.8.2", optional = true }
 lz4_flex = "0.11"
@@ -65,7 +63,6 @@ arrow = { version = "55", optional = true }
 parquet = { version = "55", optional = true, features = ["arrow"] }
 tempfile = "3"
 log = "0.4"
-env_logger = "0.11"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 toml = "0.9"

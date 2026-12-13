@@ -65,7 +65,7 @@ fn create_precision_markers(dir: &std::path::Path, n_ind: u16) -> PathBuf {
                 }
                 // Mixed presence at various thresholds
                 _ => {
-                    if (m as u32 + j as u32) % 3 == 0 {
+                    if (m as u32 + j as u32).is_multiple_of(3) {
                         5
                     } else {
                         0

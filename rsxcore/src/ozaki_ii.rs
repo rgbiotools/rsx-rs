@@ -158,6 +158,7 @@ unsafe fn gram_upper_f64_avx512(rows: &[u16], individuals: usize) -> (Vec<f64>, 
         load_row_f64(row, &mut row_f, &mut mean);
         for i in 0..individuals {
             let xi = row_f[i];
+            #[allow(unused_unsafe)]
             let broadcast = unsafe { _mm512_set1_pd(xi) };
             let base = i * individuals;
             let mut j = i;
@@ -185,6 +186,7 @@ unsafe fn gram_upper_f64_avx2(rows: &[u16], individuals: usize) -> (Vec<f64>, Ve
         load_row_f64(row, &mut row_f, &mut mean);
         for i in 0..individuals {
             let xi = row_f[i];
+            #[allow(unused_unsafe)]
             let broadcast = unsafe { _mm256_set1_pd(xi) };
             let base = i * individuals;
             let mut j = i;
@@ -245,7 +247,7 @@ pub fn gram_upper_ozaki_ii(
     rows: &[u16],
     individuals: usize,
 ) -> Result<(Vec<u64>, Vec<u64>), OzakiError> {
-    if individuals == 0 || rows.len() % individuals != 0 {
+    if individuals == 0 || !rows.len().is_multiple_of(individuals) {
         return Err(OzakiError::Shape);
     }
     let markers = rows.len() / individuals;

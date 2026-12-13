@@ -115,12 +115,32 @@ impl AssociationLattice {
         }
     }
 
+    /// Look up the precomputed p-value for `(n_g1, n_g2)`, falling back to
+    /// [`compute_p`] when the grid exceeds the cache budget or counts are out of range.
     #[inline]
     pub fn p(&self, n_g1: u32, n_g2: u32) -> f64 {
         if self.stride == 0 || n_g1 > self.total_g1 || n_g2 > self.total_g2 {
             return compute_p(self.method, n_g1, n_g2, self.total_g1, self.total_g2);
         }
         self.values[n_g1 as usize * self.stride + n_g2 as usize]
+    }
+
+    /// True when the full `(total_g1 + 1) * (total_g2 + 1)` lattice is cached in memory.
+    #[inline]
+    pub fn is_cached(&self) -> bool {
+        self.stride != 0
+    }
+
+    /// Row stride (`total_g2 + 1`) of the flattened cached lattice, or `0` when uncached.
+    #[inline]
+    pub fn stride(&self) -> usize {
+        self.stride
+    }
+
+    /// Flattened row-major p-values for every `(g1, g2)` cell when cached, or empty.
+    #[inline]
+    pub fn values(&self) -> &[f64] {
+        &self.values
     }
 }
 

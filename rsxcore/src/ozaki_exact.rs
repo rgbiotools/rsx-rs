@@ -153,8 +153,8 @@ impl Limbs {
         debug_assert!(self.cmp_limbs(other) != std::cmp::Ordering::Less);
         let mut d = Vec::with_capacity(self.d.len());
         let mut borrow = 0u64;
-        for i in 0..self.d.len() {
-            let left = u128::from(self.d[i]);
+        for (i, &limb) in self.d.iter().enumerate() {
+            let left = u128::from(limb);
             let right = u128::from(*other.d.get(i).unwrap_or(&0)) + u128::from(borrow);
             if left >= right {
                 d.push((left - right) as u64);
@@ -534,7 +534,7 @@ fn binom_u128(n: u64, k: u64) -> Option<u128> {
         den /= g2;
         acc = acc.checked_mul(u128::from(num))?;
         if den != 1 {
-            if acc % u128::from(den) != 0 {
+            if !acc.is_multiple_of(u128::from(den)) {
                 return None;
             }
             acc /= u128::from(den);
@@ -555,13 +555,13 @@ fn step_u128(weight: u128, ai: u64, table: &Table) -> Option<u128> {
     weight = weight.checked_mul(u128::from(n1))?;
     weight = weight.checked_mul(u128::from(n2))?;
     if d1 != 1 {
-        if weight % u128::from(d1) != 0 {
+        if !weight.is_multiple_of(u128::from(d1)) {
             return None;
         }
         weight /= u128::from(d1);
     }
     if d2 != 1 {
-        if weight % u128::from(d2) != 0 {
+        if !weight.is_multiple_of(u128::from(d2)) {
             return None;
         }
         weight /= u128::from(d2);
@@ -885,10 +885,8 @@ pub fn bayes_factor_integer_prior(
         && priors.b2 == 1
         && priors.a0 == 1
         && priors.b0 == 1;
-    if uniform {
-        if let Some(value) = bayes_uniform_u128(k1, n1, k2, n2) {
-            return Some(value);
-        }
+    if uniform && let Some(value) = bayes_uniform_u128(k1, n1, k2, n2) {
+        return Some(value);
     }
     Some(bayes_rising(k1, n1, k2, n2, &priors).to_f64())
 }
@@ -1018,7 +1016,7 @@ pub fn crt_reconstruct(residues: &[u64], moduli: &[u64]) -> Option<Vec<u64>> {
     if residues.len() != moduli.len() || moduli.is_empty() {
         return None;
     }
-    if moduli.iter().any(|&modulus| modulus == 0) {
+    if moduli.contains(&0) {
         return None;
     }
     if residues

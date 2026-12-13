@@ -136,10 +136,10 @@ fn accumulate_gram_streaming<S: MarkerStream>(
     n: usize,
     backend: crate::compute_backend::PValueBackend,
 ) -> Result<GramStreamingAcc, Box<dyn std::error::Error>> {
-    if backend == crate::compute_backend::PValueBackend::Cpu {
-        if let Some(exact) = accumulate_gram_cpu_exact(source, n)? {
-            return Ok(exact);
-        }
+    if backend == crate::compute_backend::PValueBackend::Cpu
+        && let Some(exact) = accumulate_gram_cpu_exact(source, n)?
+    {
+        return Ok(exact);
     }
     let mut accumulator = crate::compute_backend::GramAccumulator::new(backend, n)?;
     let mut push_err: Option<Box<dyn std::error::Error>> = None;
@@ -183,10 +183,15 @@ fn accumulate_gram_cpu_exact<S: MarkerStream>(
     )))
 }
 
+/// Upper marker bound where `markers * (u16::MAX as u64)^2 < u64::MAX`,
+/// proving no `u64` Gram or mean addition can overflow without per-element checks.
+const MAX_SAFE_EXACT_MARKERS: u64 = 4_000_000_000;
+
 #[derive(Clone)]
 struct ExactGram {
     gram: Vec<u64>,
     mean: Vec<u64>,
+    nz: Vec<(usize, u64)>,
     markers: u64,
     overflowed: bool,
     individuals: usize,
@@ -197,37 +202,73 @@ impl ExactGram {
         Self {
             gram: vec![0; individuals * individuals],
             mean: vec![0; individuals],
+            nz: Vec::with_capacity(individuals),
             markers: 0,
             overflowed: false,
             individuals,
         }
     }
 
+    /// Sparse-adaptive exact `u64` outer product.
+    ///
+    /// RAD-seq depth rows are typically 70--95% zero. Collecting non-zero entries
+    /// into the thread-local scratch buffer `nz` reduces sparse rows from
+    /// `O(n^2)` to `O(nnz^2)`, while dense rows skip zero `di` and use a
+    /// branch-free inner loop that LLVM auto-vectorizes.
     fn fold(acc: &mut Self, marker: &crate::marker::Marker) {
         if marker.n_individuals == 0 || acc.overflowed {
+            return;
+        }
+        if acc.markers >= MAX_SAFE_EXACT_MARKERS {
+            acc.overflowed = true;
             return;
         }
         acc.markers += 1;
         let n = acc.individuals;
         let depths = &marker.individual_depths;
-        for (i, &di) in depths.iter().enumerate().take(n) {
-            let xi = u64::from(di);
-            let (mean, mean_overflow) = acc.mean[i].overflowing_add(xi);
-            acc.mean[i] = mean;
-            acc.overflowed |= mean_overflow;
-            let base = i * n;
-            for (j, &dj) in depths.iter().enumerate().take(n).skip(i) {
-                let product = xi * u64::from(dj);
-                let (sum, overflow) = acc.gram[base + j].overflowing_add(product);
-                acc.gram[base + j] = sum;
-                acc.overflowed |= overflow;
+        let slice = &depths[..n.min(depths.len())];
+
+        acc.nz.clear();
+        for (i, &di) in slice.iter().enumerate() {
+            if di != 0 {
+                let xi = u64::from(di);
+                acc.mean[i] += xi;
+                acc.nz.push((i, xi));
+            }
+        }
+
+        let nnz = acc.nz.len();
+        if nnz == 0 {
+            return;
+        }
+
+        if nnz * 2 < n {
+            // Sparse row (< 50% non-zero): O(nnz^2) upper-triangle update.
+            for a in 0..nnz {
+                let (i, xi) = acc.nz[a];
+                let base = i * n;
+                for b in a..nnz {
+                    let (j, xj) = acc.nz[b];
+                    acc.gram[base + j] += xi * xj;
+                }
+            }
+        } else {
+            // Dense row: skip zero i, branch-free inner loop over j >= i.
+            for &(i, xi) in &acc.nz {
+                let base = i * n;
+                let row = &mut acc.gram[base + i..base + n];
+                let tail = &slice[i..];
+                for (dst, &dj) in row.iter_mut().zip(tail.iter()) {
+                    *dst += xi * u64::from(dj);
+                }
             }
         }
     }
 
     fn reduce(mut left: Self, right: Self) -> Self {
-        left.markers += right.markers;
-        left.overflowed |= right.overflowed;
+        let (markers, m_over) = left.markers.overflowing_add(right.markers);
+        left.markers = markers;
+        left.overflowed |= right.overflowed || m_over;
         for (dst, src) in left.mean.iter_mut().zip(right.mean) {
             let (sum, overflow) = dst.overflowing_add(src);
             *dst = sum;
@@ -336,6 +377,14 @@ fn write_pca_outputs(c: &ComputedPca, output_dir: &str) -> Result<(), Box<dyn st
         writeln!(scores_f)?;
     }
 
+    let sorted_eigenvalues: Vec<f64> = c
+        .sorted_indices
+        .iter()
+        .map(|&idx| c.eigenvalues[idx].max(0.0))
+        .collect();
+    let broken_stick = crate::stats::broken_stick_expectations(sorted_eigenvalues.len());
+    let significant_pcs = crate::stats::broken_stick_significant_pcs(&sorted_eigenvalues);
+
     let summary_path = Path::new(output_dir).join("summary.txt");
     let mut f = std::fs::File::create(&summary_path)?;
     writeln!(f, "Streaming PCA of depth matrix")?;
@@ -343,6 +392,7 @@ fn write_pca_outputs(c: &ComputedPca, output_dir: &str) -> Result<(), Box<dyn st
     writeln!(f, "Individuals: {}", c.n_individuals)?;
     writeln!(f, "Components: {}", c.n_components)?;
     writeln!(f, "Total variance: {:.2}", c.total_variance)?;
+    writeln!(f, "Significant PCs (broken-stick): {}", significant_pcs)?;
     writeln!(f)?;
     writeln!(f, "Top components:")?;
     cumulative = 0.0;
@@ -359,12 +409,14 @@ fn write_pca_outputs(c: &ComputedPca, output_dir: &str) -> Result<(), Box<dyn st
             0.0
         };
         cumulative += frac;
+        let bs = broken_stick.get(k).copied().unwrap_or(0.0);
         writeln!(
             f,
-            "  PC{}: {:.4} variance ({:.1}% cumulative)",
+            "  PC{}: {:.4} variance ({:.1}% cumulative, broken-stick null {:.4})",
             k + 1,
             frac,
-            cumulative * 100.0
+            cumulative * 100.0,
+            bs
         )?;
     }
 
@@ -677,5 +729,47 @@ mod gram_tests {
         let dense_ns = t1.elapsed().as_nanos();
         eprintln!("sparse_ns={sparse_ns} dense_ns={dense_ns}");
         assert!(sparse_ns < dense_ns, "sparse={sparse_ns} dense={dense_ns}");
+    }
+
+    #[test]
+    fn exact_gram_sparse_and_dense_rows_match_reference() {
+        let n = 32;
+        let mut acc = super::ExactGram::zeros(n);
+        let mut ref_gram = vec![0u64; n * n];
+        let mut ref_mean = vec![0u64; n];
+
+        let rows: Vec<Vec<u16>> = vec![
+            // Sparse row (3/32 non-zero)
+            (0..n)
+                .map(|i| match i {
+                    2 => 7,
+                    11 => 15,
+                    29 => 4,
+                    _ => 0,
+                })
+                .collect(),
+            // Dense row (24/32 non-zero)
+            (0..n)
+                .map(|i| if i % 4 == 0 { 0 } else { (i as u16) + 1 })
+                .collect(),
+            // Single non-zero row
+            (0..n).map(|i| if i == 17 { 100 } else { 0 }).collect(),
+        ];
+
+        for row in &rows {
+            let mut m = crate::marker::Marker::new(n as u16);
+            m.individual_depths = row.clone();
+            m.n_individuals = row.iter().filter(|&&d| d > 0).count() as u32;
+            super::ExactGram::fold(&mut acc, &m);
+            for i in 0..n {
+                ref_mean[i] += u64::from(row[i]);
+                for j in i..n {
+                    ref_gram[i * n + j] += u64::from(row[i]) * u64::from(row[j]);
+                }
+            }
+        }
+        assert_eq!(acc.markers, 3);
+        assert_eq!(acc.mean, ref_mean);
+        assert_eq!(acc.gram, ref_gram);
     }
 }
