@@ -5,8 +5,8 @@
   "name": "rsxr: R Bindings for the rsx RAD-seq Sex-Determination Toolkit",
   "description": "A thin, ergonomic R interface to rsx, binding the rsxcore C API directly through R's native C interface (no subprocess). Exposes the process, freq, distrib, signif, triage, depth, merge, and pca commands and a tibble-returning marker_table workflow.",
   "version": "0.2.0",
-  "codeRepository": "https://github.com/HaoZeke/rsx-rs",
-  "issueTracker": "https://github.com/HaoZeke/rsx-rs/issues",
+  "codeRepository": "https://github.com/rgbiotools/rsx-rs",
+  "issueTracker": "https://github.com/rgbiotools/rsx-rs/issues",
   "license": "https://spdx.org/licenses/GPL-3.0-or-later",
   "programmingLanguage": [
     {"@type": "ComputerLanguage", "name": "R", "url": "https://r-project.org"},

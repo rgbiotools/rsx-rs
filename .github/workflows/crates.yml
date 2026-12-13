@@ -1,0 +1,57 @@
+name: Publish to crates.io
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish rsxcore and rsx-cli
+    runs-on: ubuntu-22.04
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Publish rsxcore
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRY_TOKEN}" ]; then
+            echo "CARGO_REGISTRY_TOKEN secret is not set" >&2
+            exit 1
+          fi
+          ver=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          test -n "${ver}"
+          if curl -sf -A "rsx-ci" "https://crates.io/api/v1/crates/rsxcore/${ver}" >/dev/null 2>&1; then
+            echo "rsxcore ${ver} is already published on crates.io; skipping"
+          else
+            cargo publish -p rsxcore
+            echo "Waiting for crates.io sparse index propagation..."
+            for i in $(seq 1 30); do
+              if curl -sf -A "rsx-ci" "https://index.crates.io/rs/xc/rsxcore" | grep -q "\"vers\":\"${ver}\""; then
+                break
+              fi
+              sleep 5
+            done
+          fi
+
+      - name: Publish rsx-cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          test -n "${ver}"
+          if curl -sf -A "rsx-ci" "https://crates.io/api/v1/crates/rsx-cli/${ver}" >/dev/null 2>&1; then
+            echo "rsx-cli ${ver} is already published on crates.io; skipping"
+          else
+            cargo publish -p rsx-cli
+          fi

@@ -41,11 +41,11 @@ parquet-io = ["dep:arrow", "dep:parquet"]
 # Enable Arrow RecordBatch production from commands (for direct data to Python)
 arrow-output = ["dep:arrow"]
 # Enable Arrow IPC ingestion through MarkerTableSource (in-memory or Parquet spill).
-arrow-input = ["dep:arrow", "dep:parquet"]
+arrow-input = ["dep:arrow", "dep:parquet", "dep:tempfile"]
 cuda = ["dep:cudarc"]
 
 [dependencies]
-needletail = "0.6"
+needletail = { version = "0.6", default-features = false }
 flate2 = "1"
 libm = "0.2"
 cudarc = { version = "0.18", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12020"] }
@@ -61,7 +61,7 @@ lz4_flex = "0.11"
 minimap2 = { version = "0.1", optional = true }
 arrow = { version = "55", optional = true }
 parquet = { version = "55", optional = true, features = ["arrow"] }
-tempfile = "3"
+tempfile = { version = "3", optional = true }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"

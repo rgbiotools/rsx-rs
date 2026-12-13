@@ -9,7 +9,7 @@
 #   src/rust/rsxcore and vendors all crates.io transitive dependencies offline.
 #
 # Usage:
-#   RSX_CORE_VERSION=0.3.0 tools/vendor.sh
+#   RSX_CORE_VERSION=0.3.1 tools/vendor.sh
 #   RSXR_VENDOR_STAGED=1 tools/vendor.sh
 
 set -e
@@ -17,7 +17,7 @@ set -e
 PKG_DIR=$(cd "$(dirname "$0")/.." && pwd)
 RUST_DIR="${PKG_DIR}/src/rust"
 
-WS_VERSION="0.3.0"
+WS_VERSION="0.3.1"
 if [ -f "${PKG_DIR}/../Cargo.toml" ]; then
   v=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${PKG_DIR}/../Cargo.toml" | head -1)
   [ -n "$v" ] && WS_VERSION="$v"
@@ -58,10 +58,12 @@ if command -v cargo-about >/dev/null 2>&1; then
   cargo about generate --format json > "${PKG_DIR}/inst/AUTHORS.json" 2>/dev/null || true
 fi
 
-# Compress for shipping; the committed tree keeps vendor/ out of git.
-tar --create --xz --file vendor.tar.xz vendor
+# Compress for shipping with maximum xz compression (CRAN 5 MB tarball limit);
+# the committed tree keeps vendor/ out of git.
+tar --create --file - vendor | xz -9e > vendor.tar.xz
 rm -rf vendor
 
+ls -lh vendor.tar.xz
 echo "rsxr/vendor: wrote src/rust/vendor.tar.xz and src/cargo_vendor_config.toml"
 if [ -f Cargo.toml.dev.bak ]; then
   echo "rsxr/vendor: restore the dev manifest with 'mv src/rust/Cargo.toml.dev.bak src/rust/Cargo.toml' if needed"

@@ -39,4 +39,62 @@ fn main() {
     );
     println!("cargo:rerun-if-changed=../.git/HEAD");
     println!("cargo:rerun-if-changed=../.git/index");
+
+    let manifest_dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let workspace_root = manifest_dir.parent();
+
+    // Stage reproducibility archive artifacts into OUT_DIR so `rsx-cli` builds
+    // identically both inside the monorepo workspace and as a standalone
+    // crates.io package (`cargo publish` / `cargo install rsx-cli`).
+    let artifacts: [(&str, &[&str], &[u8]); 5] = [
+        (
+            "Cargo.lock",
+            &["Cargo.lock", "../Cargo.lock"],
+            b"# Cargo.lock unavailable in standalone source build\n",
+        ),
+        (
+            "pixi.lock",
+            &["pixi.lock", "../pixi.lock"],
+            b"# pixi.lock is omitted from crates.io source tarballs\n",
+        ),
+        (
+            "CITATION.cff",
+            &["CITATION.cff", "../CITATION.cff"],
+            b"cff-version: 1.2.0\ntitle: rsx\ndoi: 10.1186/s12859-026-06628-4\n",
+        ),
+        ("LICENSE", &["LICENSE", "../LICENSE"], b"GPL-3.0-or-later\n"),
+        (
+            "run-profile-v1.schema.json",
+            &[
+                "run-profile-v1.schema.json",
+                "../rsx-python/schema/run-profile-v1.schema.json",
+            ],
+            b"{}\n",
+        ),
+    ];
+
+    for (out_name, candidates, fallback) in artifacts {
+        let mut content = None;
+        for rel in candidates {
+            let path = if let Some(stripped) = rel.strip_prefix("../") {
+                workspace_root.map(|root| root.join(stripped))
+            } else {
+                Some(manifest_dir.join(rel))
+            };
+            if let Some(p) = path
+                && p.is_file()
+                && let Ok(bytes) = std::fs::read(&p)
+            {
+                println!("cargo:rerun-if-changed={}", p.display());
+                content = Some(bytes);
+                break;
+            }
+        }
+        std::fs::write(
+            out_dir.join(out_name),
+            content.as_deref().unwrap_or(fallback),
+        )
+        .unwrap();
+    }
 }

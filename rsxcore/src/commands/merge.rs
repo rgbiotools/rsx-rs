@@ -143,7 +143,7 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
 
     // Phase 2: read all files, buffer entries, sort + flush to temp files
     let mut buffer: Vec<MergeEntry> = Vec::with_capacity(buffer_limit);
-    let temp_dir = tempfile::TempDir::new()?;
+    let temp_dir = MergeTempDir::new()?;
     let mut chunk_paths: Vec<std::path::PathBuf> = Vec::new();
     let mut total_lines = 0u64;
 
@@ -444,9 +444,47 @@ fn fix_header_count(path: &str, count: u64) -> std::io::Result<()> {
 
 // === Chunk I/O: sort buffer -> lz4 compressed temp file ===
 
+/// Lightweight RAII temporary directory so `merge` does not require `tempfile`
+/// (which pulls `rustix`/`linux-raw-sys`/`windows-sys` into CRAN/minimal builds).
+struct MergeTempDir {
+    path: std::path::PathBuf,
+}
+
+impl MergeTempDir {
+    fn new() -> std::io::Result<Self> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let base = std::env::temp_dir();
+        let pid = std::process::id();
+        for _ in 0..1024 {
+            let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let candidate = base.join(format!("rsx-merge-{pid}-{seq}"));
+            match std::fs::create_dir(&candidate) {
+                Ok(()) => return Ok(Self { path: candidate }),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => return Err(err),
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "failed to create unique temporary directory for rsx merge",
+        ))
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl Drop for MergeTempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
 fn flush_chunk(
     buffer: &mut Vec<MergeEntry>,
-    temp_dir: &tempfile::TempDir,
+    temp_dir: &MergeTempDir,
     chunk_idx: usize,
 ) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
     buffer.sort_unstable_by(|a, b| a.packed_seq.cmp(&b.packed_seq));

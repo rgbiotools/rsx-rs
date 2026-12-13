@@ -28,9 +28,9 @@ $(STATLIB):
 	@BEFORE_CARGO_BUILD@ export CARGO_TARGET_DIR="$(RUST_TARGET_DIR)" && cd ./rust && $(CARGO_BUILD) --jobs 2 --lib --release $(OFFLINE_OPTION)
 
 clean_intermediate: $(SHLIB)
-	# Drop the static archive and cargo build tree so R CMD check does not
-	# scan vendored C sources under target/ (newline NOTEs, huge tarballs).
-	rm -Rf $(STATLIB) ./rust/.cargo $(RUST_TARGET_DIR)
+	# Drop the static archive, unpacked vendor tree, and cargo build tree so
+	# R CMD check does not scan vendored sources or inflate installed size.
+	rm -Rf $(STATLIB) ./rust/.cargo ./rust/vendor $(RUST_TARGET_DIR)
 
 clean:
 	rm -Rf $(SHLIB) $(OBJECTS) ./rust/.cargo ./rust/vendor $(RUST_TARGET_DIR)

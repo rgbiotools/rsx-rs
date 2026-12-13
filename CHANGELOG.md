@@ -2,6 +2,28 @@
 
 All notable changes to rsx-rs are documented here.
 
+## [0.3.1] - 2026-12-13
+
+### Changed
+- **Lean `rsxcore` dependency tree (CRAN < 5 MB)**: disabled unused
+  bzip2/lzma/zstd C backends in `needletail` (handling plain and gzipped
+  FASTQ/FASTA directly via `flate2::read::MultiGzDecoder`) and replaced
+  `tempfile` in `merge` with a lightweight RAII temp-dir helper (keeping
+  `tempfile` optional for `arrow-input`), shrinking the vendored `rsxr` CRAN
+  source tarball well below CRAN's 5 MB limit and removing `-lbz2 -llzma`
+  linker requirements.
+- **Automated crates.io publishing**: added `.github/workflows/crates.yml`
+  (SHA-pinned) to publish `rsxcore` and `rsx-cli` on `v*` tags.
+
+### Fixed
+- **`rsx-cli` crates.io packaging**: staged reproducibility archive artifacts
+  through `rsx-cli/build.rs` into `OUT_DIR` so standalone `cargo publish` and
+  `cargo install rsx-cli` succeed outside the monorepo workspace.
+- **CRAN offline vendoring & URLs**: skip monorepo `stage_rsxcore.sh` when
+  building from a crates.io-vendored tarball, clean unpacked `vendor/` in
+  `Makevars.in`, use `xz -9e` in `tools/vendor.sh`, and update `rsx-r` URLs
+  to `https://github.com/rgbiotools/rsx-rs` and `https://rsx.rgoswami.me`.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

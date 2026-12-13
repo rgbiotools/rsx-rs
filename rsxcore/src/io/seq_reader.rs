@@ -290,10 +290,22 @@ pub(crate) fn count_sequences_packed(
 fn count_sequences_needletail(
     path: &Path,
 ) -> Result<ahash::AHashMap<PackedDnaKey, u16>, Box<dyn std::error::Error + Send + Sync>> {
-    use needletail::parse_fastx_file;
+    use needletail::parse_fastx_reader;
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = std::fs::File::open(path)?;
+    let mut magic = [0u8; 2];
+    let n_read = file.read(&mut magic)?;
+    file.seek(SeekFrom::Start(0))?;
+
+    let box_reader: Box<dyn Read + Send> = if n_read == 2 && magic == [0x1f, 0x8b] {
+        Box::new(flate2::read::MultiGzDecoder::new(file))
+    } else {
+        Box::new(file)
+    };
 
     let mut counts: ahash::AHashMap<PackedDnaKey, u16> = ahash::AHashMap::new();
-    let mut reader = parse_fastx_file(path)?;
+    let mut reader = parse_fastx_reader(box_reader)?;
 
     while let Some(record) = reader.next() {
         let record = record?;

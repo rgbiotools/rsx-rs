@@ -41,7 +41,7 @@ test -f "${DEST}/include/rsx.h"
 cp "${DEST}/include/rsx.h" "${PKG_ROOT}/src/rsx.h"
 
 # Read workspace version from monorepo root when available; else default.
-WS_VERSION="0.3.0"
+WS_VERSION="0.3.1"
 if [ -f "${PKG_ROOT}/../Cargo.toml" ]; then
   v=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${PKG_ROOT}/../Cargo.toml" | head -1)
   [ -n "$v" ] && WS_VERSION="$v"

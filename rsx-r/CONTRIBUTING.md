@@ -1,6 +1,6 @@
 # Contributing to rsxr
 
-rsxr is the R package under `rsx-r/` in the [rsx-rs](https://github.com/HaoZeke/rsx-rs) monorepo.
+rsxr is the R package under `rsx-r/` in the [rsx-rs](https://github.com/rgbiotools/rsx-rs) monorepo.
 Please open issues and pull requests on that repository.
 
 ## Development
@@ -21,7 +21,7 @@ and on Linux the zlib / bzip2 / xz development libraries.
 ## Code of conduct
 
 See the repository root
-[CODE_OF_CONDUCT.md](https://github.com/HaoZeke/rsx-rs/blob/main/CODE_OF_CONDUCT.md).
+[CODE_OF_CONDUCT.md](https://github.com/rgbiotools/rsx-rs/blob/main/CODE_OF_CONDUCT.md).
 
 ## License
 

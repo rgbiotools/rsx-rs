@@ -1,6 +1,7 @@
 ^.*\.a$
 ^\.cargo-home$
 ^Cargo\.toml\.dev\.bak$
+^src/rust/Cargo\.toml\.dev\.bak$
 ^CITATION\.cff$
 ^codemeta\.json$
 ^CONTRIBUTING\.md$

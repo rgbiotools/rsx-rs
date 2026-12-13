@@ -14,12 +14,12 @@ use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
-const CARGO_LOCK: &[u8] = include_bytes!("../../Cargo.lock");
-const PIXI_LOCK: &[u8] = include_bytes!("../../pixi.lock");
-const CITATION: &[u8] = include_bytes!("../../CITATION.cff");
-const LICENSE: &[u8] = include_bytes!("../../LICENSE");
+const CARGO_LOCK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/Cargo.lock"));
+const PIXI_LOCK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pixi.lock"));
+const CITATION: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/CITATION.cff"));
+const LICENSE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/LICENSE"));
 const RUN_PROFILE_SCHEMA: &[u8] =
-    include_bytes!("../../rsx-python/schema/run-profile-v1.schema.json");
+    include_bytes!(concat!(env!("OUT_DIR"), "/run-profile-v1.schema.json"));
 
 #[derive(Clone, Copy, Debug)]
 pub enum ArchiveStatus<'a> {

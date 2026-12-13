@@ -42,10 +42,10 @@ From GitHub (package lives in the `rsx-r` subdirectory):
 
 ```r
 # pak
-pak::pak("HaoZeke/rsx-rs/rsx-r")
+pak::pak("rgbiotools/rsx-rs/rsx-r")
 
 # remotes
-remotes::install_github("HaoZeke/rsx-rs", subdir = "rsx-r")
+remotes::install_github("rgbiotools/rsx-rs", subdir = "rsx-r")
 ```
 
 From a local clone of [rsx-rs](https://github.com/rgbiotools/rsx-rs):

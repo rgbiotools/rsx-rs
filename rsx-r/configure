@@ -19,8 +19,13 @@ if [ "$ret" -ne 0 ]; then
 fi
 
 # Stage rsxcore (package-local path dep) and rewrite workspace inheritance.
-# Safe when already staged by CI; always ensures a standalone Cargo.toml.
-sh ./tools/stage_rsxcore.sh .
+# Skip staging when building from a crates.io-vendored CRAN tarball where
+# rsxcore lives inside src/rust/vendor.tar.xz rather than ../rsxcore.
+if [ -f "./src/rust/vendor.tar.xz" ] && ! grep -q 'path = "rsxcore"' ./src/rust/Cargo.toml; then
+  echo "vendored crates.io rsxcore detected: skipping monorepo stage_rsxcore.sh"
+else
+  sh ./tools/stage_rsxcore.sh .
+fi
 
 # Report toolchain versions in the install log (CRAN policy).
 echo "using Rust package manager: '$(cargo --version)'"
@@ -60,18 +65,18 @@ fi
 OS_NAME=$(uname -s 2>/dev/null || echo unknown)
 case "${OS_NAME}" in
   Linux)
-    EXTRA_LIBS="-lpthread -ldl -lm -lrt -lz -lbz2 -llzma"
+    EXTRA_LIBS="-lpthread -ldl -lm -lrt"
     ;;
   Darwin)
     # No librt on macOS; libdl is part of libSystem.
-    EXTRA_LIBS="-lpthread -lm -lz -lbz2 -llzma"
+    EXTRA_LIBS="-lpthread -lm"
     ;;
   MINGW*|MSYS*|CYGWIN*|Windows_NT|windows*)
-    # MinGW: Rust std + needletail compression + Win sockets/crypto.
-    EXTRA_LIBS="-lz -lbz2 -llzma -lws2_32 -lbcrypt -lntdll -luserenv -ladvapi32"
+    # MinGW: Rust std + Win sockets/crypto.
+    EXTRA_LIBS="-lws2_32 -lbcrypt -lntdll -luserenv -ladvapi32"
     ;;
   *)
-    EXTRA_LIBS="-lpthread -lm -lz -lbz2 -llzma"
+    EXTRA_LIBS="-lpthread -lm"
     ;;
 esac
 echo "using EXTRA_LIBS=${EXTRA_LIBS} (uname=${OS_NAME})"

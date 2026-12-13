@@ -14,6 +14,11 @@ the library and CLI are versioned on
 
 * Recent releases
 
+- *0.3.1* -- Lean =rsxcore= dependency tree (drops unused bzip2/lzma/zstd C
+  backends and required =tempfile=/=windows-sys=/=rustix= so the vendored
+  =rsxr= CRAN tarball stays well under 5 MB), standalone =rsx-cli= crates.io
+  packaging via =build.rs=, automated =crates.yml= publish workflow, and CRAN
+  offline build/URL fixes.
 - *0.3.0* -- Single-pass parallel =O(n_individuals)= exact
   two-tier =u16= histogram median in =depth=, =O(n_individuals^2)= lattice
   weighted-BH FDR in =signif=, sparse-adaptive parallel exact =u64= PCA Gram

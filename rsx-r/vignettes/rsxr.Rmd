@@ -37,10 +37,10 @@ sources as a sibling of the package directory (default in a full clone).
 
 ```r
 # pak (recommended)
-pak::pak("HaoZeke/rsx-rs/rsx-r")
+pak::pak("rgbiotools/rsx-rs/rsx-r")
 
 # remotes
-remotes::install_github("HaoZeke/rsx-rs", subdir = "rsx-r")
+remotes::install_github("rgbiotools/rsx-rs", subdir = "rsx-r")
 ```
 
 From a local clone of the monorepo:
