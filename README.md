@@ -20,7 +20,7 @@ Runtime comparisons with C++ RADSex are in the published *BMC Bioinformatics* (2
 
 ## Paper and reproduction
 
-The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), https://doi.org/10.1186/s12859-026-06628-4. Its figures, tables and numbers regenerate from the archive at https://doi.org/10.5281/zenodo.20531539. See [Reproducing the paper](https://rsx.rgoswami.me/howto/reproduce.html).
+The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), https://doi.org/10.1186/s12859-026-06628-4. The workflow and results are archived at https://doi.org/10.5281/zenodo.20531538 (latest version). See [Reproducing the paper](https://rsx.rgoswami.me/howto/reproduce.html).
 
 ## Install
 
@@ -315,7 +315,7 @@ Paper: Goswami R, Goswami R. rsx: a high-performance streaming toolkit for RAD-s
 
 Preprint: https://arxiv.org/abs/2606.06434
 
-Software archive: https://doi.org/10.5281/zenodo.20531538
+Reproduction archive, latest version: https://doi.org/10.5281/zenodo.20531538
 
 Downstream of the marker table, [ChromSex](https://github.com/RuhiRG/ChromSex) computes sex-balanced Hudson / Weir and Cockerham FST, sex-specific heterozygosity, and genomic content around sex loci. [SexPCR](https://github.com/RuhiRG/SexPCR) screens sdY PCR primers against dissection sex.
 
@@ -331,7 +331,7 @@ Cite the BMC Bioinformatics paper.
 
 RADSex: Feron et al., Molecular Ecology Resources 2021. https://doi.org/10.1111/1755-0998.13360
 
-Benchmark data and figures: https://doi.org/10.5281/zenodo.20531539
+Version cited in the paper: https://doi.org/10.5281/zenodo.20531539
 
 ### BibTeX
 

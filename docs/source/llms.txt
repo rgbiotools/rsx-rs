@@ -4,7 +4,7 @@
 
 Published in *BMC Bioinformatics* (2026): https://doi.org/10.1186/s12859-026-06628-4
 
-- [Reproducing the paper](https://rsx.rgoswami.me/howto/reproduce.html): open-access paper (doi:10.1186/s12859-026-06628-4) and the archive that regenerates its figures and numbers (doi:10.5281/zenodo.20531539).
+- [Reproducing the paper](https://rsx.rgoswami.me/howto/reproduce.html): open-access paper (doi:10.1186/s12859-026-06628-4) and the archive with its workflow and results (doi:10.5281/zenodo.20531538, latest version).
 
 ## Key Components
 
