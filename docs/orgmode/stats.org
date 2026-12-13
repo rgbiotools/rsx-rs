@@ -76,4 +76,4 @@ Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting [[ht
 
 This page and =docs/source/_static/stats.json= are regenerated automatically
 each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
-Last updated: *2026-12-13T16:46:33Z*.
+Last updated: *2026-12-13T17:04:47Z*.

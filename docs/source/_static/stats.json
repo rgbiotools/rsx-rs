@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_utc": "2026-12-13T16:46:33Z",
+  "updated_utc": "2026-12-13T17:04:47Z",
   "project": {
     "name": "rsx",
     "slug": "rsx-rs",
@@ -16,7 +16,7 @@
       "versions": 5,
       "url": "https://crates.io/crates/rsxcore",
       "status": "ok",
-      "fetched_at": "2026-12-13T16:46:33Z"
+      "fetched_at": "2026-12-13T17:04:47Z"
     },
     "rsx-cli": {
       "name": "rsx-cli",
@@ -26,7 +26,7 @@
       "versions": 4,
       "url": "https://crates.io/crates/rsx-cli",
       "status": "ok",
-      "fetched_at": "2026-12-13T16:46:33Z"
+      "fetched_at": "2026-12-13T17:04:47Z"
     }
   },
   "pypi": {
@@ -52,7 +52,7 @@
       "last_month": 109,
       "downloads": 1458,
       "status": "ok",
-      "fetched_at": "2026-12-13T16:46:33Z"
+      "fetched_at": "2026-12-13T17:04:47Z"
     }
   },
   "conda_forge": {},
@@ -70,7 +70,7 @@
     "release_downloads": 196,
     "contributors": 1,
     "status": "ok",
-    "fetched_at": "2026-12-13T16:46:33Z"
+    "fetched_at": "2026-12-13T17:04:47Z"
   },
   "scholarly": {
     "works": [
@@ -83,7 +83,7 @@
         "openalex_citations": 0,
         "citations": 1,
         "status": "ok",
-        "fetched_at": "2026-12-13T16:46:33Z"
+        "fetched_at": "2026-12-13T17:04:47Z"
       }
     ],
     "zenodo": [
@@ -95,14 +95,14 @@
         "unique_downloads": 1029,
         "unique_views": 551,
         "status": "ok",
-        "fetched_at": "2026-12-13T16:46:33Z"
+        "fetched_at": "2026-12-13T17:04:47Z"
       }
     ],
     "total_citations": 1,
     "zenodo_downloads": 1029,
     "zenodo_views": 551,
     "status": "ok",
-    "fetched_at": "2026-12-13T16:46:33Z"
+    "fetched_at": "2026-12-13T17:04:47Z"
   },
   "antics": {
     "dashboard_url": "https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84",
@@ -119,7 +119,7 @@
     "top_sources": [],
     "top_countries": [],
     "status": "ok",
-    "fetched_at": "2026-12-13T16:46:33Z"
+    "fetched_at": "2026-12-13T17:04:47Z"
   },
   "ecosystems": [
     {
