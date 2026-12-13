@@ -477,8 +477,10 @@ impl HydratedBayesProfile {
     pub fn digest_sha256(&self) -> String {
         let encoded = toml::to_string(&self.profile)
             .expect("a validated Bayesian profile contains only serializable fields");
-        let digest = Sha256::digest(encoded.as_bytes());
-        format!("{digest:x}")
+        Sha256::digest(encoded.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
 }
 

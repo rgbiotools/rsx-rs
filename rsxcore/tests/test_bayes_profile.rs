@@ -50,7 +50,10 @@ fn complete_profile_hydrates_with_stable_digest() {
         hydrated.source_for("model.linked_prevalence"),
         Some(ParameterSource::InputProfile)
     );
-    assert_eq!(hydrated.digest_sha256().len(), 64);
+    assert_eq!(
+        hydrated.digest_sha256(),
+        "d48d89852b1c18e9df533804defddba8ad9cb13d183c39ee586ba9e65795bd14"
+    );
 
     let encoded = hydrated.to_toml().unwrap();
     let decoded = BayesProfileInput::parse_toml(&encoded)

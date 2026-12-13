@@ -37,7 +37,10 @@ fn assert_archive_checksums(path: &std::path::Path) {
     let checksum_manifest = String::from_utf8(read_archive_member(path, "SHA256SUMS")).unwrap();
     for line in checksum_manifest.lines() {
         let (expected, name) = line.split_once("  ").unwrap();
-        let actual = format!("{:x}", Sha256::digest(read_archive_member(path, name)));
+        let actual: String = Sha256::digest(read_archive_member(path, name))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         assert_eq!(actual, expected, "checksum mismatch for {name}");
     }
 }
