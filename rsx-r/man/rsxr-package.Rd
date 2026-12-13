@@ -15,9 +15,9 @@ low-level functions (\code{\link[=rsx_process]{rsx_process()}}, \code{\link[=rsx
 \seealso{
 Useful links:
 \itemize{
-  \item \url{https://github.com/HaoZeke/rsx-rs}
+  \item \url{https://github.com/rgbiotools/rsx-rs}
   \item \url{https://rsx.rgoswami.me}
-  \item Report bugs at \url{https://github.com/HaoZeke/rsx-rs/issues}
+  \item Report bugs at \url{https://github.com/rgbiotools/rsx-rs/issues}
 }
 
 }

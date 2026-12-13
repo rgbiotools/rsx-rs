@@ -50,7 +50,7 @@ fi
 
 # Vendor the full dependency tree and write the offline source replacement.
 cargo generate-lockfile
-cargo vendor --versioned-dirs vendor > "${PKG_DIR}/cargo_vendor_config.toml"
+cargo vendor --versioned-dirs vendor > "${PKG_DIR}/src/cargo_vendor_config.toml"
 
 # Acknowledge vendored crate authors/licenses (CRAN policy). cargo-about or
 # cargo-license, when present, produces a more complete attribution file.
@@ -62,7 +62,7 @@ fi
 tar --create --xz --file vendor.tar.xz vendor
 rm -rf vendor
 
-echo "rsxr/vendor: wrote src/rust/vendor.tar.xz and cargo_vendor_config.toml"
+echo "rsxr/vendor: wrote src/rust/vendor.tar.xz and src/cargo_vendor_config.toml"
 if [ -f Cargo.toml.dev.bak ]; then
   echo "rsxr/vendor: restore the dev manifest with 'mv src/rust/Cargo.toml.dev.bak src/rust/Cargo.toml' if needed"
 fi

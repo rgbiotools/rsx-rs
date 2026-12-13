@@ -10,6 +10,6 @@ the source tarball.
 rsxcore and these bindings are released under GPL-3.0-or-later.
 
 Upstream:
-- rsxcore: https://github.com/HaoZeke/rsx-rs (Rohit Goswami, Ruhila Goswami)
+- rsxcore: https://github.com/rgbiotools/rsx-rs (Rohit Goswami, Ruhila Goswami)
 - needletail, flate2, rayon, and the rest of the dependency tree: see the
   vendored Cargo.lock and inst/AUTHORS.json.

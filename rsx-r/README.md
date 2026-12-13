@@ -4,12 +4,12 @@
 [![Project Status: Active](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
 [![Lifecycle: stable](https://img.shields.io/badge/lifecycle-stable-brightgreen.svg)](https://lifecycle.r-lib.org/articles/stages.html#stable)
 [![DOI](https://img.shields.io/badge/BMC%20Bioinformatics-10.1186%2Fs12859--026--06628--4-blue.svg)](https://doi.org/10.1186/s12859-026-06628-4)
-[![R-CMD-check](https://github.com/HaoZeke/rsx-rs/actions/workflows/rsxr-R-CMD-check.yaml/badge.svg)](https://github.com/HaoZeke/rsx-rs/actions/workflows/rsxr-R-CMD-check.yaml)
-[![pkgcheck](https://github.com/HaoZeke/rsx-rs/actions/workflows/rsxr-pkgcheck.yaml/badge.svg)](https://github.com/HaoZeke/rsx-rs/actions/workflows/rsxr-pkgcheck.yaml)
+[![R-CMD-check](https://github.com/rgbiotools/rsx-rs/actions/workflows/rsxr-R-CMD-check.yaml/badge.svg)](https://github.com/rgbiotools/rsx-rs/actions/workflows/rsxr-R-CMD-check.yaml)
+[![pkgcheck](https://github.com/rgbiotools/rsx-rs/actions/workflows/rsxr-pkgcheck.yaml/badge.svg)](https://github.com/rgbiotools/rsx-rs/actions/workflows/rsxr-pkgcheck.yaml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 <!-- badges: end -->
 
-R bindings for [rsx](https://github.com/HaoZeke/rsx-rs), a high-performance
+R bindings for [rsx](https://github.com/rgbiotools/rsx-rs), a high-performance
 streaming toolkit for RAD-seq sex determination published in
 *BMC Bioinformatics* (2026), [doi:10.1186/s12859-026-06628-4](https://doi.org/10.1186/s12859-026-06628-4).
 
@@ -48,7 +48,7 @@ pak::pak("HaoZeke/rsx-rs/rsx-r")
 remotes::install_github("HaoZeke/rsx-rs", subdir = "rsx-r")
 ```
 
-From a local clone of [rsx-rs](https://github.com/HaoZeke/rsx-rs):
+From a local clone of [rsx-rs](https://github.com/rgbiotools/rsx-rs):
 
 ```bash
 cd rsx-r
@@ -106,12 +106,12 @@ tables and share the same bounded-memory Rust core (`rsxcore`).
 ## Contributing and community guidelines
 
 Contributions are welcome. Please open issues and pull requests on the
-[rsx-rs repository](https://github.com/HaoZeke/rsx-rs).
+[rsx-rs repository](https://github.com/rgbiotools/rsx-rs).
 
 - Contribution guidelines: repository root
-  [`CONTRIBUTING.md`](https://github.com/HaoZeke/rsx-rs/blob/main/CONTRIBUTING.md)
+  [`CONTRIBUTING.md`](https://github.com/rgbiotools/rsx-rs/blob/main/CONTRIBUTING.md)
 - Code of conduct: repository root
-  [`CODE_OF_CONDUCT.md`](https://github.com/HaoZeke/rsx-rs/blob/main/CODE_OF_CONDUCT.md)
+  [`CODE_OF_CONDUCT.md`](https://github.com/rgbiotools/rsx-rs/blob/main/CODE_OF_CONDUCT.md)
   (if present) or the GitHub Community Guidelines
 
 For the R package specifically:

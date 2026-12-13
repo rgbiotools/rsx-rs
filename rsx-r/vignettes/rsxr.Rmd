@@ -18,7 +18,7 @@ knitr::opts_chunk$set(
 ## Statement of need
 
 RAD-seq sex-determination analyses need marker depth tables, group contrasts,
-and significance or Bayesian triage. The [rsx](https://github.com/HaoZeke/rsx-rs)
+and significance or Bayesian triage. The [rsx](https://github.com/rgbiotools/rsx-rs)
 engine implements those steps as streaming, bounded-memory commands with a
 stable C API. **rsxr** binds that C API directly from R (no subprocess), so
 pipelines can call `process`, `freq`, `distrib`, `signif`, `triage`, `depth`,
@@ -114,5 +114,5 @@ Python (`pyrsx`), or this package to produce those tables.
 ## Further reading
 
 - Project site: <https://rsx.rgoswami.me>
-- Source and issues: <https://github.com/HaoZeke/rsx-rs>
+- Source and issues: <https://github.com/rgbiotools/rsx-rs>
 - Contributing: repository root `CONTRIBUTING.md` and package `README.md`

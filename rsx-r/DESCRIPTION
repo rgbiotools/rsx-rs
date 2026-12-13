@@ -18,7 +18,7 @@ License: GPL-3 + file LICENSE
 Encoding: UTF-8
 Language: en-US
 Roxygen: list(markdown = TRUE)
-SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.88.0)
+SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.88.0), GNU make
 VignetteBuilder: knitr
 Imports:
     tibble,
@@ -33,8 +33,7 @@ Config/rsxr/MSRV: 1.88.0
 Config/Needs/website: pkgdown
 Config/Needs/pkgcheck: pkgcheck
 Biarch: TRUE
-URL: https://github.com/HaoZeke/rsx-rs,
-    https://rsx.rgoswami.me,
-    https://haozeke.github.io/rsx-rs/rsxr/
-BugReports: https://github.com/HaoZeke/rsx-rs/issues
+URL: https://github.com/rgbiotools/rsx-rs,
+    https://rsx.rgoswami.me
+BugReports: https://github.com/rgbiotools/rsx-rs/issues
 Config/roxygen2/version: 8.0.0

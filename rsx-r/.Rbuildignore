@@ -1,7 +1,6 @@
 ^.*\.a$
 ^\.cargo-home$
 ^Cargo\.toml\.dev\.bak$
-^cargo_vendor_config\.toml$
 ^CITATION\.cff$
 ^codemeta\.json$
 ^CONTRIBUTING\.md$

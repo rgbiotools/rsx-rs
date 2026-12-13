@@ -26,11 +26,11 @@ bibentry(
   ),
   year     = "2026",
   note     = "R package version 0.2.0",
-  url      = "https://github.com/HaoZeke/rsx-rs",
+  url      = "https://github.com/rgbiotools/rsx-rs",
   textVersion = paste(
     "Goswami R, Goswami R (2026).",
     "rsxr: R Bindings for the rsx RAD-seq Sex-Determination Toolkit.",
     "R package version 0.2.0.",
-    "https://github.com/HaoZeke/rsx-rs"
+    "https://github.com/rgbiotools/rsx-rs"
   )
 )
