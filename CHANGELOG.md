@@ -2,7 +2,7 @@
 
 All notable changes to rsx-rs are documented here.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-13
 
 ### Added
 - **Exact slice arithmetic & Ozaki Scheme II**: `rsxcore::ozaki_exact`,

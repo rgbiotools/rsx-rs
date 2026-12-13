@@ -14,7 +14,7 @@ the library and CLI are versioned on
 
 * Recent releases
 
-- *Unreleased (post-0.2.10)* -- Single-pass parallel =O(n_individuals)= exact
+- *0.3.0* -- Single-pass parallel =O(n_individuals)= exact
   two-tier =u16= histogram median in =depth=, =O(n_individuals^2)= lattice
   weighted-BH FDR in =signif=, sparse-adaptive parallel exact =u64= PCA Gram
   with broken-stick dimensionality diagnostics, exact Ozaki slice arithmetic +

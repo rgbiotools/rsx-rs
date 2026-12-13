@@ -9,7 +9,7 @@
 #   src/rust/rsxcore and vendors all crates.io transitive dependencies offline.
 #
 # Usage:
-#   RSX_CORE_VERSION=0.2.10 tools/vendor.sh
+#   RSX_CORE_VERSION=0.3.0 tools/vendor.sh
 #   RSXR_VENDOR_STAGED=1 tools/vendor.sh
 
 set -e
@@ -17,7 +17,7 @@ set -e
 PKG_DIR=$(cd "$(dirname "$0")/.." && pwd)
 RUST_DIR="${PKG_DIR}/src/rust"
 
-WS_VERSION="0.2.10"
+WS_VERSION="0.3.0"
 if [ -f "${PKG_DIR}/../Cargo.toml" ]; then
   v=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${PKG_DIR}/../Cargo.toml" | head -1)
   [ -n "$v" ] && WS_VERSION="$v"

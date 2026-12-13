@@ -11,7 +11,7 @@
   vendors all crates.io dependencies against the staged `rsxcore` tree.
 
 ### Changed
-- Upgraded embedded `rsxcore` engine to `0.2.10` with:
+- Upgraded embedded `rsxcore` engine to `0.3.0` with:
   - Single-pass parallel `O(n_individuals)` exact two-tier `u16` histogram
     median in `depth` (zero temp files, exact mathematical median).
   - Bounded-memory `O(n_individuals^2)` exact weighted Benjamini-Hochberg FDR

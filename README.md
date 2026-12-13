@@ -20,7 +20,7 @@ Runtime comparisons with C++ RADSex are in the published *BMC Bioinformatics* (2
 
 ## Install
 
-Rust 1.88 or newer (edition 2024). The published binary is 0.2.10.
+Rust 1.88 or newer (edition 2024). The published binary is 0.3.0.
 
 ### GitHub release
 
@@ -28,7 +28,7 @@ Pre-built binaries for Linux (x86_64 and aarch64), macOS (x86_64 and arm64), and
 
 ```bash
 # https://github.com/HaoZeke/rsx-rs/releases
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/HaoZeke/rsx-rs/releases/download/v0.2.10/rsx-cli-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/HaoZeke/rsx-rs/releases/download/v0.3.0/rsx-cli-installer.sh | sh
 ```
 
 ### From source
@@ -347,7 +347,7 @@ Benchmark data and figures: https://doi.org/10.5281/zenodo.20531539
 }
 ```
 
-For the software archive (v0.2.10) use `CITATION.cff` or the Zenodo record. The reproducibility archive has its own Zenodo BibTeX.
+For the software archive (v0.3.0) use `CITATION.cff` or the Zenodo record. The reproducibility archive has its own Zenodo BibTeX.
 
 ## Contributing
 
