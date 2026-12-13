@@ -102,4 +102,4 @@ pageviews.
 
 This page and =docs/source/_static/stats.json= are regenerated automatically
 every Monday by =.github/workflows/update_stats.yml= using
-=scripts/fetch_stats.py=. Last updated: *2026-12-13T17:02:39Z*.
+=scripts/fetch_stats.py=. Last updated: *2026-12-13T17:03:46Z*.
