@@ -113,7 +113,10 @@ pub fn run(params: &SubsetParams) -> Result<(), Box<dyn std::error::Error>> {
         mask_g2.count(),
     )?;
 
-    let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
+    let mut output = std::io::BufWriter::with_capacity(
+        1 << 20,
+        std::fs::File::create(&params.output_file_path)?,
+    );
 
     if !params.output_fasta {
         writeln!(
@@ -156,6 +159,7 @@ pub fn run(params: &SubsetParams) -> Result<(), Box<dyn std::error::Error>> {
     ];
     let lattice = AssociationLattice::build(params.test_method, total_g1, total_g2);
 
+    #[cfg(not(feature = "parallel"))]
     let filter_marker = |marker: &crate::marker::Marker| {
         if marker.n_individuals > 0 {
             let g1 = marker.presence.count_masked(&mask_g1);
@@ -205,7 +209,34 @@ pub fn run(params: &SubsetParams) -> Result<(), Box<dyn std::error::Error>> {
 
     #[cfg(feature = "parallel")]
     {
-        let markers = stream2.par_filter_map_collect(filter_marker)?;
+        let markers = stream2.par_filter_map_presence(
+            |presence, n_ind| {
+                if n_ind == 0 {
+                    return None;
+                }
+                let g1 = presence.count_masked(&mask_g1);
+                let g2 = presence.count_masked(&mask_g2);
+                if g1 >= params.min_group1
+                    && g1 <= params.max_group1
+                    && g2 >= params.min_group2
+                    && g2 <= params.max_group2
+                    && n_ind >= params.min_individuals
+                    && n_ind <= params.max_individuals
+                {
+                    let p = lattice.p(g1, g2);
+                    let p_corr = stats::bonferroni_correct(p, effective_n_markers);
+                    Some((p, p_corr))
+                } else {
+                    None
+                }
+            },
+            |(p, p_corr), marker| {
+                let mut m = marker.clone();
+                m.p = p;
+                m.p_corrected = p_corr;
+                m
+            },
+        )?;
         for marker in markers {
             write_marker(&marker)?;
         }

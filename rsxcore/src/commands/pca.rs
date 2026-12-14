@@ -23,16 +23,17 @@ pub struct PcaParams {
 }
 
 /// Internal result of the core PCA computation. Shared by the file-based
-/// writer and the in-memory Arrow path.
-struct ComputedPca {
-    eigenvalues: Vec<f64>,
-    eigenvectors: Vec<f64>,
-    sorted_indices: Vec<usize>,
-    n_markers: u64,
-    n_individuals: usize,
-    n_components: usize,
-    total_variance: f64,
-    individual_names: Vec<String>,
+/// writer, the in-memory Arrow path, and downstream covariate-adjusted commands
+/// such as `assoc`.
+pub(crate) struct ComputedPca {
+    pub(crate) eigenvalues: Vec<f64>,
+    pub(crate) eigenvectors: Vec<f64>,
+    pub(crate) sorted_indices: Vec<usize>,
+    pub(crate) n_markers: u64,
+    pub(crate) n_individuals: usize,
+    pub(crate) n_components: usize,
+    pub(crate) total_variance: f64,
+    pub(crate) individual_names: Vec<String>,
 }
 
 /// Core streaming PCA against the on-disk TSV.
@@ -58,7 +59,7 @@ fn compute_pca(
 /// Builds the centered Gram as a **streaming contraction** \(G = X_c^\mathrm{T} X_c\):
 /// one pass accumulates uncentered \(X^\mathrm{T} X\) (upper triangle) and column
 /// means, then applies \(G \leftarrow X^\mathrm{T} X - m\mu\mu^\mathrm{T}\).
-fn compute_pca_with_source<S: MarkerStream>(
+pub(crate) fn compute_pca_with_source<S: MarkerStream>(
     source: &S,
     n_components: Option<usize>,
     backend: crate::compute_backend::PValueBackend,
@@ -166,13 +167,14 @@ fn accumulate_gram_cpu_exact<S: MarkerStream>(
 ) -> Result<Option<GramStreamingAcc>, Box<dyn std::error::Error>> {
     let acc = ExactGram::zeros(n);
     #[cfg(feature = "parallel")]
-    let acc = source.par_fold_reduce(acc, ExactGram::fold, ExactGram::reduce)?;
+    let mut acc = source.par_fold_reduce(acc, ExactGram::fold, ExactGram::reduce)?;
     #[cfg(not(feature = "parallel"))]
-    let acc = {
+    let mut acc = {
         let mut acc = acc;
         source.for_each(|marker| ExactGram::fold(&mut acc, marker))?;
         acc
     };
+    acc.flush_tile();
     if !acc.exact_as_f64() {
         return Ok(None);
     }
@@ -187,11 +189,16 @@ fn accumulate_gram_cpu_exact<S: MarkerStream>(
 /// proving no `u64` Gram or mean addition can overflow without per-element checks.
 const MAX_SAFE_EXACT_MARKERS: u64 = 4_000_000_000;
 
+/// Dense-row tile height for L1-resident blocked symmetric rank-k (`u64` SYRK).
+const GRAM_TILE_ROWS: usize = 32;
+
 #[derive(Clone)]
 struct ExactGram {
     gram: Vec<u64>,
     mean: Vec<u64>,
     nz: Vec<(usize, u64)>,
+    tile: Vec<u16>,
+    tile_len: usize,
     markers: u64,
     overflowed: bool,
     individuals: usize,
@@ -203,18 +210,77 @@ impl ExactGram {
             gram: vec![0; individuals * individuals],
             mean: vec![0; individuals],
             nz: Vec::with_capacity(individuals),
+            tile: vec![0; GRAM_TILE_ROWS * individuals],
+            tile_len: 0,
             markers: 0,
             overflowed: false,
             individuals,
         }
     }
 
-    /// Sparse-adaptive exact `u64` outer product.
+    /// Flush buffered dense rows into `self.gram` using a 4-row unrolled
+    /// L1-resident symmetric rank-k (`u64` SYRK) kernel.
     ///
-    /// RAD-seq depth rows are typically 70--95% zero. Collecting non-zero entries
-    /// into the thread-local scratch buffer `nz` reduces sparse rows from
-    /// `O(n^2)` to `O(nnz^2)`, while dense rows skip zero `di` and use a
-    /// branch-free inner loop that LLVM auto-vectorizes.
+    /// Reduces Gram read-modify-write traffic by 4x compared to per-row rank-1
+    /// updates while preserving exact integer arithmetic.
+    fn flush_tile(&mut self) {
+        let rows = self.tile_len;
+        if rows == 0 {
+            return;
+        }
+        let n = self.individuals;
+        let mut r = 0usize;
+        while r + 4 <= rows {
+            let r0 = &self.tile[r * n..(r + 1) * n];
+            let r1 = &self.tile[(r + 1) * n..(r + 2) * n];
+            let r2 = &self.tile[(r + 2) * n..(r + 3) * n];
+            let r3 = &self.tile[(r + 3) * n..(r + 4) * n];
+            for i in 0..n {
+                let x0 = u64::from(r0[i]);
+                let x1 = u64::from(r1[i]);
+                let x2 = u64::from(r2[i]);
+                let x3 = u64::from(r3[i]);
+                if (x0 | x1 | x2 | x3) == 0 {
+                    continue;
+                }
+                let base = i * n;
+                let gram_row = &mut self.gram[base + i..base + n];
+                let s0 = &r0[i..n];
+                let s1 = &r1[i..n];
+                let s2 = &r2[i..n];
+                let s3 = &r3[i..n];
+                for j in 0..(n - i) {
+                    gram_row[j] += x0 * u64::from(s0[j])
+                        + x1 * u64::from(s1[j])
+                        + x2 * u64::from(s2[j])
+                        + x3 * u64::from(s3[j]);
+                }
+            }
+            r += 4;
+        }
+        while r < rows {
+            let rr = &self.tile[r * n..(r + 1) * n];
+            for i in 0..n {
+                let xi = u64::from(rr[i]);
+                if xi == 0 {
+                    continue;
+                }
+                let base = i * n;
+                let gram_row = &mut self.gram[base + i..base + n];
+                let tail = &rr[i..n];
+                for (dst, &dj) in gram_row.iter_mut().zip(tail.iter()) {
+                    *dst += xi * u64::from(dj);
+                }
+            }
+            r += 1;
+        }
+        self.tile_len = 0;
+    }
+
+    /// Sparse-adaptive + L1-tiled exact `u64` Gram accumulation.
+    ///
+    /// Sparse rows (`nnz < n / 2`) update `gram` directly in `O(nnz^2)`;
+    /// dense rows batch into `self.tile` and flush 4 rows at a time via SYRK.
     fn fold(acc: &mut Self, marker: &crate::marker::Marker) {
         if marker.n_individuals == 0 || acc.overflowed {
             return;
@@ -226,8 +292,10 @@ impl ExactGram {
         acc.markers += 1;
         let n = acc.individuals;
         let depths = &marker.individual_depths;
-        let slice = &depths[..n.min(depths.len())];
+        let len = n.min(depths.len());
+        let slice = &depths[..len];
 
+        // Fast count of non-zeros while updating column means.
         acc.nz.clear();
         for (i, &di) in slice.iter().enumerate() {
             if di != 0 {
@@ -253,19 +321,22 @@ impl ExactGram {
                 }
             }
         } else {
-            // Dense row: skip zero i, branch-free inner loop over j >= i.
-            for &(i, xi) in &acc.nz {
-                let base = i * n;
-                let row = &mut acc.gram[base + i..base + n];
-                let tail = &slice[i..];
-                for (dst, &dj) in row.iter_mut().zip(tail.iter()) {
-                    *dst += xi * u64::from(dj);
-                }
+            // Dense row: stage into L1 tile for 4-row unrolled SYRK.
+            let dst_base = acc.tile_len * n;
+            acc.tile[dst_base..dst_base + len].copy_from_slice(slice);
+            if len < n {
+                acc.tile[dst_base + len..dst_base + n].fill(0);
+            }
+            acc.tile_len += 1;
+            if acc.tile_len == GRAM_TILE_ROWS {
+                acc.flush_tile();
             }
         }
     }
 
-    fn reduce(mut left: Self, right: Self) -> Self {
+    fn reduce(mut left: Self, mut right: Self) -> Self {
+        left.flush_tile();
+        right.flush_tile();
         let (markers, m_over) = left.markers.overflowing_add(right.markers);
         left.markers = markers;
         left.overflowed |= right.overflowed || m_over;
@@ -432,10 +503,14 @@ fn write_pca_outputs(c: &ComputedPca, output_dir: &str) -> Result<(), Box<dyn st
 }
 
 /// Jacobi eigendecomposition for a symmetric matrix.
+///
+/// Stores eigenvectors transposed (`vt[i * n + k] = V[k, i]`) so both the
+/// matrix-row and eigenvector rotations stream through contiguous cache lines
+/// and auto-vectorize cleanly, then transposes `vt` back to column-major `V`.
 fn jacobi_eigen(a: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
-    let mut v = vec![0.0f64; n * n];
+    let mut vt = vec![0.0f64; n * n];
     for i in 0..n {
-        v[i * n + i] = 1.0;
+        vt[i * n + i] = 1.0;
     }
 
     let max_sweeps = 100;
@@ -444,8 +519,9 @@ fn jacobi_eigen(a: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
     for _sweep in 0..max_sweeps {
         let mut max_off = 0.0f64;
         for i in 0..n {
-            for j in (i + 1)..n {
-                max_off = max_off.max(a[i * n + j].abs());
+            let row = &a[i * n..i * n + n];
+            for &val in &row[(i + 1)..] {
+                max_off = max_off.max(val.abs());
             }
         }
         if max_off < tol {
@@ -479,29 +555,50 @@ fn jacobi_eigen(a: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
                 a[i * n + j] = 0.0;
                 a[j * n + i] = 0.0;
 
+                // Contiguous row-pair update on `a` (row i and row j), then
+                // mirror to columns i and j.
+                let (lo, hi) = a.split_at_mut(j * n);
+                let row_i = &mut lo[i * n..(i + 1) * n];
+                let row_j = &mut hi[0..n];
                 for k in 0..n {
                     if k == i || k == j {
                         continue;
                     }
-                    let aki = a[k * n + i];
-                    let akj = a[k * n + j];
-                    a[k * n + i] = c * aki - s * akj;
-                    a[i * n + k] = a[k * n + i];
-                    a[k * n + j] = s * aki + c * akj;
-                    a[j * n + k] = a[k * n + j];
+                    let aik = row_i[k];
+                    let ajk = row_j[k];
+                    row_i[k] = c * aik - s * ajk;
+                    row_j[k] = s * aik + c * ajk;
+                }
+                for k in 0..n {
+                    if k == i || k == j {
+                        continue;
+                    }
+                    a[k * n + i] = a[i * n + k];
+                    a[k * n + j] = a[j * n + k];
                 }
 
+                // Contiguous SIMD-friendly eigenvector rotation on transposed `vt`.
+                let (vlo, vhi) = vt.split_at_mut(j * n);
+                let vi = &mut vlo[i * n..(i + 1) * n];
+                let vj = &mut vhi[0..n];
                 for k in 0..n {
-                    let vki = v[k * n + i];
-                    let vkj = v[k * n + j];
-                    v[k * n + i] = c * vki - s * vkj;
-                    v[k * n + j] = s * vki + c * vkj;
+                    let vki = vi[k];
+                    let vkj = vj[k];
+                    vi[k] = c * vki - s * vkj;
+                    vj[k] = s * vki + c * vkj;
                 }
             }
         }
     }
 
     let eigenvalues: Vec<f64> = (0..n).map(|i| a[i * n + i]).collect();
+    let mut v = vec![0.0f64; n * n];
+    for i in 0..n {
+        let vi = &vt[i * n..(i + 1) * n];
+        for k in 0..n {
+            v[k * n + i] = vi[k];
+        }
+    }
     (eigenvalues, v)
 }
 
@@ -768,6 +865,7 @@ mod gram_tests {
                 }
             }
         }
+        acc.flush_tile();
         assert_eq!(acc.markers, 3);
         assert_eq!(acc.mean, ref_mean);
         assert_eq!(acc.gram, ref_gram);

@@ -85,27 +85,25 @@ pub fn run_with_source<S: MarkerStream>(
 
     #[cfg(feature = "parallel")]
     let (distribution, n_markers) = source.par_fold_reduce(
-        (vec![vec![0u64; cols]; rows], 0u64),
+        (vec![0u64; rows * cols], 0u64),
         |(dist, n), marker| {
             if marker.n_individuals > 0 {
                 let g1 = marker.presence.count_masked(&mask_g1) as usize;
                 let g2 = marker.presence.count_masked(&mask_g2) as usize;
-                dist[g1][g2] += 1;
+                dist[g1 * cols + g2] += 1;
                 *n += 1;
             }
         },
         |(mut a, na), (b, nb)| {
-            for (row_a, row_b) in a.iter_mut().zip(b) {
-                for (cell_a, cell_b) in row_a.iter_mut().zip(row_b) {
-                    *cell_a += cell_b;
-                }
+            for (cell_a, cell_b) in a.iter_mut().zip(b) {
+                *cell_a += cell_b;
             }
             (a, na + nb)
         },
     )?;
 
     #[cfg(not(feature = "parallel"))]
-    let mut distribution: Vec<Vec<u64>> = vec![vec![0; cols]; rows];
+    let mut distribution: Vec<u64> = vec![0; rows * cols];
     #[cfg(not(feature = "parallel"))]
     let mut n_markers: u64 = 0;
 
@@ -114,20 +112,20 @@ pub fn run_with_source<S: MarkerStream>(
         if marker.n_individuals > 0 {
             let g1 = marker.presence.count_masked(&mask_g1) as usize;
             let g2 = marker.presence.count_masked(&mask_g2) as usize;
-            distribution[g1][g2] += 1;
+            distribution[g1 * cols + g2] += 1;
             n_markers += 1;
         }
     })?;
 
     // Build the ordered cell list once. Each cell stores the multiplicity of
     // its marker-level p-value so compressed BH matches an expanded marker list.
-    let mut cells: Vec<(u32, u32, u64, f64)> = Vec::new();
+    let mut cells: Vec<(u32, u32, u64, f64)> = Vec::with_capacity(rows * cols);
     for g in 0..=total_g1 {
         for h in 0..=total_g2 {
             if g + h == 0 {
                 continue;
             }
-            let count = distribution[g as usize][h as usize];
+            let count = distribution[g as usize * cols + h as usize];
             let p = compute_p(params.test_method, g, h, total_g1, total_g2);
             cells.push((g, h, count, p));
         }

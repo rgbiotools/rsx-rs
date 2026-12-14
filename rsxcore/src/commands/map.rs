@@ -156,7 +156,10 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
         mask_g2.count(),
     )?;
 
-    let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
+    let mut output = std::io::BufWriter::with_capacity(
+        1 << 20,
+        std::fs::File::create(&params.output_file_path)?,
+    );
     writeln!(
         output,
         "#source:rsx-map;min_depth:{};min_qual:{};min_freq:{};signif_threshold:{};bonferroni:{};n_markers:{}",
@@ -183,20 +186,16 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let bayes_model = stats::DirectionalModel::directional_screening_v1();
+    let lattice =
+        crate::test_method::AssociationLattice::build(params.test_method, total_g1, total_g2);
 
-    let mut n_aligned = 0u64;
-    let mut write_err: Option<std::io::Error> = None;
-
-    let mut write_alignment = |marker: &crate::marker::Marker| {
-        if write_err.is_some() {
-            return;
-        }
+    let align_and_format = |id: &str, sequence: &str, g1: u32, g2: u32| -> Option<String> {
         let mappings = aligner
-            .map(marker.sequence.as_bytes(), false, false, None, None, None)
+            .map(sequence.as_bytes(), false, false, None, None, None)
             .unwrap_or_default();
 
         if mappings.is_empty() {
-            return;
+            return None;
         }
 
         let mut best_idx = 0usize;
@@ -221,7 +220,7 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
 
         let best = &mappings[best_idx];
         if best_count != 1 || best.mapq < params.min_quality {
-            return;
+            return None;
         }
 
         let contig = best
@@ -230,10 +229,8 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             .map_or(String::new(), |v| v.to_string());
         let position = best.target_start;
 
-        let g1 = marker.presence.count_masked(&mask_g1);
-        let g2 = marker.presence.count_masked(&mask_g2);
         let bias = stats::group_bias(g1, total_g1, g2, total_g2);
-        let p = stats::p_association(g1, g2, total_g1, total_g2);
+        let p = lattice.p(g1, g2);
         let p_corrected = stats::bonferroni_correct(p, effective_n_markers);
         let signif = p < signif_threshold;
         let contig_len = contig_lengths.get(&contig).copied().unwrap_or(0);
@@ -252,49 +249,69 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             String::new()
         };
 
-        if let Err(e) = writeln!(
-            output,
+        Some(format!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{bayes_suffix}",
             contig,
             position,
             contig_len,
-            marker.id,
+            id,
             Cg(bias),
             Cg(p),
             Cg(p_corrected),
             if signif { "True" } else { "False" }
-        ) {
-            write_err = Some(e);
-            return;
-        }
-
-        n_aligned += 1;
+        ))
     };
+
+    let mut n_aligned = 0u64;
 
     #[cfg(feature = "parallel")]
     {
-        let candidates = stream2.par_filter_map_collect(|marker| {
-            if marker.n_individuals >= min_individuals {
-                Some(marker.clone())
-            } else {
-                None
-            }
-        })?;
+        use rayon::prelude::*;
+        let candidates = stream2.par_filter_map_presence(
+            |presence, n_ind| {
+                if n_ind >= min_individuals {
+                    Some((
+                        presence.count_masked(&mask_g1),
+                        presence.count_masked(&mask_g2),
+                    ))
+                } else {
+                    None
+                }
+            },
+            |(g1, g2), marker| (marker.id.clone(), marker.sequence.clone(), g1, g2),
+        )?;
 
-        for marker in candidates {
-            write_alignment(&marker);
+        let aligned_rows: Vec<Option<String>> = candidates
+            .par_iter()
+            .map(|(id, seq, g1, g2)| align_and_format(id, seq, *g1, *g2))
+            .collect();
+
+        for row in aligned_rows.into_iter().flatten() {
+            writeln!(output, "{row}")?;
+            n_aligned += 1;
         }
     }
 
     #[cfg(not(feature = "parallel"))]
-    stream2.for_each(|marker| {
-        if marker.n_individuals >= min_individuals {
-            write_alignment(marker);
+    {
+        let mut write_err: Option<std::io::Error> = None;
+        stream2.for_each(|marker| {
+            if write_err.is_some() || marker.n_individuals < min_individuals {
+                return;
+            }
+            let g1 = marker.presence.count_masked(&mask_g1);
+            let g2 = marker.presence.count_masked(&mask_g2);
+            if let Some(row) = align_and_format(&marker.id, &marker.sequence, g1, g2) {
+                if let Err(e) = writeln!(output, "{row}") {
+                    write_err = Some(e);
+                } else {
+                    n_aligned += 1;
+                }
+            }
+        })?;
+        if let Some(e) = write_err {
+            return Err(e.into());
         }
-    })?;
-
-    if let Some(e) = write_err {
-        return Err(e.into());
     }
     log::info!("Aligned {} markers to the reference genome", n_aligned);
     Ok(())

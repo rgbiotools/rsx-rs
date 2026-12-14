@@ -368,7 +368,10 @@ pub fn run_with_source<S: MarkerStream>(
         mask_g2.count(),
     )?;
 
-    let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
+    let mut output = std::io::BufWriter::with_capacity(
+        1 << 20,
+        std::fs::File::create(&params.output_file_path)?,
+    );
     writeln!(
         output,
         "#source:rsx-triage;min_depth:{};signif_threshold:{};posterior_threshold:{};bayes_factor_threshold:{};prior_probability:{};linked_probability:{};n_markers:{}",
@@ -399,6 +402,104 @@ pub fn run_with_source<S: MarkerStream>(
     }
 
     let lattice = TriageLattice::build(&params.bayes_model, total_g1, total_g2);
+
+    #[cfg(feature = "parallel")]
+    if batched.is_none() {
+        let hits = source.par_filter_map_presence(
+            |presence, n_ind| {
+                if n_ind == 0 {
+                    return None;
+                }
+                let g1 = presence.count_masked(&mask_g1);
+                let g2 = presence.count_masked(&mask_g2);
+                let (p, bf, posterior) = lattice.get(g1, g2, &params.bayes_model);
+                let strict_call = p < strict_threshold;
+                let posterior_call = posterior > params.posterior_threshold;
+                let bayes_factor_call = bf > params.bayes_factor_threshold;
+                if strict_call || posterior_call || bayes_factor_call {
+                    Some((
+                        g1,
+                        g2,
+                        p,
+                        bf,
+                        posterior,
+                        strict_call,
+                        posterior_call,
+                        bayes_factor_call,
+                    ))
+                } else {
+                    None
+                }
+            },
+            |(g1, g2, p, bf, posterior, strict_call, posterior_call, bayes_factor_call), marker| {
+                let p_corrected = stats::bonferroni_correct(p, n_markers);
+                build_triage_row(
+                    &marker.id,
+                    &marker.sequence,
+                    &groups.group1,
+                    &groups.group2,
+                    g1,
+                    g2,
+                    total_g1,
+                    total_g2,
+                    p,
+                    p_corrected,
+                    bf,
+                    posterior,
+                    strict_call,
+                    posterior_call,
+                    bayes_factor_call,
+                )
+            },
+        )?;
+
+        if !hits.is_empty() {
+            for row in &hits {
+                write_row(&mut output, row)?;
+            }
+            return Ok(());
+        }
+
+        // Zero called rows: fall back to selecting the single best exploratory marker
+        // deterministically in table order.
+        let mut best_exploratory: Option<TriageRow> = None;
+        source.for_each(|marker| {
+            if marker.n_individuals == 0 {
+                return;
+            }
+            let g1 = marker.presence.count_masked(&mask_g1);
+            let g2 = marker.presence.count_masked(&mask_g2);
+            let (p, bf, posterior) = lattice.get(g1, g2, &params.bayes_model);
+            let keep = best_exploratory
+                .as_ref()
+                .is_none_or(|best| scores_beat(posterior, bf, p, best));
+            if keep {
+                let p_corrected = stats::bonferroni_correct(p, n_markers);
+                best_exploratory = Some(build_triage_row(
+                    &marker.id,
+                    &marker.sequence,
+                    &groups.group1,
+                    &groups.group2,
+                    g1,
+                    g2,
+                    total_g1,
+                    total_g2,
+                    p,
+                    p_corrected,
+                    bf,
+                    posterior,
+                    false,
+                    false,
+                    false,
+                ));
+            }
+        })?;
+        if let Some(row) = best_exploratory {
+            write_row(&mut output, &row)?;
+        }
+        return Ok(());
+    }
+
     let mut write_err: Option<std::io::Error> = None;
     let mut called_rows = 0_u64;
     let mut best_exploratory: Option<TriageRow> = None;

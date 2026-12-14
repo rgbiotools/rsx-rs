@@ -99,6 +99,25 @@ pub trait MarkerStream {
         Ok(collected)
     }
 
+    /// Lazy presence-filtered parallel collect: checks `pred(&presence, n_individuals)`
+    /// before materializing `id`, `sequence`, or `individual_depths` on mmap TSV
+    /// streams, preserving table order.
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_presence<K, T, P, M>(
+        &self,
+        pred: P,
+        materialize: M,
+    ) -> std::io::Result<Vec<T>>
+    where
+        T: Send,
+        P: Fn(&crate::bitset::BitsetRow, u32) -> Option<K> + Send + Sync,
+        M: Fn(K, &Marker) -> T + Send + Sync,
+    {
+        self.par_filter_map_collect(|marker| {
+            pred(&marker.presence, marker.n_individuals).map(|k| materialize(k, marker))
+        })
+    }
+
     /// Optional columnar fast path for the `freq` histogram (count markers by
     /// number of individuals with depth ≥ min_depth).
     ///
@@ -162,5 +181,19 @@ impl MarkerStream for crate::markers_table::MarkersTableStream {
         F: Fn(&Marker) -> Option<T> + Send + Sync,
     {
         crate::markers_table::MarkersTableStream::par_filter_map_collect(self, filter_map)
+    }
+
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_presence<K, T, P, M>(
+        &self,
+        pred: P,
+        materialize: M,
+    ) -> std::io::Result<Vec<T>>
+    where
+        T: Send,
+        P: Fn(&crate::bitset::BitsetRow, u32) -> Option<K> + Send + Sync,
+        M: Fn(K, &Marker) -> T + Send + Sync,
+    {
+        crate::markers_table::MarkersTableStream::par_filter_map_presence(self, pred, materialize)
     }
 }

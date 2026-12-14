@@ -87,7 +87,7 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
     let n_individuals = input_files.len();
 
     #[cfg(feature = "parallel")]
-    let mut global = {
+    let mut retained: Vec<(PackedDnaKey, Vec<u16>)> = {
         use rayon::prelude::*;
 
         rayon::ThreadPoolBuilder::new()
@@ -110,16 +110,31 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
             })
             .collect::<Result<Vec<_>, String>>()?;
 
-        if n_individuals >= 8 {
-            let capacity = estimate_parallel_merge_capacity(&input_files);
-            merge_counts_sharded(per_file, n_individuals, capacity)
+        if n_individuals >= 8 && params.kmer_dedup.is_none() {
+            // Fast path: parallel ahash power-of-2 sharding + direct per-shard
+            // min_depth filtering without rebuilding a giant global hash table.
+            merge_counts_sharded_filtered(per_file, n_individuals, params.min_depth)
         } else {
-            merge_counts_serial(per_file, n_individuals)
+            let mut global = if n_individuals >= 8 {
+                let capacity = estimate_parallel_merge_capacity(&input_files);
+                merge_counts_sharded(per_file, n_individuals, capacity)
+            } else {
+                merge_counts_serial(per_file, n_individuals)
+            };
+            if let Some(k) = params.kmer_dedup {
+                apply_kmer_dedup(&mut global, k);
+            }
+            global
+                .into_iter()
+                .filter(|(_, depths)| {
+                    params.min_depth <= 1 || depths.iter().any(|&d| d >= params.min_depth)
+                })
+                .collect()
         }
     };
 
     #[cfg(not(feature = "parallel"))]
-    let mut global = {
+    let mut retained: Vec<(PackedDnaKey, Vec<u16>)> = {
         let mut per_file = Vec::with_capacity(n_individuals);
         for f in &input_files {
             match count_sequences_packed(&f.path) {
@@ -137,66 +152,26 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
-        merge_counts_serial(per_file, n_individuals)
-    };
-
-    // Optional k-mer deduplication: group markers by canonical k-mer
-    if let Some(k) = params.kmer_dedup {
-        log::info!(
-            "K-mer deduplication (k={}): grouping {} markers",
-            k,
-            global.len()
-        );
-        let keys: Vec<PackedDnaKey> = global.keys().cloned().collect();
-        let sequences: Vec<Vec<u8>> = keys
-            .iter()
-            .map(|k| crate::io::seq_reader::unpack_2bit(k.as_slice()))
-            .collect();
-        let groups = crate::kmer::group_by_kmer(&sequences, k);
-        let n_before = global.len();
-        let n_groups = groups.len();
-        log::info!(
-            "K-mer dedup: {} markers -> {} groups ({:.1}% reduction)",
-            n_before,
-            n_groups,
-            (1.0 - n_groups as f64 / n_before as f64) * 100.0
-        );
-        // For each group, keep the representative with highest total depth
-        let mut keep: ahash::AHashSet<usize> = ahash::AHashSet::new();
-        for (_hash, indices) in &groups {
-            let best = indices.iter().copied().max_by_key(|&i| {
-                global
-                    .get(&keys[i])
-                    .map(|d| d.iter().map(|&v| v as u64).sum::<u64>())
-                    .unwrap_or(0)
-            });
-            if let Some(b) = best {
-                keep.insert(b);
-            }
+        let mut global = merge_counts_serial(per_file, n_individuals);
+        if let Some(k) = params.kmer_dedup {
+            apply_kmer_dedup(&mut global, k);
         }
-        let kept_keys: ahash::AHashSet<PackedDnaKey> =
-            keep.iter().map(|&i| keys[i].clone()).collect();
-        global.retain(|k, _| kept_keys.contains(k));
-        log::info!("K-mer dedup: retained {} markers", global.len());
-    }
-
-    // Retain only markers that pass min_depth *before* writing the header so
-    // `#Number of markers` matches the number of data rows (RADSex contract).
-    let mut retained: Vec<(PackedDnaKey, Vec<u16>)> = global
-        .into_iter()
-        .filter(|(_, depths)| {
-            params.min_depth <= 1 || depths.iter().any(|&d| d >= params.min_depth)
-        })
-        .collect();
+        global
+            .into_iter()
+            .filter(|(_, depths)| {
+                params.min_depth <= 1 || depths.iter().any(|&d| d >= params.min_depth)
+            })
+            .collect()
+    };
     // Deterministic row order by packed sequence key. Keys are unique, so the
     // parallel sort agrees with a stable sort.
     #[cfg(feature = "parallel")]
     {
         use rayon::prelude::*;
-        retained.par_sort_by(|(a, _), (b, _)| a.as_slice().cmp(b.as_slice()));
+        retained.par_sort_unstable_by(|(a, _), (b, _)| a.as_slice().cmp(b.as_slice()));
     }
     #[cfg(not(feature = "parallel"))]
-    retained.sort_by(|(a, _), (b, _)| a.as_slice().cmp(b.as_slice()));
+    retained.sort_unstable_by(|(a, _), (b, _)| a.as_slice().cmp(b.as_slice()));
 
     // Write output (unpack 2-bit keys back to ASCII for TSV)
     let file = std::fs::File::create(&params.output_file_path)?;
@@ -214,20 +189,71 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
         retained.len()
     );
 
-    let mut sequence = Vec::with_capacity(256);
-    let mut line = Vec::with_capacity(1024);
-    for (id, (packed_seq, depths)) in (0_u64..).zip(retained.iter()) {
-        unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
-        line.clear();
-        push_u64(&mut line, id);
-        line.push(b'\t');
-        line.extend_from_slice(&sequence);
-        for &depth in depths {
-            line.push(b'\t');
-            push_u16(&mut line, depth);
+    #[cfg(feature = "parallel")]
+    {
+        use rayon::prelude::*;
+        const FORMAT_CHUNK: usize = 4_096;
+        if retained.len() >= FORMAT_CHUNK * 2 {
+            let formatted_chunks: Vec<Vec<u8>> = retained
+                .par_chunks(FORMAT_CHUNK)
+                .enumerate()
+                .map(|(chunk_idx, chunk)| {
+                    let base_id = (chunk_idx * FORMAT_CHUNK) as u64;
+                    let mut sequence = Vec::with_capacity(256);
+                    let mut buf = Vec::with_capacity(chunk.len() * (64 + n_individuals * 3));
+                    for (offset, (packed_seq, depths)) in chunk.iter().enumerate() {
+                        unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
+                        push_u64(&mut buf, base_id + offset as u64);
+                        buf.push(b'\t');
+                        buf.extend_from_slice(&sequence);
+                        for &depth in depths {
+                            buf.push(b'\t');
+                            push_u16(&mut buf, depth);
+                        }
+                        buf.push(b'\n');
+                    }
+                    buf
+                })
+                .collect();
+            for chunk in formatted_chunks {
+                output.write_all(&chunk)?;
+            }
+        } else {
+            let mut sequence = Vec::with_capacity(256);
+            let mut line = Vec::with_capacity(1024);
+            for (id, (packed_seq, depths)) in (0_u64..).zip(retained.iter()) {
+                unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
+                line.clear();
+                push_u64(&mut line, id);
+                line.push(b'\t');
+                line.extend_from_slice(&sequence);
+                for &depth in depths {
+                    line.push(b'\t');
+                    push_u16(&mut line, depth);
+                }
+                line.push(b'\n');
+                output.write_all(&line)?;
+            }
         }
-        line.push(b'\n');
-        output.write_all(&line)?;
+    }
+
+    #[cfg(not(feature = "parallel"))]
+    {
+        let mut sequence = Vec::with_capacity(256);
+        let mut line = Vec::with_capacity(1024);
+        for (id, (packed_seq, depths)) in (0_u64..).zip(retained.iter()) {
+            unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
+            line.clear();
+            push_u64(&mut line, id);
+            line.push(b'\t');
+            line.extend_from_slice(&sequence);
+            for &depth in depths {
+                line.push(b'\t');
+                push_u16(&mut line, depth);
+            }
+            line.push(b'\n');
+            output.write_all(&line)?;
+        }
     }
 
     let elapsed = start.elapsed();
@@ -240,6 +266,44 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
     );
 
     Ok(())
+}
+
+fn apply_kmer_dedup(global: &mut ahash::AHashMap<PackedDnaKey, Vec<u16>>, k: usize) {
+    log::info!(
+        "K-mer deduplication (k={}): grouping {} markers",
+        k,
+        global.len()
+    );
+    let keys: Vec<PackedDnaKey> = global.keys().cloned().collect();
+    let sequences: Vec<Vec<u8>> = keys
+        .iter()
+        .map(|key| crate::io::seq_reader::unpack_2bit(key.as_slice()))
+        .collect();
+    let groups = crate::kmer::group_by_kmer(&sequences, k);
+    let n_before = global.len();
+    let n_groups = groups.len();
+    log::info!(
+        "K-mer dedup: {} markers -> {} groups ({:.1}% reduction)",
+        n_before,
+        n_groups,
+        (1.0 - n_groups as f64 / n_before as f64) * 100.0
+    );
+    // For each group, keep the representative with highest total depth
+    let mut keep: ahash::AHashSet<usize> = ahash::AHashSet::new();
+    for (_hash, indices) in &groups {
+        let best = indices.iter().copied().max_by_key(|&i| {
+            global
+                .get(&keys[i])
+                .map(|d| d.iter().map(|&v| v as u64).sum::<u64>())
+                .unwrap_or(0)
+        });
+        if let Some(b) = best {
+            keep.insert(b);
+        }
+    }
+    let kept_keys: ahash::AHashSet<PackedDnaKey> = keep.iter().map(|&i| keys[i].clone()).collect();
+    global.retain(|key, _| kept_keys.contains(key));
+    log::info!("K-mer dedup: retained {} markers", global.len());
 }
 
 fn merge_counts_serial(
@@ -258,47 +322,115 @@ fn merge_counts_serial(
     global
 }
 
+/// Partition per-file count maps into `shards` power-of-2 buckets in parallel
+/// using hardware-accelerated `ahash` (zero SipHash, zero integer division),
+/// then merge each shard independently in parallel.
+#[cfg(feature = "parallel")]
+fn build_sharded_maps(
+    maps: Vec<ahash::AHashMap<PackedDnaKey, u16>>,
+    n_individuals: usize,
+) -> Vec<ahash::AHashMap<PackedDnaKey, Vec<u16>>> {
+    use rayon::prelude::*;
+
+    let shards = rayon::current_num_threads().max(1).next_power_of_two();
+    let shard_mask = shards - 1;
+    let shard_hasher = ahash::RandomState::with_seeds(
+        0x517cc1b727220a95,
+        0x9e3779b97f4a7c15,
+        0xbf58476d1ce4e5b9,
+        0x94d049bb133111eb,
+    );
+
+    // Parallel per-file sharding: each thread hashes its own file's keys.
+    let mut per_file_shards: Vec<Vec<Vec<(PackedDnaKey, u16, u32)>>> = maps
+        .into_par_iter()
+        .enumerate()
+        .map(|(index, counts)| {
+            let est = counts.len() / shards + 16;
+            let mut local_buckets: Vec<Vec<(PackedDnaKey, u16, u32)>> =
+                (0..shards).map(|_| Vec::with_capacity(est)).collect();
+            let idx = index as u32;
+            for (key, count) in counts {
+                let h = shard_hasher.hash_one(&key) as usize;
+                local_buckets[h & shard_mask].push((key, count, idx));
+            }
+            local_buckets
+        })
+        .collect();
+
+    // Transpose file-major -> shard-major (moves Vec headers only, zero copies).
+    let mut shard_inputs: Vec<Vec<Vec<(PackedDnaKey, u16, u32)>>> = (0..shards)
+        .map(|_| Vec::with_capacity(per_file_shards.len()))
+        .collect();
+    for file_buckets in &mut per_file_shards {
+        for (s, bucket) in file_buckets.drain(..).enumerate() {
+            if !bucket.is_empty() {
+                shard_inputs[s].push(bucket);
+            }
+        }
+    }
+
+    // Parallel shard merges: each shard owns disjoint keys (zero locking).
+    shard_inputs
+        .into_par_iter()
+        .map(|buckets| {
+            let total_entries: usize = buckets.iter().map(Vec::len).sum();
+            let mut local: ahash::AHashMap<PackedDnaKey, Vec<u16>> =
+                ahash::AHashMap::with_capacity(total_entries / 2 + 16);
+            for bucket in buckets {
+                for (key, count, index) in bucket {
+                    let entry = local
+                        .entry(key)
+                        .or_insert_with(|| vec![0_u16; n_individuals]);
+                    entry[index as usize] = count;
+                }
+            }
+            local
+        })
+        .collect()
+}
+
 #[cfg(feature = "parallel")]
 fn merge_counts_sharded(
     maps: Vec<ahash::AHashMap<PackedDnaKey, u16>>,
     n_individuals: usize,
     capacity: usize,
 ) -> ahash::AHashMap<PackedDnaKey, Vec<u16>> {
-    use rayon::prelude::*;
-    use std::hash::{Hash, Hasher};
-
-    let shards = rayon::current_num_threads().max(1);
-    let mut buckets: Vec<Vec<(PackedDnaKey, u16, u32)>> = (0..shards).map(|_| Vec::new()).collect();
-    for (index, counts) in maps.into_iter().enumerate() {
-        for (key, count) in counts {
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            key.hash(&mut hasher);
-            let shard = (hasher.finish() as usize) % shards;
-            buckets[shard].push((key, count, index as u32));
-        }
-    }
-
-    let parts: Vec<ahash::AHashMap<PackedDnaKey, Vec<u16>>> = buckets
-        .into_par_iter()
-        .map(|bucket| {
-            let mut local: ahash::AHashMap<PackedDnaKey, Vec<u16>> =
-                ahash::AHashMap::with_capacity(bucket.len());
-            for (key, count, index) in bucket {
-                let entry = local
-                    .entry(key)
-                    .or_insert_with(|| vec![0_u16; n_individuals]);
-                entry[index as usize] = count;
-            }
-            local
-        })
-        .collect();
-
+    let parts = build_sharded_maps(maps, n_individuals);
     let mut global: ahash::AHashMap<PackedDnaKey, Vec<u16>> =
         ahash::AHashMap::with_capacity(capacity);
     for part in parts {
         global.extend(part);
     }
     global
+}
+
+/// Fast path when `kmer_dedup` is disabled: filter `min_depth` inside each
+/// shard in parallel and flatten directly into `retained`, avoiding the giant
+/// global `AHashMap` rebuild.
+#[cfg(feature = "parallel")]
+fn merge_counts_sharded_filtered(
+    maps: Vec<ahash::AHashMap<PackedDnaKey, u16>>,
+    n_individuals: usize,
+    min_depth: u16,
+) -> Vec<(PackedDnaKey, Vec<u16>)> {
+    use rayon::prelude::*;
+
+    let parts = build_sharded_maps(maps, n_individuals);
+    let filtered_parts: Vec<Vec<(PackedDnaKey, Vec<u16>)>> = parts
+        .into_par_iter()
+        .map(|part| {
+            part.into_iter()
+                .filter(|(_, depths)| min_depth <= 1 || depths.iter().any(|&d| d >= min_depth))
+                .collect()
+        })
+        .collect();
+    let total: usize = filtered_parts.iter().map(Vec::len).sum();
+    let mut retained = Vec::with_capacity(total);
+    for mut part in filtered_parts {
+        retained.append(&mut part);
+    }
+    retained
 }
 
 fn push_u16(buf: &mut Vec<u8>, mut value: u16) {

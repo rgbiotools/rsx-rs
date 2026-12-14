@@ -919,35 +919,35 @@ pub fn empirical_bayes_em(
 /// Returns coefficient vector beta (length p).
 pub fn logistic_regression(x: &[f64], y: &[f64], n: usize, p: usize, max_iter: usize) -> Vec<f64> {
     let mut beta = vec![0.0f64; p];
+    let mut mu = vec![0.0f64; n];
+    let mut grad = vec![0.0f64; p];
+    let mut hessian = vec![0.0f64; p * p];
 
     for _iter in 0..max_iter {
         // Compute predictions: mu = sigmoid(X @ beta)
-        let mut mu = vec![0.0f64; n];
         for i in 0..n {
             let mut eta = 0.0;
+            let row = &x[i * p..(i + 1) * p];
             for j in 0..p {
-                eta += x[i * p + j] * beta[j];
+                eta += row[j] * beta[j];
             }
-            mu[i] = 1.0 / (1.0 + (-eta).exp());
-            // Clamp to avoid log(0)
-            mu[i] = mu[i].clamp(1e-10, 1.0 - 1e-10);
+            mu[i] = (1.0 / (1.0 + (-eta).exp())).clamp(1e-10, 1.0 - 1e-10);
         }
 
         // Gradient: X^T @ (y - mu)
-        let mut grad = vec![0.0f64; p];
-        for j in 0..p {
-            for i in 0..n {
-                grad[j] += x[i * p + j] * (y[i] - mu[i]);
-            }
-        }
-
-        // Hessian: -X^T @ W @ X where W = diag(mu * (1 - mu))
-        let mut hessian = vec![0.0f64; p * p];
+        grad.fill(0.0);
+        hessian.fill(0.0);
         for i in 0..n {
+            let r = y[i] - mu[i];
             let w = mu[i] * (1.0 - mu[i]);
+            let row = &x[i * p..(i + 1) * p];
             for j1 in 0..p {
+                let x1 = row[j1];
+                grad[j1] += x1 * r;
+                let wx1 = x1 * w;
+                let h_row = &mut hessian[j1 * p..(j1 + 1) * p];
                 for j2 in 0..p {
-                    hessian[j1 * p + j2] -= x[i * p + j1] * w * x[i * p + j2];
+                    h_row[j2] -= wx1 * row[j2];
                 }
             }
         }
@@ -1072,6 +1072,768 @@ pub fn broken_stick_significant_pcs(eigenvalues_desc: &[f64]) -> usize {
         }
     }
     significant
+}
+
+// ========================================================================
+// General chi-squared, Welch t, Mann-Whitney U, ACAT, CMH, and Rao score
+// ========================================================================
+
+/// Upper-tail survival function \(P(\chi^2_{\text{df}} \ge x)\) for any `df >= 1`.
+///
+/// Uses exact `erfc` for `df == 1`, exact exponential series for `df == 2`,
+/// and regularized upper incomplete gamma \(Q(\text{df}/2, x/2)\) (series for
+/// \(x/2 < a+1\), Lentz continued fraction for \(x/2 \ge a+1\)) for general `df`.
+pub fn chi2_sf(x: f64, df: u32) -> f64 {
+    if !x.is_finite() || x <= 0.0 || df == 0 {
+        return 1.0;
+    }
+    if df == 1 {
+        return chi_squared_p(x);
+    }
+    if df == 2 {
+        return (-0.5 * x).exp().clamp(0.0, 1.0);
+    }
+    gamma_q(0.5 * df as f64, 0.5 * x).clamp(0.0, 1.0)
+}
+
+/// Regularized upper incomplete gamma \(Q(a, x) = \Gamma(a, x) / \Gamma(a)\).
+fn gamma_q(a: f64, x: f64) -> f64 {
+    if x <= 0.0 {
+        return 1.0;
+    }
+    if x < a + 1.0 {
+        // Series representation for P(a, x), then Q = 1 - P.
+        let mut ap = a;
+        let mut term = 1.0 / a;
+        let mut sum = term;
+        for _ in 0..400 {
+            ap += 1.0;
+            term *= x / ap;
+            sum += term;
+            if term.abs() < sum.abs() * 1e-15 {
+                break;
+            }
+        }
+        let log_pref = a * x.ln() - x - libm::lgamma(a);
+        let p = sum * log_pref.exp();
+        (1.0 - p).clamp(0.0, 1.0)
+    } else {
+        // Modified Lentz continued fraction for Q(a, x).
+        let fpmin = 1e-300_f64;
+        let mut b = x + 1.0 - a;
+        let mut c = 1.0 / fpmin;
+        let mut d = 1.0 / b;
+        let mut h = d;
+        for i in 1..=400 {
+            let an = -(i as f64) * (i as f64 - a);
+            b += 2.0;
+            d = an * d + b;
+            if d.abs() < fpmin {
+                d = fpmin;
+            }
+            c = b + an / c;
+            if c.abs() < fpmin {
+                c = fpmin;
+            }
+            d = 1.0 / d;
+            let del = d * c;
+            h *= del;
+            if (del - 1.0).abs() < 1e-15 {
+                break;
+            }
+        }
+        let log_pref = a * x.ln() - x - libm::lgamma(a);
+        (log_pref.exp() * h).clamp(0.0, 1.0)
+    }
+}
+
+/// Regularized incomplete beta function \(I_x(a, b)\) via Lentz continued fraction.
+fn betai(x: f64, a: f64, b: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
+    let log_bt =
+        libm::lgamma(a + b) - libm::lgamma(a) - libm::lgamma(b) + a * x.ln() + b * (1.0 - x).ln();
+    let bt = log_bt.exp();
+    if x < (a + 1.0) / (a + b + 2.0) {
+        (bt * betacf(x, a, b) / a).clamp(0.0, 1.0)
+    } else {
+        (1.0 - bt * betacf(1.0 - x, b, a) / b).clamp(0.0, 1.0)
+    }
+}
+
+fn betacf(x: f64, a: f64, b: f64) -> f64 {
+    let fpmin = 1e-300_f64;
+    let qab = a + b;
+    let qap = a + 1.0;
+    let qam = a - 1.0;
+    let mut c = 1.0;
+    let mut d = 1.0 - qab * x / qap;
+    if d.abs() < fpmin {
+        d = fpmin;
+    }
+    d = 1.0 / d;
+    let mut h = d;
+    for m in 1..=200 {
+        let mf = m as f64;
+        let m2 = 2.0 * mf;
+        let aa = mf * (b - mf) * x / ((qam + m2) * (a + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < fpmin {
+            d = fpmin;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < fpmin {
+            c = fpmin;
+        }
+        d = 1.0 / d;
+        h *= d * c;
+
+        let aa = -(a + mf) * (qab + mf) * x / ((a + m2) * (qap + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < fpmin {
+            d = fpmin;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < fpmin {
+            c = fpmin;
+        }
+        d = 1.0 / d;
+        let del = d * c;
+        h *= del;
+        if (del - 1.0).abs() < 1e-14 {
+            break;
+        }
+    }
+    h
+}
+
+/// Two-sided Student-t p-value \(P(|T_{\text{df}}| \ge |t|)\).
+pub fn student_t_two_sided_p(t: f64, df: f64) -> f64 {
+    if !t.is_finite() || !df.is_finite() || df <= 0.0 {
+        return 1.0;
+    }
+    let t2 = t * t;
+    if t2 == 0.0 {
+        return 1.0;
+    }
+    let x = df / (df + t2);
+    betai(x, 0.5 * df, 0.5).clamp(1e-16, 1.0)
+}
+
+/// Two-sample Welch's *t*-test (unequal variances) via Welford one-pass moments.
+///
+/// Returns `(t_statistic, welch_satterthwaite_df, two_sided_p_value)`.
+pub fn welch_t_test(x: &[f64], y: &[f64]) -> (f64, f64, f64) {
+    let n1 = x.len();
+    let n2 = y.len();
+    if n1 < 2 || n2 < 2 {
+        return (0.0, 0.0, 1.0);
+    }
+    let (m1, v1) = sample_mean_var(x);
+    let (m2, v2) = sample_mean_var(y);
+    let s1 = v1 / n1 as f64;
+    let s2 = v2 / n2 as f64;
+    let se2 = s1 + s2;
+    if se2 <= 1e-30 {
+        if (m1 - m2).abs() <= 1e-15 {
+            return (0.0, (n1 + n2 - 2) as f64, 1.0);
+        }
+        return (
+            if m1 > m2 { 1e6 } else { -1e6 },
+            (n1 + n2 - 2) as f64,
+            1e-16,
+        );
+    }
+    let t = (m1 - m2) / se2.sqrt();
+    let df_num = se2 * se2;
+    let df_den = (s1 * s1) / (n1 - 1) as f64 + (s2 * s2) / (n2 - 1) as f64;
+    let df = if df_den > 0.0 {
+        df_num / df_den
+    } else {
+        (n1 + n2 - 2) as f64
+    };
+    let p = student_t_two_sided_p(t, df);
+    (t, df, p)
+}
+
+#[inline]
+fn sample_mean_var(xs: &[f64]) -> (f64, f64) {
+    let mut mean = 0.0;
+    let mut m2 = 0.0;
+    for (k, &v) in xs.iter().enumerate() {
+        let kf = (k + 1) as f64;
+        let delta = v - mean;
+        mean += delta / kf;
+        let delta2 = v - mean;
+        m2 += delta * delta2;
+    }
+    let var = if xs.len() > 1 {
+        m2 / (xs.len() - 1) as f64
+    } else {
+        0.0
+    };
+    (mean, var)
+}
+
+/// Tie-corrected two-sided Mann–Whitney *U* rank-sum test (normal approximation
+/// with continuity correction).
+///
+/// Returns `(u_stat_group1, two_sided_p_value)`.
+pub fn mann_whitney_u_test(x: &[f64], y: &[f64]) -> (f64, f64) {
+    let n1 = x.len();
+    let n2 = y.len();
+    if n1 == 0 || n2 == 0 {
+        return (0.0, 1.0);
+    }
+    let n = n1 + n2;
+    let mut combined: Vec<(f64, bool)> = Vec::with_capacity(n);
+    for &v in x {
+        combined.push((v, true));
+    }
+    for &v in y {
+        combined.push((v, false));
+    }
+    combined.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let mut rank_sum_1 = 0.0_f64;
+    let mut tie_term = 0.0_f64;
+    let mut i = 0usize;
+    while i < n {
+        let mut j = i + 1;
+        while j < n && combined[j].0 == combined[i].0 {
+            j += 1;
+        }
+        // Average 1-based rank for indices i..j
+        let avg_rank = 0.5 * ((i + 1) as f64 + j as f64);
+        let t = (j - i) as f64;
+        if t > 1.0 {
+            tie_term += t * t * t - t;
+        }
+        for item in &combined[i..j] {
+            if item.1 {
+                rank_sum_1 += avg_rank;
+            }
+        }
+        i = j;
+    }
+
+    let n1f = n1 as f64;
+    let n2f = n2 as f64;
+    let nf = n as f64;
+    let u1 = rank_sum_1 - n1f * (n1f + 1.0) * 0.5;
+    let mean_u = 0.5 * n1f * n2f;
+    let tie_corr = if nf > 1.0 {
+        1.0 - tie_term / (nf * (nf * nf - 1.0))
+    } else {
+        1.0
+    };
+    let var_u = (n1f * n2f * (nf + 1.0) / 12.0) * tie_corr.max(0.0);
+    if var_u <= 1e-30 {
+        return (u1, 1.0);
+    }
+    let z = ((u1 - mean_u).abs() - 0.5).max(0.0) / var_u.sqrt();
+    let p = fast_erfc(z * std::f64::consts::FRAC_1_SQRT_2).clamp(1e-16, 1.0);
+    (u1, p)
+}
+
+/// Cauchy Combination Test (ACAT; Liu & Xie 2020) for combining correlated
+/// p-values (LD-robust across linked RAD-seq markers in genomic windows).
+///
+/// Uses the exact Cauchy transform \(\tan((\tfrac{1}{2} - p)\pi)\) for moderate
+/// `p` and the asymptotic identity \(1 / (\pi p)\) when \(p < 10^{-15}\) to
+/// preserve tail precision without overflow.
+pub fn cauchy_combination_p(p_values: &[f64], weights: Option<&[f64]>) -> f64 {
+    if p_values.is_empty() {
+        return 1.0;
+    }
+    let k = p_values.len();
+    let mut w_sum = 0.0_f64;
+    let mut t_stat = 0.0_f64;
+    for (idx, &raw_p) in p_values.iter().enumerate() {
+        let w = match weights {
+            Some(ws) if idx < ws.len() && ws[idx] > 0.0 => ws[idx],
+            Some(_) => 0.0,
+            None => 1.0,
+        };
+        if w <= 0.0 || !raw_p.is_finite() {
+            continue;
+        }
+        let p = raw_p.clamp(1e-300, 1.0 - 1e-15);
+        w_sum += w;
+        if p < 1e-15 {
+            t_stat += w / (std::f64::consts::PI * p);
+        } else {
+            t_stat += w * ((0.5 - p) * std::f64::consts::PI).tan();
+        }
+    }
+    if w_sum <= 0.0 {
+        return 1.0;
+    }
+    let t_norm = t_stat / w_sum;
+    let p_combined = if t_norm > 1e15 {
+        1.0 / (std::f64::consts::PI * t_norm)
+    } else {
+        0.5 - t_norm.atan() / std::f64::consts::PI
+    };
+    let _ = k;
+    p_combined.clamp(1e-16, 1.0)
+}
+
+/// Fisher's method for combining independent p-values:
+/// \(X^2 = -2 \sum_{i=1}^k \ln(p_i) \sim \chi^2_{2k}\).
+///
+/// Returns `(chi2_statistic, combined_p_value)`.
+pub fn fisher_combined_p(p_values: &[f64]) -> (f64, f64) {
+    if p_values.is_empty() {
+        return (0.0, 1.0);
+    }
+    let mut stat = 0.0_f64;
+    let mut count = 0u32;
+    for &raw_p in p_values {
+        if raw_p.is_finite() {
+            let p = raw_p.clamp(1e-300, 1.0);
+            stat -= 2.0 * p.ln();
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return (0.0, 1.0);
+    }
+    let p = chi2_sf(stat, 2 * count).clamp(1e-16, 1.0);
+    (stat, p)
+}
+
+/// Result of a stratified Cochran–Mantel–Haenszel (CMH) + Breslow–Day test.
+#[derive(Clone, Copy, Debug)]
+pub struct CmhResult {
+    /// CMH chi-squared statistic (1 df, with continuity correction when enabled).
+    pub chi2: f64,
+    /// CMH two-sided p-value (floored at 1e-16).
+    pub p_value: f64,
+    /// Mantel–Haenszel common odds ratio across informative strata.
+    pub common_odds_ratio: f64,
+    /// Breslow–Day homogeneity chi-squared statistic across strata.
+    pub breslow_day_stat: f64,
+    /// Breslow–Day degrees of freedom (`informative_strata - 1`).
+    pub breslow_day_df: u32,
+    /// Breslow–Day p-value (small values indicate stratum-specific sex linkage).
+    pub breslow_day_p: f64,
+    /// Number of informative strata (nonzero variance).
+    pub n_informative_strata: u32,
+}
+
+/// Stratified Cochran–Mantel–Haenszel (CMH) test and Breslow–Day homogeneity
+/// test across `K` population strata.
+///
+/// Each stratum tuple is `(n_g1, n_g2, total_g1, total_g2)`.
+pub fn cochran_mantel_haenszel(
+    strata: &[(u32, u32, u32, u32)],
+    continuity_correction: bool,
+) -> CmhResult {
+    let mut sum_diff = 0.0_f64;
+    let mut sum_var = 0.0_f64;
+    let mut mh_num = 0.0_f64;
+    let mut mh_den = 0.0_f64;
+    let mut informative = 0u32;
+
+    for &(a_u, c_u, r1_u, r2_u) in strata {
+        if a_u > r1_u || c_u > r2_u || r1_u == 0 || r2_u == 0 {
+            continue;
+        }
+        let a = a_u as f64;
+        let b = (r1_u - a_u) as f64;
+        let c = c_u as f64;
+        let d = (r2_u - c_u) as f64;
+        let n1 = r1_u as f64;
+        let n2 = r2_u as f64;
+        let m1 = a + c;
+        let m0 = b + d;
+        let n = n1 + n2;
+        if n <= 1.0 || m1 == 0.0 || m0 == 0.0 {
+            continue;
+        }
+        let exp_a = n1 * m1 / n;
+        let var_a = n1 * n2 * m1 * m0 / (n * n * (n - 1.0));
+        if var_a <= 0.0 {
+            continue;
+        }
+        informative += 1;
+        sum_diff += a - exp_a;
+        sum_var += var_a;
+        mh_num += (a * d) / n;
+        mh_den += (b * c) / n;
+    }
+
+    if informative == 0 || sum_var <= 0.0 {
+        return CmhResult {
+            chi2: 0.0,
+            p_value: 1.0,
+            common_odds_ratio: 1.0,
+            breslow_day_stat: 0.0,
+            breslow_day_df: 0,
+            breslow_day_p: 1.0,
+            n_informative_strata: 0,
+        };
+    }
+
+    let num = if continuity_correction {
+        (sum_diff.abs() - 0.5).max(0.0)
+    } else {
+        sum_diff.abs()
+    };
+    let chi2 = (num * num) / sum_var;
+    let p_value = chi_squared_p(chi2).clamp(1e-16, 1.0);
+    let common_or = if mh_den > 0.0 {
+        mh_num / mh_den
+    } else if mh_num > 0.0 {
+        f64::INFINITY
+    } else {
+        1.0
+    };
+
+    // Breslow-Day homogeneity test (requires >= 2 informative strata and finite positive OR).
+    let mut bd_stat = 0.0_f64;
+    let mut bd_strata = 0u32;
+    if informative >= 2 && common_or.is_finite() && common_or > 0.0 {
+        for &(a_u, c_u, r1_u, r2_u) in strata {
+            if a_u > r1_u || c_u > r2_u || r1_u == 0 || r2_u == 0 {
+                continue;
+            }
+            let a = a_u as f64;
+            let b = (r1_u - a_u) as f64;
+            let c = c_u as f64;
+            let d = (r2_u - c_u) as f64;
+            let n1 = r1_u as f64;
+            let n2 = r2_u as f64;
+            let m1 = a + c;
+            let m0 = b + d;
+            if m1 == 0.0 || m0 == 0.0 {
+                continue;
+            }
+            // Solve quadratic: A*(n2 - m1 + A) / ((n1 - A)*(m1 - A)) = common_or
+            let a_exp = solve_breslow_day_expected_a(n1, n2, m1, common_or);
+            let b_exp = n1 - a_exp;
+            let c_exp = m1 - a_exp;
+            let d_exp = n2 - c_exp;
+            if a_exp > 1e-12 && b_exp > 1e-12 && c_exp > 1e-12 && d_exp > 1e-12 {
+                let var_bd = 1.0 / (1.0 / a_exp + 1.0 / b_exp + 1.0 / c_exp + 1.0 / d_exp);
+                if var_bd > 0.0 {
+                    bd_stat += (a - a_exp) * (a - a_exp) / var_bd;
+                    bd_strata += 1;
+                }
+            }
+        }
+    }
+    let bd_df = bd_strata.saturating_sub(1);
+    let bd_p = if bd_df > 0 {
+        chi2_sf(bd_stat, bd_df).clamp(1e-16, 1.0)
+    } else {
+        1.0
+    };
+
+    CmhResult {
+        chi2,
+        p_value,
+        common_odds_ratio: common_or,
+        breslow_day_stat: bd_stat,
+        breslow_day_df: bd_df,
+        breslow_day_p: bd_p,
+        n_informative_strata: informative,
+    }
+}
+
+/// Solve for expected cell `a_exp` in `[max(0, m1 - n2), min(n1, m1)]`
+/// satisfying `a_exp * (n2 - m1 + a_exp) = or * (n1 - a_exp) * (m1 - a_exp)`.
+fn solve_breslow_day_expected_a(n1: f64, n2: f64, m1: f64, or: f64) -> f64 {
+    let lo = (m1 - n2).max(0.0);
+    let hi = n1.min(m1);
+    if (or - 1.0).abs() < 1e-12 {
+        return (n1 * m1 / (n1 + n2)).clamp(lo, hi);
+    }
+    // (1 - or) A^2 + ((n2 - m1) + or*(n1 + m1)) A - or*n1*m1 = 0
+    let qa = 1.0 - or;
+    let qb = (n2 - m1) + or * (n1 + m1);
+    let qc = -or * n1 * m1;
+    let disc = (qb * qb - 4.0 * qa * qc).max(0.0).sqrt();
+    let r1 = (-qb + disc) / (2.0 * qa);
+    let r2 = (-qb - disc) / (2.0 * qa);
+    if r1 >= lo - 1e-9 && r1 <= hi + 1e-9 {
+        r1.clamp(lo, hi)
+    } else {
+        r2.clamp(lo, hi)
+    }
+}
+
+/// Precomputed null logistic regression model `y ~ 1 + C_1 + ... + C_k` for
+/// ultra-fast \(O(n \cdot p)\) (or \(O(\text{nnz} \cdot p)\) on binary bitsets)
+/// **Rao Score Testing** across millions of markers.
+///
+/// Fits the null model once via IRLS (with mild ridge stabilization \(10^{-6}\)),
+/// stores `resid = y - mu`, `w = mu * (1 - mu)`, `wx` (`p x n` row-major), and
+/// `inv_xtwx = (X^T W X)^{-1}` (`p x p`).
+///
+/// For any candidate marker vector `g`:
+/// - Score \(U = g^\top (y - \hat\mu)\)
+/// - Variance \(V = g^\top W g - (g^\top W X)(X^\top W X)^{-1}(X^\top W g)\)
+/// - Score statistic \(T = U^2 / V \sim \chi^2_1\) under \(H_0\).
+#[derive(Clone, Debug)]
+pub struct RaoScoreNullModel {
+    n: usize,
+    p: usize,
+    /// Null residuals `y_i - mu_i` (length `n`).
+    pub resid: Vec<f64>,
+    /// Null IRLS weights `mu_i * (1 - mu_i)` (length `n`).
+    pub weights: Vec<f64>,
+    /// Column-major / covariate-major `wx[j * n + i] = w_i * X_{i,j}` (`p * n`).
+    wx: Vec<f64>,
+    /// Inverse Fisher information `(X^T W X)^{-1}` (`p * p`).
+    inv_xtwx: Vec<f64>,
+    /// Fitted null coefficients `beta` (length `p`).
+    pub beta: Vec<f64>,
+}
+
+impl RaoScoreNullModel {
+    /// Fit null logistic model `y ~ X` (`x` is row-major `n x p`, first column
+    /// should be the intercept `1.0`) and precompute the Rao projection operators.
+    pub fn fit(x: &[f64], y: &[f64], n: usize, p: usize, max_iter: usize) -> Result<Self, String> {
+        if n == 0 || p == 0 || x.len() != n * p || y.len() != n {
+            return Err("RaoScoreNullModel::fit: invalid matrix dimensions".to_string());
+        }
+        let mut beta = vec![0.0_f64; p];
+        let mut mu = vec![0.5_f64; n];
+        let mut grad = vec![0.0_f64; p];
+        let mut info = vec![0.0_f64; p * p];
+
+        // Try exact unpenalized IRLS first so X^T (y - mu) = 0 to machine precision;
+        // add a tiny diagonal ridge only if Fisher information is near-singular.
+        for _ in 0..max_iter {
+            for i in 0..n {
+                let mut eta = 0.0;
+                let row = &x[i * p..(i + 1) * p];
+                for j in 0..p {
+                    eta += row[j] * beta[j];
+                }
+                mu[i] = (1.0 / (1.0 + (-eta).exp())).clamp(1e-8, 1.0 - 1e-8);
+            }
+            grad.fill(0.0);
+            info.fill(0.0);
+            for i in 0..n {
+                let r = y[i] - mu[i];
+                let w = mu[i] * (1.0 - mu[i]);
+                let row = &x[i * p..(i + 1) * p];
+                for j1 in 0..p {
+                    let x1 = row[j1];
+                    grad[j1] += x1 * r;
+                    let wx1 = x1 * w;
+                    let irow = &mut info[j1 * p..(j1 + 1) * p];
+                    for j2 in 0..p {
+                        irow[j2] += wx1 * row[j2];
+                    }
+                }
+            }
+            let min_diag = (0..p)
+                .map(|j| info[j * p + j].abs())
+                .fold(f64::INFINITY, f64::min);
+            if min_diag < 1e-10 {
+                for j in 1..p {
+                    info[j * p + j] += 1e-6;
+                }
+            }
+            let step = solve_linear(&info, &grad, p);
+            let mut max_step = 0.0_f64;
+            for j in 0..p {
+                beta[j] += step[j];
+                max_step = max_step.max(step[j].abs());
+            }
+            if max_step < 1e-10 {
+                break;
+            }
+        }
+
+        // Recompute final mu, resid, weights, wx, and (X^T W X)^{-1}.
+        let mut resid = vec![0.0_f64; n];
+        let mut weights = vec![0.0_f64; n];
+        let mut wx = vec![0.0_f64; p * n];
+        info.fill(0.0);
+
+        for i in 0..n {
+            let mut eta = 0.0;
+            let row = &x[i * p..(i + 1) * p];
+            for j in 0..p {
+                eta += row[j] * beta[j];
+            }
+            let m = (1.0 / (1.0 + (-eta).exp())).clamp(1e-8, 1.0 - 1e-8);
+            let w = m * (1.0 - m);
+            resid[i] = y[i] - m;
+            weights[i] = w;
+            for j1 in 0..p {
+                let wx1 = w * row[j1];
+                wx[j1 * n + i] = wx1;
+                let irow = &mut info[j1 * p..(j1 + 1) * p];
+                for j2 in 0..p {
+                    irow[j2] += wx1 * row[j2];
+                }
+            }
+        }
+        let inv_xtwx = match invert_matrix(&info, p) {
+            Ok(inv) => inv,
+            Err(_) => {
+                for j in 1..p {
+                    info[j * p + j] += 1e-6;
+                }
+                invert_matrix(&info, p)?
+            }
+        };
+
+        Ok(Self {
+            n,
+            p,
+            resid,
+            weights,
+            wx,
+            inv_xtwx,
+            beta,
+        })
+    }
+
+    /// Evaluate the Rao score test for a general numeric predictor `g` (length `n`,
+    /// e.g. binary presence or log-transformed depth).
+    ///
+    /// Returns `(score_u, variance_v, chi2_stat, p_value)`.
+    #[inline]
+    pub fn score_test_dense(&self, g: &[f64]) -> (f64, f64, f64, f64) {
+        debug_assert_eq!(g.len(), self.n);
+        let mut u = 0.0_f64;
+        let mut wgg = 0.0_f64;
+        for (i, &gi) in g.iter().enumerate().take(self.n) {
+            if gi != 0.0 {
+                u += gi * self.resid[i];
+                wgg += self.weights[i] * gi * gi;
+            }
+        }
+        let mut c = [0.0_f64; 32];
+        let mut c_heap = Vec::new();
+        let c_slice: &mut [f64] = if self.p <= 32 {
+            &mut c[..self.p]
+        } else {
+            c_heap.resize(self.p, 0.0);
+            &mut c_heap
+        };
+        for (j, slot) in c_slice.iter_mut().enumerate().take(self.p) {
+            let wx_j = &self.wx[j * self.n..(j + 1) * self.n];
+            let mut dot = 0.0_f64;
+            for (&w, &gi) in wx_j.iter().zip(g.iter()) {
+                dot += w * gi;
+            }
+            *slot = dot;
+        }
+        self.finalize_score(u, wgg, c_slice)
+    }
+
+    /// Ultra-fast Rao score test for a binary 0/1 marker encoded as a list of
+    /// active sample indices (length `nnz` out of `n`). Complexity: `O(nnz * p)`.
+    #[inline]
+    pub fn score_test_binary_indices(&self, active_indices: &[usize]) -> (f64, f64, f64, f64) {
+        let mut u = 0.0_f64;
+        let mut wgg = 0.0_f64;
+        let mut c = [0.0_f64; 32];
+        let mut c_heap = Vec::new();
+        let c_slice: &mut [f64] = if self.p <= 32 {
+            &mut c[..self.p]
+        } else {
+            c_heap.resize(self.p, 0.0);
+            &mut c_heap
+        };
+        for &i in active_indices {
+            u += self.resid[i];
+            wgg += self.weights[i];
+            for (j, slot) in c_slice.iter_mut().enumerate() {
+                *slot += self.wx[j * self.n + i];
+            }
+        }
+        self.finalize_score(u, wgg, c_slice)
+    }
+
+    #[inline]
+    fn finalize_score(&self, u: f64, wgg: f64, c: &[f64]) -> (f64, f64, f64, f64) {
+        let mut quad = 0.0_f64;
+        for j1 in 0..self.p {
+            let cj1 = c[j1];
+            let row = &self.inv_xtwx[j1 * self.p..(j1 + 1) * self.p];
+            let mut acc = 0.0_f64;
+            for j2 in 0..self.p {
+                acc += row[j2] * c[j2];
+            }
+            quad += cj1 * acc;
+        }
+        let v = wgg - quad;
+        // Collinearity guard: if >99.9% of weighted marker variance is already
+        // spanned by the null covariate space (e.g. a marker defining PC1),
+        // it carries no independent signal above population structure.
+        if v <= (1e-3 * wgg).max(1e-12) || !u.is_finite() {
+            return (u, v.max(0.0), 0.0, 1.0);
+        }
+        let chi2 = (u * u) / v;
+        let p = chi_squared_p(chi2).clamp(1e-16, 1.0);
+        (u, v, chi2, p)
+    }
+}
+
+/// Invert a small `p x p` matrix via Gauss–Jordan elimination with partial pivoting.
+fn invert_matrix(a: &[f64], p: usize) -> Result<Vec<f64>, String> {
+    let mut aug = vec![0.0_f64; p * 2 * p];
+    for i in 0..p {
+        for j in 0..p {
+            aug[i * 2 * p + j] = a[i * p + j];
+        }
+        aug[i * 2 * p + p + i] = 1.0;
+    }
+    let w = 2 * p;
+    for col in 0..p {
+        let mut pivot_row = col;
+        let mut max_abs = aug[col * w + col].abs();
+        for row in (col + 1)..p {
+            let v = aug[row * w + col].abs();
+            if v > max_abs {
+                max_abs = v;
+                pivot_row = row;
+            }
+        }
+        if max_abs < 1e-15 {
+            return Err("singular Fisher information matrix in RaoScoreNullModel".to_string());
+        }
+        if pivot_row != col {
+            for j in 0..w {
+                aug.swap(col * w + j, pivot_row * w + j);
+            }
+        }
+        let inv_piv = 1.0 / aug[col * w + col];
+        for j in col..w {
+            aug[col * w + j] *= inv_piv;
+        }
+        for row in 0..p {
+            if row == col {
+                continue;
+            }
+            let factor = aug[row * w + col];
+            if factor != 0.0 {
+                for j in col..w {
+                    aug[row * w + j] -= factor * aug[col * w + j];
+                }
+            }
+        }
+    }
+    let mut inv = vec![0.0_f64; p * p];
+    for i in 0..p {
+        for j in 0..p {
+            inv[i * p + j] = aug[i * w + p + j];
+        }
+    }
+    Ok(inv)
 }
 
 #[cfg(test)]
@@ -1530,5 +2292,137 @@ mod tests {
         // Small scientific that must not become 0.000099999...
         let s = format!("{}", Cg(9.99999e-5));
         assert!(s == "9.99999e-05" || s == "0.0001" || s.starts_with("1e-04"));
+    }
+
+    #[test]
+    fn test_chi2_sf_known_quantiles() {
+        // df=1: 3.8414588 -> 0.05
+        assert!((chi2_sf(3.8414588, 1) - 0.05).abs() < 1e-5);
+        // df=2: 5.9914645 -> 0.05
+        assert!((chi2_sf(5.9914645, 2) - 0.05).abs() < 1e-5);
+        // df=4: 9.487729 -> 0.05
+        assert!((chi2_sf(9.487729, 4) - 0.05).abs() < 1e-5);
+        // df=5: 11.0704977 -> 0.05
+        assert!((chi2_sf(11.0704977, 5) - 0.05).abs() < 1e-5);
+        // df=10: 18.307038 -> 0.05
+        assert!((chi2_sf(18.307038, 10) - 0.05).abs() < 1e-5);
+        assert_eq!(chi2_sf(0.0, 4), 1.0);
+    }
+
+    #[test]
+    fn test_welch_t_and_mann_whitney_u() {
+        let g1 = vec![20.0, 21.0, 19.0, 22.0, 18.0, 20.5, 19.5, 21.5];
+        let g2 = vec![10.0, 9.5, 10.5, 11.0, 9.0, 10.2, 9.8, 10.4];
+        let (t, df, p_w) = welch_t_test(&g1, &g2);
+        assert!(
+            t > 10.0 && df > 8.0 && p_w < 1e-6,
+            "t={t}, df={df}, p={p_w}"
+        );
+
+        let (_u, p_mw) = mann_whitney_u_test(&g1, &g2);
+        assert!(p_mw < 1e-3, "MWU should detect 2:1 dosage: p={p_mw}");
+
+        // Identical groups -> non-significant
+        let (_t0, _df0, p_eq) = welch_t_test(&g1, &g1);
+        assert!((p_eq - 1.0).abs() < 1e-12);
+        let (_u0, p_mw_eq) = mann_whitney_u_test(&g1, &g1);
+        assert!((p_mw_eq - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_cauchy_and_fisher_combination() {
+        // Single p-value is preserved identically by ACAT.
+        let p1 = cauchy_combination_p(&[0.0123], None);
+        assert!((p1 - 0.0123).abs() < 1e-12);
+
+        // Identical correlated p-values under ACAT stay equal to p (LD-robust!).
+        let p_corr = cauchy_combination_p(&[1e-6, 1e-6, 1e-6, 1e-6, 1e-6], None);
+        assert!(
+            (p_corr - 1e-6).abs() < 1e-9,
+            "ACAT must remain calibrated under perfect correlation, got {p_corr}"
+        );
+
+        // Extreme p-value branch (< 1e-15) must not overflow or return NaN.
+        let p_ext = cauchy_combination_p(&[1e-20, 0.5, 0.5], None);
+        assert!(p_ext.is_finite() && p_ext <= 1e-15);
+
+        // Fisher combined p on strong independent p-values is very small.
+        let (stat, p_f) = fisher_combined_p(&[0.001, 0.002, 0.005]);
+        assert!(stat > 30.0 && p_f < 1e-5, "stat={stat}, p={p_f}");
+    }
+
+    #[test]
+    fn test_cmh_eliminates_simpsons_paradox_and_detects_heterogeneity() {
+        // Confounded marker: Pop A is 90% M / 10% F and has 90% marker prevalence
+        // in BOTH sexes; Pop B is 10% M / 90% F and has 10% prevalence in BOTH sexes.
+        // Naive pooled 2x2 sees massive false-positive sex association, whereas CMH sees p ~ 1.
+        let strata_confounded = vec![
+            (18, 2, 20, 2), // Pop A: 90% in M, 100% in F
+            (0, 2, 2, 20),  // Pop B: 0% in M, 10% in F
+        ];
+        let naive_p = p_association(18, 4, 22, 22);
+        let cmh = cochran_mantel_haenszel(&strata_confounded, true);
+        assert!(naive_p < 1e-3, "naive pooled test is fooled: {naive_p}");
+        assert!(
+            cmh.p_value > 0.3,
+            "CMH must reject confounded marker: {}",
+            cmh.p_value
+        );
+
+        // True shared sex-linked marker across two populations:
+        let strata_true = vec![(10, 0, 10, 10), (10, 1, 10, 10)];
+        let cmh_true = cochran_mantel_haenszel(&strata_true, true);
+        assert!(
+            cmh_true.p_value < 1e-5,
+            "CMH must detect true marker: {}",
+            cmh_true.p_value
+        );
+
+        // Stratum-specific sex linkage (XY in Pop A, reversed/absent in Pop B) -> Breslow-Day flags it.
+        let strata_het = vec![(18, 2, 20, 20), (2, 18, 20, 20)];
+        let cmh_het = cochran_mantel_haenszel(&strata_het, true);
+        assert!(
+            cmh_het.breslow_day_df == 1 && cmh_het.breslow_day_p < 1e-4,
+            "Breslow-Day must flag opposite effects across strata: stat={}, p={}",
+            cmh_het.breslow_day_stat,
+            cmh_het.breslow_day_p
+        );
+    }
+
+    #[test]
+    fn test_rao_score_model_adjusts_for_population_structure() {
+        // 40 samples: Pop A (0..20) has 16 M, 4 F; Pop B (20..40) has 4 M, 16 F.
+        // Covariate PC1 = +1 for Pop A, -1 for Pop B.
+        let n = 40;
+        let mut x = Vec::with_capacity(n * 2);
+        let mut y = Vec::with_capacity(n);
+        for i in 0..n {
+            let pop = if i < 20 { 1.0 } else { -1.0 };
+            x.push(1.0);
+            x.push(pop);
+            let is_male = if i < 20 { i < 16 } else { i < 24 };
+            y.push(if is_male { 1.0 } else { 0.0 });
+        }
+        let null = RaoScoreNullModel::fit(&x, &y, n, 2, 50).expect("null model fits");
+
+        // Confounded marker: present in ALL of Pop A (0..20), absent in Pop B (20..40).
+        let g_confounded: Vec<f64> = (0..n).map(|i| if i < 20 { 1.0 } else { 0.0 }).collect();
+        let active_conf: Vec<usize> = (0..20).collect();
+        let (_, _, chi2_c, p_c) = null.score_test_dense(&g_confounded);
+        let (_, _, chi2_c_bin, p_c_bin) = null.score_test_binary_indices(&active_conf);
+        assert!((chi2_c - chi2_c_bin).abs() < 1e-10);
+        assert!((p_c - p_c_bin).abs() < 1e-10);
+        assert!(
+            p_c > 0.5,
+            "PC-adjusted Rao score must eliminate pop-confounded marker: p={p_c}"
+        );
+
+        // True Y-linked marker: present in all males (0..16 and 20..24), absent in females.
+        let active_true: Vec<usize> = (0..n).filter(|&i| y[i] > 0.5).collect();
+        let (_, _, chi2_t, p_t) = null.score_test_binary_indices(&active_true);
+        assert!(
+            chi2_t > 15.0 && p_t < 1e-4,
+            "Rao score must detect true sex marker: chi2={chi2_t}, p={p_t}"
+        );
     }
 }

@@ -135,7 +135,7 @@ fn pack_into(seq: &[u8], packed: &mut [u8]) {
 }
 
 #[inline(always)]
-fn pack_2bit_key(seq: &[u8]) -> PackedDnaKey {
+pub(crate) fn pack_2bit_key(seq: &[u8]) -> PackedDnaKey {
     let n = seq.len();
     let packed_len = n.div_ceil(4);
     if packed_len + 1 > PACKED_DNA_INLINE_CAPACITY {
@@ -201,6 +201,20 @@ pub(crate) enum PackedDnaKey {
 
 impl PackedDnaKey {
     #[inline(always)]
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Self {
+        if bytes.len() <= PACKED_DNA_INLINE_CAPACITY {
+            let mut data = [0_u8; PACKED_DNA_INLINE_CAPACITY];
+            data[..bytes.len()].copy_from_slice(bytes);
+            PackedDnaKey::Inline(PackedDna {
+                data,
+                len: bytes.len() as u8,
+            })
+        } else {
+            PackedDnaKey::Heap(bytes.to_vec())
+        }
+    }
+
+    #[inline(always)]
     pub(crate) fn as_slice(&self) -> &[u8] {
         match self {
             PackedDnaKey::Inline(packed) => packed.as_slice(),
@@ -234,6 +248,24 @@ impl From<PackedDnaKey> for Vec<u8> {
     }
 }
 
+/// 256-entry lookup table decoding one packed 2-bit byte into 4 ASCII bases.
+/// Eliminates per-base division, modulo, and match branches in `unpack_2bit_into`.
+static BYTE_TO_4BASES: [[u8; 4]; 256] = {
+    const BASES: [u8; 4] = [b'A', b'C', b'G', b'T'];
+    let mut table = [[b'A'; 4]; 256];
+    let mut b = 0usize;
+    while b < 256 {
+        table[b] = [
+            BASES[(b >> 6) & 3],
+            BASES[(b >> 4) & 3],
+            BASES[(b >> 2) & 3],
+            BASES[b & 3],
+        ];
+        b += 1;
+    }
+    table
+};
+
 /// Unpack a 2-bit encoded DNA sequence back to ASCII.
 #[inline(always)]
 pub fn unpack_2bit(packed: &[u8]) -> Vec<u8> {
@@ -251,6 +283,9 @@ pub fn unpack_2bit_into(packed: &[u8], seq: &mut Vec<u8>) {
     }
     let remainder = packed[0] as usize;
     let data = &packed[1..];
+    if data.is_empty() {
+        return;
+    }
     let n = if remainder == 0 {
         data.len() * 4
     } else {
@@ -258,17 +293,16 @@ pub fn unpack_2bit_into(packed: &[u8], seq: &mut Vec<u8>) {
     };
 
     seq.reserve(n);
-    for i in 0..n {
-        let byte_idx = i / 4;
-        let bit_pos = 6 - 2 * (i % 4);
-        let bits = (data[byte_idx] >> bit_pos) & 0b11;
-        seq.push(match bits {
-            0b00 => b'A',
-            0b01 => b'C',
-            0b10 => b'G',
-            0b11 => b'T',
-            _ => unreachable!(),
-        });
+    if remainder == 0 {
+        for &byte in data {
+            seq.extend_from_slice(&BYTE_TO_4BASES[byte as usize]);
+        }
+    } else {
+        let full = data.len() - 1;
+        for &byte in &data[..full] {
+            seq.extend_from_slice(&BYTE_TO_4BASES[byte as usize]);
+        }
+        seq.extend_from_slice(&BYTE_TO_4BASES[data[full] as usize][..remainder]);
     }
 }
 
@@ -338,7 +372,7 @@ fn try_count_fastq_4line(
     };
     let file = std::fs::File::open(path)?;
     if gzip {
-        let decoder = flate2::read::GzDecoder::new(file);
+        let decoder = flate2::read::MultiGzDecoder::new(file);
         let reader = std::io::BufReader::with_capacity(1 << 20, decoder);
         scan_fastq_4line(reader)
     } else {

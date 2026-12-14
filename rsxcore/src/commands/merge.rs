@@ -11,8 +11,7 @@
 //!
 //! Memory usage: ~500MB regardless of dataset size (75M+ sequences supported).
 
-use crate::io::seq_reader::{pack_2bit, unpack_2bit};
-use crate::io::table_io::fast_parse_u16;
+use crate::io::seq_reader::{PackedDnaKey, pack_2bit_key, unpack_2bit_into};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
@@ -36,7 +35,7 @@ pub struct MergeParams {
 /// A single merge entry: one input line's contribution.
 #[derive(Clone)]
 struct MergeEntry {
-    packed_seq: Vec<u8>,
+    packed_seq: PackedDnaKey,
     sample_offset: u32,
     depths: Vec<u16>,
 }
@@ -49,7 +48,7 @@ struct HeapEntry {
 
 impl PartialEq for HeapEntry {
     fn eq(&self, other: &Self) -> bool {
-        self.entry.packed_seq == other.entry.packed_seq
+        self.entry.packed_seq.as_slice() == other.entry.packed_seq.as_slice()
     }
 }
 
@@ -64,7 +63,11 @@ impl PartialOrd for HeapEntry {
 impl Ord for HeapEntry {
     fn cmp(&self, other: &Self) -> Ordering {
         // Reversed for min-heap
-        other.entry.packed_seq.cmp(&self.entry.packed_seq)
+        other
+            .entry
+            .packed_seq
+            .as_slice()
+            .cmp(self.entry.packed_seq.as_slice())
     }
 }
 
@@ -147,36 +150,71 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
     let mut chunk_paths: Vec<std::path::PathBuf> = Vec::new();
     let mut total_lines = 0u64;
 
+    let mut line_buf: Vec<u8> = Vec::with_capacity(4096);
+
     for (i, path) in params.input_files.iter().enumerate() {
         let n_samples_this = file_samples[i].len();
         let offset = sample_offsets[i];
         eprintln!("  Reading input {}...", i + 1);
 
         let file = std::fs::File::open(path)?;
-        let reader = BufReader::with_capacity(1 << 20, file);
+        let mut reader = BufReader::with_capacity(1 << 20, file);
 
-        for line in reader.lines() {
-            let line = line?;
-            if line.starts_with('#') || line.starts_with("id\t") {
+        loop {
+            line_buf.clear();
+            let n_read = reader.read_until(b'\n', &mut line_buf)?;
+            if n_read == 0 {
+                break;
+            }
+            let mut line = line_buf.as_slice();
+            while let Some(&b) = line.last() {
+                if b == b'\n' || b == b'\r' {
+                    line = &line[..line.len() - 1];
+                } else {
+                    break;
+                }
+            }
+            if line.is_empty() || line[0] == b'#' || line.starts_with(b"id\t") {
                 continue;
             }
 
-            let mut parts = line.splitn(3, '\t');
-            let _id = parts.next();
-            let seq_str = match parts.next() {
-                Some(s) => s,
-                None => continue,
+            let Some(tab1) = memchr::memchr(b'\t', line) else {
+                continue;
             };
-            let depths_str = parts.next().unwrap_or("");
+            let rest = &line[tab1 + 1..];
+            let (seq_bytes, depths_bytes) = match memchr::memchr(b'\t', rest) {
+                Some(tab2) => (&rest[..tab2], &rest[tab2 + 1..]),
+                None => (rest, &[][..]),
+            };
 
-            let depths: Vec<u16> = depths_str
-                .split('\t')
-                .take(n_samples_this)
-                .map(|s| fast_parse_u16(s.as_bytes()))
-                .collect();
+            let mut depths = Vec::with_capacity(n_samples_this);
+            let mut pos = 0usize;
+            let dlen = depths_bytes.len();
+            while pos < dlen && depths.len() < n_samples_this {
+                // Fast-path "0\t" / trailing "0"
+                let b0 = depths_bytes[pos];
+                if b0 == b'0' && (pos + 1 == dlen || depths_bytes[pos + 1] == b'\t') {
+                    depths.push(0);
+                    pos += 2;
+                    continue;
+                }
+                let mut val: u16 = 0;
+                while pos < dlen {
+                    let b = depths_bytes[pos];
+                    pos += 1;
+                    if b == b'\t' {
+                        break;
+                    }
+                    let d = b.wrapping_sub(b'0');
+                    if d < 10 {
+                        val = val.saturating_mul(10).saturating_add(d as u16);
+                    }
+                }
+                depths.push(val);
+            }
 
             buffer.push(MergeEntry {
-                packed_seq: pack_2bit(seq_str.as_bytes()),
+                packed_seq: pack_2bit_key(seq_bytes),
                 sample_offset: offset,
                 depths,
             });
@@ -255,8 +293,10 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
     }
     writeln!(writer)?;
 
-    let mut current_seq: Option<Vec<u8>> = None;
+    let mut current_seq: Option<PackedDnaKey> = None;
     let mut current_depths = vec![0u16; total_samples];
+    let mut seq_scratch = Vec::with_capacity(256);
+    let mut line_scratch = Vec::with_capacity(256 + total_samples * 4);
     let mut n_merged = 0u64;
 
     while let Some(top) = heap.pop() {
@@ -264,13 +304,20 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
         let chunk_idx = top.chunk_idx;
 
         let is_new = match &current_seq {
-            Some(seq) => *seq != entry.packed_seq,
+            Some(seq) => seq.as_slice() != entry.packed_seq.as_slice(),
             None => true,
         };
 
         if is_new {
             if let Some(ref seq) = current_seq {
-                write_merged_row(&mut writer, n_merged, seq, &current_depths)?;
+                write_merged_row(
+                    &mut writer,
+                    n_merged,
+                    seq.as_slice(),
+                    &current_depths,
+                    &mut seq_scratch,
+                    &mut line_scratch,
+                )?;
                 n_merged += 1;
                 current_depths.fill(0);
 
@@ -278,7 +325,7 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
                     eprintln!("    Written {} merged markers", n_merged);
                 }
             }
-            current_seq = Some(entry.packed_seq.clone());
+            current_seq = Some(entry.packed_seq);
         }
 
         let offset = entry.sample_offset as usize;
@@ -302,7 +349,14 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if let Some(ref seq) = current_seq {
-        write_merged_row(&mut writer, n_merged, seq, &current_depths)?;
+        write_merged_row(
+            &mut writer,
+            n_merged,
+            seq.as_slice(),
+            &current_depths,
+            &mut seq_scratch,
+            &mut line_scratch,
+        )?;
         n_merged += 1;
     }
 
@@ -318,19 +372,57 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn push_u16(buf: &mut Vec<u8>, mut value: u16) {
+    if value < 10 {
+        buf.push(b'0' + value as u8);
+        return;
+    }
+    let mut tmp = [0_u8; 5];
+    let mut index = 5;
+    loop {
+        index -= 1;
+        tmp[index] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    buf.extend_from_slice(&tmp[index..]);
+}
+
+fn push_u64(buf: &mut Vec<u8>, mut value: u64) {
+    let mut tmp = [0_u8; 20];
+    let mut index = 20;
+    loop {
+        index -= 1;
+        tmp[index] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    buf.extend_from_slice(&tmp[index..]);
+}
+
 fn write_merged_row(
     writer: &mut impl Write,
     id: u64,
     packed_seq: &[u8],
     depths: &[u16],
+    seq_scratch: &mut Vec<u8>,
+    line_scratch: &mut Vec<u8>,
 ) -> std::io::Result<()> {
-    let unpacked = unpack_2bit(packed_seq);
-    let seq_str = std::str::from_utf8(&unpacked).unwrap_or("?");
-    write!(writer, "{}\t{}", id, seq_str)?;
+    unpack_2bit_into(packed_seq, seq_scratch);
+    line_scratch.clear();
+    push_u64(line_scratch, id);
+    line_scratch.push(b'\t');
+    line_scratch.extend_from_slice(seq_scratch);
     for &d in depths {
-        write!(writer, "\t{d}")?;
+        line_scratch.push(b'\t');
+        push_u16(line_scratch, d);
     }
-    writeln!(writer)
+    line_scratch.push(b'\n');
+    writer.write_all(line_scratch)
 }
 
 /// Iterator adapter for the k-way merge that yields (id, packed_seq, depths).
@@ -338,7 +430,7 @@ struct KWayMergeIter {
     heap: BinaryHeap<HeapEntry>,
     chunk_readers: Vec<ChunkReader>,
     total_samples: usize,
-    current_seq: Option<Vec<u8>>,
+    current_seq: Option<PackedDnaKey>,
     current_depths: Vec<u16>,
     n_emitted: u64,
 }
@@ -373,7 +465,7 @@ impl Iterator for KWayMergeIter {
                     let chunk_idx = top.chunk_idx;
 
                     let is_new = match &self.current_seq {
-                        Some(seq) => *seq != entry.packed_seq,
+                        Some(seq) => seq.as_slice() != entry.packed_seq.as_slice(),
                         None => true,
                     };
 
@@ -383,7 +475,7 @@ impl Iterator for KWayMergeIter {
                             let id = self.n_emitted;
                             self.n_emitted += 1;
                             self.current_depths.fill(0);
-                            Some((id, seq, depths))
+                            Some((id, seq.as_slice().to_vec(), depths))
                         } else {
                             None
                         }
@@ -392,7 +484,7 @@ impl Iterator for KWayMergeIter {
                     };
 
                     if is_new {
-                        self.current_seq = Some(entry.packed_seq.clone());
+                        self.current_seq = Some(entry.packed_seq);
                     }
 
                     let offset = entry.sample_offset as usize;
@@ -425,7 +517,7 @@ impl Iterator for KWayMergeIter {
                         let depths = self.current_depths.clone();
                         let id = self.n_emitted;
                         self.n_emitted += 1;
-                        return Some((id, seq, depths));
+                        return Some((id, seq.as_slice().to_vec(), depths));
                     }
                     return None;
                 }
@@ -487,14 +579,21 @@ fn flush_chunk(
     temp_dir: &MergeTempDir,
     chunk_idx: usize,
 ) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
-    buffer.sort_unstable_by(|a, b| a.packed_seq.cmp(&b.packed_seq));
+    #[cfg(feature = "parallel")]
+    {
+        use rayon::prelude::*;
+        buffer.par_sort_unstable_by(|a, b| a.packed_seq.as_slice().cmp(b.packed_seq.as_slice()));
+    }
+    #[cfg(not(feature = "parallel"))]
+    buffer.sort_unstable_by(|a, b| a.packed_seq.as_slice().cmp(b.packed_seq.as_slice()));
 
     let chunk_path = temp_dir.path().join(format!("chunk_{:04}.lz4", chunk_idx));
     let file = std::fs::File::create(&chunk_path)?;
-    let mut encoder = lz4_flex::frame::FrameEncoder::new(BufWriter::new(file));
+    let mut encoder = lz4_flex::frame::FrameEncoder::new(BufWriter::with_capacity(1 << 18, file));
+    let mut raw_buf = Vec::with_capacity(512);
 
     for entry in buffer.iter() {
-        write_entry(&mut encoder, entry)?;
+        write_entry(&mut encoder, entry, &mut raw_buf)?;
     }
 
     encoder.finish()?;
@@ -506,27 +605,34 @@ fn flush_chunk(
 ///
 /// Lengths are u32 because a u16 count wraps at 65536 samples: the writer
 /// still emits every depth, and the reader then walks off the next record.
-fn write_entry(w: &mut impl Write, entry: &MergeEntry) -> std::io::Result<()> {
-    let seq_len = u32::try_from(entry.packed_seq.len()).map_err(|_| {
+fn write_entry(
+    w: &mut impl Write,
+    entry: &MergeEntry,
+    raw_buf: &mut Vec<u8>,
+) -> std::io::Result<()> {
+    let seq = entry.packed_seq.as_slice();
+    let seq_len = u32::try_from(seq.len()).map_err(|_| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "packed sequence longer than u32::MAX",
         )
     })?;
-    w.write_all(&seq_len.to_le_bytes())?;
-    w.write_all(&entry.packed_seq)?;
-    w.write_all(&entry.sample_offset.to_le_bytes())?;
     let n_depths = u32::try_from(entry.depths.len()).map_err(|_| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "depth vector longer than u32::MAX",
         )
     })?;
-    w.write_all(&n_depths.to_le_bytes())?;
+    raw_buf.clear();
+    raw_buf.reserve(12 + seq.len() + entry.depths.len() * 2);
+    raw_buf.extend_from_slice(&seq_len.to_le_bytes());
+    raw_buf.extend_from_slice(seq);
+    raw_buf.extend_from_slice(&entry.sample_offset.to_le_bytes());
+    raw_buf.extend_from_slice(&n_depths.to_le_bytes());
     for &d in &entry.depths {
-        w.write_all(&d.to_le_bytes())?;
+        raw_buf.extend_from_slice(&d.to_le_bytes());
     }
-    Ok(())
+    w.write_all(raw_buf)
 }
 
 fn read_u32(r: &mut impl Read) -> std::io::Result<Option<u32>> {
@@ -538,34 +644,36 @@ fn read_u32(r: &mut impl Read) -> std::io::Result<Option<u32>> {
     }
 }
 
-fn read_entry(r: &mut impl Read) -> std::io::Result<Option<MergeEntry>> {
+fn read_entry(r: &mut impl Read, scratch: &mut Vec<u8>) -> std::io::Result<Option<MergeEntry>> {
     let Some(seq_len) = read_u32(r)? else {
         return Ok(None);
     };
     let seq_len = seq_len as usize;
 
-    let mut packed_seq = vec![0u8; seq_len];
-    r.read_exact(&mut packed_seq)?;
+    scratch.resize(seq_len, 0);
+    r.read_exact(scratch)?;
+    let packed_seq = PackedDnaKey::from_bytes(scratch);
 
-    let sample_offset = read_u32(r)?.ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::UnexpectedEof,
-            "truncated merge chunk while reading the sample offset",
-        )
+    let mut hdr = [0u8; 8];
+    r.read_exact(&mut hdr).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::UnexpectedEof {
+            std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "truncated merge chunk while reading offset/depth count",
+            )
+        } else {
+            e
+        }
     })?;
+    let sample_offset = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
+    let n_depths = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
 
-    let n_depths = read_u32(r)?.ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::UnexpectedEof,
-            "truncated merge chunk while reading the depth count",
-        )
-    })? as usize;
-
-    let mut depths = vec![0u16; n_depths];
-    let mut buf2 = [0u8; 2];
-    for d in &mut depths {
-        r.read_exact(&mut buf2)?;
-        *d = u16::from_le_bytes(buf2);
+    let n_bytes = n_depths * 2;
+    scratch.resize(n_bytes, 0);
+    r.read_exact(scratch)?;
+    let mut depths = Vec::with_capacity(n_depths);
+    for chunk in scratch.chunks_exact(2) {
+        depths.push(u16::from_le_bytes([chunk[0], chunk[1]]));
     }
 
     Ok(Some(MergeEntry {
@@ -577,16 +685,20 @@ fn read_entry(r: &mut impl Read) -> std::io::Result<Option<MergeEntry>> {
 
 struct ChunkReader {
     reader: lz4_flex::frame::FrameDecoder<BufReader<std::fs::File>>,
+    scratch: Vec<u8>,
 }
 
 impl ChunkReader {
     fn open(path: &std::path::Path) -> std::io::Result<Self> {
         let file = std::fs::File::open(path)?;
-        let reader = lz4_flex::frame::FrameDecoder::new(BufReader::new(file));
-        Ok(ChunkReader { reader })
+        let reader = lz4_flex::frame::FrameDecoder::new(BufReader::with_capacity(1 << 18, file));
+        Ok(ChunkReader {
+            reader,
+            scratch: Vec::with_capacity(512),
+        })
     }
 
     fn next_entry(&mut self) -> std::io::Result<Option<MergeEntry>> {
-        read_entry(&mut self.reader)
+        read_entry(&mut self.reader, &mut self.scratch)
     }
 }

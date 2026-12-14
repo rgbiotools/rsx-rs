@@ -337,3 +337,236 @@ fn panel_pipeline_matches_the_small_fixture() {
         Some([0, 0, 3].as_slice())
     );
 }
+
+#[test]
+fn novel_algorithm_cli_commands_run_end_to_end() {
+    use std::io::Write;
+
+    let dir = tempfile::tempdir().unwrap();
+    let markers = dir.path().join("markers.tsv");
+    let popmap = dir.path().join("popmap.tsv");
+    let popmap_strata = dir.path().join("popmap_strata.tsv");
+    let mapped = dir.path().join("mapped.tsv");
+
+    // 16 samples: 8 males (m0..m7), 8 females (f0..f7) across 2 strata (PopA, PopB).
+    let mut pf = std::fs::File::create(&popmap).unwrap();
+    let mut psf = std::fs::File::create(&popmap_strata).unwrap();
+    for i in 0..8 {
+        let st = if i < 4 { "PopA" } else { "PopB" };
+        writeln!(pf, "m{i}\tM").unwrap();
+        writeln!(psf, "m{i}\tM\t{st}").unwrap();
+    }
+    for i in 0..8 {
+        let st = if i < 4 { "PopA" } else { "PopB" };
+        writeln!(pf, "f{i}\tF").unwrap();
+        writeln!(psf, "f{i}\tF\t{st}").unwrap();
+    }
+
+    let mut tf = std::fs::File::create(&markers).unwrap();
+    writeln!(tf, "#Number of markers : 26").unwrap();
+    write!(tf, "id\tsequence").unwrap();
+    for i in 0..8 {
+        write!(tf, "\tm{i}").unwrap();
+    }
+    for i in 0..8 {
+        write!(tf, "\tf{i}").unwrap();
+    }
+    writeln!(tf).unwrap();
+
+    // 16 autosomal markers (depth ~20 in all)
+    for k in 0..16 {
+        write!(tf, "auto_{k}\tACGTACGTACGT{:04}", k).unwrap();
+        for j in 0..16 {
+            let d = 18 + ((k + j) % 5);
+            write!(tf, "\t{d}").unwrap();
+        }
+        writeln!(tf).unwrap();
+    }
+    // 6 Y-linked markers (male-specific)
+    for k in 0..6 {
+        write!(tf, "y_{k}\tGGGGTTTTCCCC{:04}", k).unwrap();
+        for _ in 0..8 {
+            write!(tf, "\t15").unwrap();
+        }
+        for _ in 0..8 {
+            write!(tf, "\t0").unwrap();
+        }
+        writeln!(tf).unwrap();
+    }
+    // 2 X-linked 2:1 dosage markers (F ~ 40, M ~ 20)
+    for k in 0..2 {
+        write!(tf, "x_{k}\tTTTTTTTTCCCC{:04}", k).unwrap();
+        for _ in 0..8 {
+            write!(tf, "\t20").unwrap();
+        }
+        for _ in 0..8 {
+            write!(tf, "\t40").unwrap();
+        }
+        writeln!(tf).unwrap();
+    }
+    // 1 X/Y gametolog SNP pair (Hamming-1 at pos 14: G vs T; males carry both, females only A)
+    write!(tf, "gam_x\tACGTACGTACGTACGTACGT").unwrap();
+    for _ in 0..16 {
+        write!(tf, "\t12").unwrap();
+    }
+    writeln!(tf).unwrap();
+    write!(tf, "gam_y\tACGTACGTACGTACTTACGT").unwrap();
+    for _ in 0..8 {
+        write!(tf, "\t12").unwrap();
+    }
+    for _ in 0..8 {
+        write!(tf, "\t0").unwrap();
+    }
+    writeln!(tf).unwrap();
+
+    // Mapped TSV for `windows`
+    let mut mf = std::fs::File::create(&mapped).unwrap();
+    writeln!(mf, "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif\tBayes_Factor\tPosterior_SexLinked").unwrap();
+    for i in 0..20 {
+        let pos = i * 50_000 + 10_000;
+        let in_sdr = (400_000..=700_000).contains(&pos);
+        let (b, p, bf) = if in_sdr {
+            (0.9, 1e-5, 300.0)
+        } else {
+            (0.01, 0.5, 0.5)
+        };
+        writeln!(
+            mf,
+            "chrS\t{pos}\t1200000\tm_{i}\t{b}\t{p}\t0.01\tFalse\t{bf}\t0.9"
+        )
+        .unwrap();
+    }
+
+    // 1. dosage
+    let dosage_out = dir.path().join("dosage.tsv");
+    succeed(&[
+        "dosage",
+        "-t",
+        path_str(&markers),
+        "-p",
+        path_str(&popmap),
+        "-o",
+        path_str(&dosage_out),
+        "-G",
+        "F,M",
+        "--all",
+    ]);
+    let dosage_body = std::fs::read_to_string(&dosage_out).unwrap();
+    assert!(dosage_body.contains("#source:rsx-dosage"));
+    assert!(
+        dosage_body.contains("group1-hemizygous_2x"),
+        "{dosage_body}"
+    );
+
+    // 2. cmh
+    let cmh_out = dir.path().join("cmh.tsv");
+    succeed(&[
+        "cmh",
+        "-t",
+        path_str(&markers),
+        "-p",
+        path_str(&popmap_strata),
+        "-o",
+        path_str(&cmh_out),
+        "-G",
+        "M,F",
+    ]);
+    let cmh_body = std::fs::read_to_string(&cmh_out).unwrap();
+    assert!(cmh_body.contains("#source:rsx-cmh"));
+    assert!(cmh_body.contains("y_0"), "{cmh_body}");
+
+    // 3. assoc
+    let assoc_out = dir.path().join("assoc.tsv");
+    succeed(&[
+        "assoc",
+        "-t",
+        path_str(&markers),
+        "-p",
+        path_str(&popmap),
+        "-o",
+        path_str(&assoc_out),
+        "-G",
+        "M,F",
+        "--pcs",
+        "1",
+        "--all",
+    ]);
+    let assoc_body = std::fs::read_to_string(&assoc_out).unwrap();
+    assert!(assoc_body.contains("#source:rsx-assoc"));
+    assert!(assoc_body.contains("Score_Chi2"), "{assoc_body}");
+
+    // 4. sexcheck
+    let sexcheck_out = dir.path().join("sexcheck.tsv");
+    succeed(&[
+        "sexcheck",
+        "-t",
+        path_str(&markers),
+        "-p",
+        path_str(&popmap),
+        "-o",
+        path_str(&sexcheck_out),
+        "-G",
+        "M,F",
+    ]);
+    let sexcheck_body = std::fs::read_to_string(&sexcheck_out).unwrap();
+    assert!(sexcheck_body.contains("sex_system:XY"), "{sexcheck_body}");
+    assert!(sexcheck_body.contains("concordant"), "{sexcheck_body}");
+
+    // 5. windows
+    let windows_out = dir.path().join("windows.tsv");
+    succeed(&[
+        "windows",
+        "-i",
+        path_str(&mapped),
+        "-o",
+        path_str(&windows_out),
+        "-w",
+        "300000",
+        "-s",
+        "100000",
+    ]);
+    let windows_body = std::fs::read_to_string(&windows_out).unwrap();
+    assert!(
+        windows_body.contains("#sdr_peak:contig=chrS"),
+        "{windows_body}"
+    );
+    assert!(windows_body.contains("ACAT_P"), "{windows_body}");
+
+    // 6. alleles
+    let alleles_out = dir.path().join("alleles.tsv");
+    succeed(&[
+        "alleles",
+        "-t",
+        path_str(&markers),
+        "-p",
+        path_str(&popmap),
+        "-o",
+        path_str(&alleles_out),
+        "-G",
+        "M,F",
+        "--all",
+    ]);
+    let alleles_body = std::fs::read_to_string(&alleles_out).unwrap();
+    assert!(alleles_body.contains("gam_x\tgam_y\t"), "{alleles_body}");
+    assert!(
+        alleles_body.contains("group1-heterogametic_gametolog"),
+        "{alleles_body}"
+    );
+
+    // 7. discover (no popmap!)
+    let discover_out = dir.path().join("discover.tsv");
+    let discover_markers = dir.path().join("discover_markers.tsv");
+    succeed(&[
+        "discover",
+        "-t",
+        path_str(&markers),
+        "-o",
+        path_str(&discover_out),
+        "--markers-out",
+        path_str(&discover_markers),
+    ]);
+    let discover_body = std::fs::read_to_string(&discover_out).unwrap();
+    assert!(discover_body.contains("#source:rsx-discover"));
+    assert!(discover_body.contains("GroupA"), "{discover_body}");
+    assert!(discover_body.contains("GroupB"), "{discover_body}");
+}

@@ -85,6 +85,73 @@ impl BitsetRow {
     pub fn clear(&mut self) {
         self.words.fill(0);
     }
+
+    /// Raw 64-bit word slice (bit `i` is in `words[i / 64] & (1 << (i % 64))`).
+    #[inline]
+    pub fn words(&self) -> &[u64] {
+        &self.words
+    }
+
+    /// Test whether bit `i` is set.
+    #[inline(always)]
+    pub fn is_set(&self, i: usize) -> bool {
+        let word = i / 64;
+        let bit = i % 64;
+        word < self.words.len() && ((self.words[word] >> bit) & 1) != 0
+    }
+
+    /// Count bits set in `self & other` (`popcount` dot product for LD / co-occurrence).
+    #[inline(always)]
+    pub fn count_and(&self, other: &BitsetRow) -> u32 {
+        debug_assert_eq!(self.words.len(), other.words.len());
+        let a = self.words.as_slice();
+        let b = other.words.as_slice();
+        match a.len() {
+            0 => 0,
+            1 => (a[0] & b[0]).count_ones(),
+            2 => (a[0] & b[0]).count_ones() + (a[1] & b[1]).count_ones(),
+            3 => {
+                (a[0] & b[0]).count_ones() + (a[1] & b[1]).count_ones() + (a[2] & b[2]).count_ones()
+            }
+            4 => {
+                (a[0] & b[0]).count_ones()
+                    + (a[1] & b[1]).count_ones()
+                    + (a[2] & b[2]).count_ones()
+                    + (a[3] & b[3]).count_ones()
+            }
+            _ => a
+                .iter()
+                .zip(b.iter())
+                .map(|(&x, &y)| (x & y).count_ones())
+                .sum(),
+        }
+    }
+
+    /// Count bits set in `self & other & mask` (joint carriers / heterozygotes in group).
+    #[inline(always)]
+    pub fn count_and_masked(&self, other: &BitsetRow, mask: &GroupMask) -> u32 {
+        debug_assert_eq!(self.words.len(), other.words.len());
+        debug_assert_eq!(self.words.len(), mask.words.len());
+        self.words
+            .iter()
+            .zip(other.words.iter())
+            .zip(mask.words.iter())
+            .map(|((&a, &b), &m)| (a & b & m).count_ones())
+            .sum()
+    }
+
+    /// Count bits set in `(self | other) & mask` (union carriers of an allelic pair in group).
+    #[inline(always)]
+    pub fn count_or_masked(&self, other: &BitsetRow, mask: &GroupMask) -> u32 {
+        debug_assert_eq!(self.words.len(), other.words.len());
+        debug_assert_eq!(self.words.len(), mask.words.len());
+        self.words
+            .iter()
+            .zip(other.words.iter())
+            .zip(mask.words.iter())
+            .map(|((&a, &b), &m)| ((a | b) & m).count_ones())
+            .sum()
+    }
 }
 
 /// Pre-computed bitmask for a group (e.g. all males or all females).
@@ -95,6 +162,19 @@ pub struct GroupMask {
 }
 
 impl GroupMask {
+    /// Build a group mask directly from 0-based individual indices (`0..n_individuals`).
+    pub fn from_indices(indices: &[usize], n_individuals: u16) -> Self {
+        let n_words = (n_individuals as usize).div_ceil(64);
+        let mut words = vec![0u64; n_words];
+        for &idx in indices {
+            let word = idx / 64;
+            let bit = idx % 64;
+            if word < n_words {
+                words[word] |= 1u64 << bit;
+            }
+        }
+        GroupMask { words }
+    }
     /// Build a group mask from per-column group labels.
     /// `column_groups[i]` is the group name for individual at column index `i`.
     /// Only columns matching `group_name` get their bit set.

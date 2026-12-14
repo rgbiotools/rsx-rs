@@ -7,6 +7,18 @@
 //! sequencing error variants. Reduces the number of markers tested,
 //! increasing statistical power for sex detection.
 
+/// Branchless base-to-2-bit lookup table (A/a/ambiguous -> 0, C/c -> 1, G/g -> 2, T/t -> 3).
+static BASE_TO_2BIT: [u8; 256] = {
+    let mut table = [0u8; 256];
+    table[b'C' as usize] = 1;
+    table[b'c' as usize] = 1;
+    table[b'G' as usize] = 2;
+    table[b'g' as usize] = 2;
+    table[b'T' as usize] = 3;
+    table[b't' as usize] = 3;
+    table
+};
+
 /// Compute canonical k-mer hash for a DNA sequence (min-hash over windows).
 /// Canonical = lexicographically smallest of {kmer, revcomp(kmer)}.
 /// The representative for a sequence is the *minimum* hash among its k-mers.
@@ -27,15 +39,33 @@ pub fn canonical_kmer_hash(seq: &[u8], k: usize) -> u64 {
         return canonical_kmer_hash_wide(seq, k);
     }
 
-    // Min-hash of canonical k-mers: representative is the minimum 2-bit
-    // encoding among all windows (not a majority vote). Two sequences share
-    // a group only if they share this min-hash — an LSH heuristic.
-    let mut best_hash = u64::MAX;
-    for window in seq.windows(k) {
-        let fwd = kmer_to_u64(window);
-        let rev = revcomp_u64(fwd, k);
+    // O(L) rolling 2-bit shift registers for both forward and reverse-complement
+    // k-mers. Produces bit-identical results to per-window encoding while doing
+    // O(1) work per base instead of O(k).
+    let mask = if k == 32 {
+        u64::MAX
+    } else {
+        (1u64 << (2 * k)) - 1
+    };
+    let rev_shift = 2 * (k - 1);
+
+    let mut fwd = 0u64;
+    let mut rev = 0u64;
+    for &base in &seq[..k] {
+        let b = BASE_TO_2BIT[base as usize] as u64;
+        fwd = (fwd << 2) | b;
+        rev = (rev >> 2) | ((3 - b) << rev_shift);
+    }
+
+    let mut best_hash = fwd.min(rev);
+    for &base in &seq[k..] {
+        let b = BASE_TO_2BIT[base as usize] as u64;
+        fwd = ((fwd << 2) | b) & mask;
+        rev = (rev >> 2) | ((3 - b) << rev_shift);
         let canonical = fwd.min(rev);
-        best_hash = best_hash.min(canonical);
+        if canonical < best_hash {
+            best_hash = canonical;
+        }
     }
     best_hash
 }
@@ -87,7 +117,23 @@ fn normalize_base(base: u8) -> u8 {
 /// Group markers by canonical k-mer signature.
 /// Returns a map from group_hash -> list of marker indices.
 pub fn group_by_kmer(sequences: &[Vec<u8>], k: usize) -> ahash::AHashMap<u64, Vec<usize>> {
-    let mut groups: ahash::AHashMap<u64, Vec<usize>> = ahash::AHashMap::new();
+    #[cfg(feature = "parallel")]
+    if sequences.len() >= 1024 {
+        use rayon::prelude::*;
+        let hashes: Vec<u64> = sequences
+            .par_iter()
+            .map(|seq| canonical_kmer_hash(seq, k))
+            .collect();
+        let mut groups: ahash::AHashMap<u64, Vec<usize>> =
+            ahash::AHashMap::with_capacity(sequences.len());
+        for (i, hash) in hashes.into_iter().enumerate() {
+            groups.entry(hash).or_default().push(i);
+        }
+        return groups;
+    }
+
+    let mut groups: ahash::AHashMap<u64, Vec<usize>> =
+        ahash::AHashMap::with_capacity(sequences.len());
     for (i, seq) in sequences.iter().enumerate() {
         let hash = canonical_kmer_hash(seq, k);
         groups.entry(hash).or_default().push(i);
@@ -96,22 +142,18 @@ pub fn group_by_kmer(sequences: &[Vec<u8>], k: usize) -> ahash::AHashMap<u64, Ve
 }
 
 /// Encode a k-mer (up to 32bp) as a u64 using 2-bit encoding.
+#[cfg(test)]
 fn kmer_to_u64(kmer: &[u8]) -> u64 {
     let mut val = 0u64;
     for &base in kmer {
         val <<= 2;
-        val |= match base {
-            b'A' | b'a' => 0,
-            b'C' | b'c' => 1,
-            b'G' | b'g' => 2,
-            b'T' | b't' => 3,
-            _ => 0, // N -> A
-        };
+        val |= BASE_TO_2BIT[base as usize] as u64;
     }
     val
 }
 
 /// Reverse complement of a 2-bit encoded k-mer.
+#[cfg(test)]
 fn revcomp_u64(kmer: u64, k: usize) -> u64 {
     let mut rc = 0u64;
     let mut kmer = kmer;

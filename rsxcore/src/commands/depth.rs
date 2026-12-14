@@ -39,84 +39,121 @@ pub struct DepthParams {
     pub streaming: bool,
 }
 
-/// Exact per-individual summary + lossless `u16` depth distribution.
+/// Flat contiguous multi-individual depth accumulator.
+///
+/// Stores all `n_individuals * DENSE_DEPTH_BUCKETS` dense histogram bins in a
+/// single contiguous allocation (zero per-individual heap indirection).
 #[derive(Clone)]
-struct IndividualDepthStats {
-    reads: u64,
-    markers: u64,
-    retained: u64,
-    retained_sum: u64,
+struct FlatDepthAccumulator {
+    n_individuals: usize,
+    reads: Vec<u64>,
+    markers: Vec<u64>,
+    retained: Vec<u64>,
+    retained_sum: Vec<u64>,
     dense: Vec<u64>,
-    overflow: BTreeMap<u16, u64>,
+    overflow: Vec<BTreeMap<u16, u64>>,
 }
 
-impl IndividualDepthStats {
-    fn new() -> Self {
+impl FlatDepthAccumulator {
+    fn new(n_individuals: usize) -> Self {
         Self {
-            reads: 0,
-            markers: 0,
-            retained: 0,
-            retained_sum: 0,
-            dense: vec![0; DENSE_DEPTH_BUCKETS],
-            overflow: BTreeMap::new(),
+            n_individuals,
+            reads: vec![0; n_individuals],
+            markers: vec![0; n_individuals],
+            retained: vec![0; n_individuals],
+            retained_sum: vec![0; n_individuals],
+            dense: vec![0; n_individuals * DENSE_DEPTH_BUCKETS],
+            overflow: vec![BTreeMap::new(); n_individuals],
         }
     }
 
     #[inline]
-    fn record(&mut self, depth: u16, is_retained: bool) {
-        if depth > 0 {
-            self.markers += 1;
-            self.reads += u64::from(depth);
-        }
+    fn record_row(&mut self, depths: &[u16], is_retained: bool) {
+        let n = self.n_individuals.min(depths.len());
+        let reads = &mut self.reads[..n];
+        let markers = &mut self.markers[..n];
         if is_retained {
-            self.retained += 1;
-            self.retained_sum += u64::from(depth);
-            let idx = depth as usize;
-            if idx < DENSE_DEPTH_BUCKETS {
-                self.dense[idx] += 1;
-            } else {
-                *self.overflow.entry(depth).or_insert(0) += 1;
+            let retained = &mut self.retained[..n];
+            let retained_sum = &mut self.retained_sum[..n];
+            for i in 0..n {
+                let d = depths[i];
+                if d > 0 {
+                    markers[i] += 1;
+                    reads[i] += u64::from(d);
+                }
+                retained[i] += 1;
+                retained_sum[i] += u64::from(d);
+                let idx = d as usize;
+                if idx < DENSE_DEPTH_BUCKETS {
+                    self.dense[i * DENSE_DEPTH_BUCKETS + idx] += 1;
+                } else {
+                    *self.overflow[i].entry(d).or_insert(0) += 1;
+                }
+            }
+        } else {
+            for i in 0..n {
+                let d = depths[i];
+                if d > 0 {
+                    markers[i] += 1;
+                    reads[i] += u64::from(d);
+                }
             }
         }
     }
 
     fn merge_from(&mut self, other: &Self) {
-        self.reads += other.reads;
-        self.markers += other.markers;
-        self.retained += other.retained;
-        self.retained_sum += other.retained_sum;
-        for (dst, &src) in self.dense.iter_mut().zip(other.dense.iter()) {
-            *dst += src;
+        for (a, &b) in self.reads.iter_mut().zip(other.reads.iter()) {
+            *a += b;
         }
-        for (&depth, &count) in &other.overflow {
-            *self.overflow.entry(depth).or_insert(0) += count;
+        for (a, &b) in self.markers.iter_mut().zip(other.markers.iter()) {
+            *a += b;
+        }
+        for (a, &b) in self.retained.iter_mut().zip(other.retained.iter()) {
+            *a += b;
+        }
+        for (a, &b) in self.retained_sum.iter_mut().zip(other.retained_sum.iter()) {
+            *a += b;
+        }
+        for (a, &b) in self.dense.iter_mut().zip(other.dense.iter()) {
+            *a += b;
+        }
+        for (dst, src) in self.overflow.iter_mut().zip(other.overflow.iter()) {
+            for (&d, &count) in src {
+                *dst.entry(d).or_insert(0) += count;
+            }
         }
     }
 
-    fn min_depth(&self) -> u16 {
-        if let Some(d) = self.dense.iter().position(|&c| c > 0) {
+    #[inline]
+    fn dense_slice(&self, i: usize) -> &[u64] {
+        let base = i * DENSE_DEPTH_BUCKETS;
+        &self.dense[base..base + DENSE_DEPTH_BUCKETS]
+    }
+
+    fn min_depth(&self, i: usize) -> u16 {
+        if let Some(d) = self.dense_slice(i).iter().position(|&c| c > 0) {
             return d as u16;
         }
-        self.overflow.keys().next().copied().unwrap_or(0)
+        self.overflow[i].keys().next().copied().unwrap_or(0)
     }
 
-    fn max_depth(&self) -> u16 {
-        if let Some(&d) = self.overflow.keys().next_back() {
+    fn max_depth(&self, i: usize) -> u16 {
+        if let Some(&d) = self.overflow[i].keys().next_back() {
             return d;
         }
-        self.dense
+        self.dense_slice(i)
             .iter()
             .rposition(|&c| c > 0)
             .map(|d| d as u16)
             .unwrap_or(0)
     }
 
-    /// Exact mathematical median of the retained depths.
+    /// Exact mathematical median of retained depths for individual `i`.
     ///
     /// Matches `stats::find_median` bit-for-bit on both odd and even counts:
     /// ranks `r0 = (n - 1) / 2` and `r1 = n / 2`, returning `(v0 + v1) / 2.0`.
-    fn exact_median(&self) -> f64 {
-        let n = self.retained;
+    fn exact_median(&self, i: usize) -> f64 {
+        let n = self.retained[i];
         if n == 0 {
             return 0.0;
         }
@@ -127,7 +164,7 @@ impl IndividualDepthStats {
         let mut found0 = false;
         let mut cumulative = 0u64;
 
-        for (d, &count) in self.dense.iter().enumerate() {
+        for (d, &count) in self.dense_slice(i).iter().enumerate() {
             if count == 0 {
                 continue;
             }
@@ -142,7 +179,7 @@ impl IndividualDepthStats {
             }
         }
 
-        for (&d, &count) in &self.overflow {
+        for (&d, &count) in &self.overflow[i] {
             if count == 0 {
                 continue;
             }
@@ -184,22 +221,17 @@ pub fn run_with_source<S: MarkerStream>(
     let n_individuals = source.header().n_individuals as usize;
     let min_individuals = (params.min_frequency * source.header().n_individuals as f32) as u32;
 
-    let init = vec![IndividualDepthStats::new(); n_individuals];
+    let init = FlatDepthAccumulator::new(n_individuals);
 
     #[cfg(feature = "parallel")]
     let stats_per_ind = source.par_fold_reduce(
         init,
         |acc, marker| {
             let retained = marker.n_individuals >= min_individuals;
-            let depths = &marker.individual_depths;
-            for (slot, &d) in acc.iter_mut().zip(depths.iter().take(n_individuals)) {
-                slot.record(d, retained);
-            }
+            acc.record_row(&marker.individual_depths, retained);
         },
         |mut left, right| {
-            for (dst, src) in left.iter_mut().zip(right.iter()) {
-                dst.merge_from(src);
-            }
+            left.merge_from(&right);
             left
         },
     )?;
@@ -209,15 +241,12 @@ pub fn run_with_source<S: MarkerStream>(
         let mut acc = init;
         source.for_each(|marker| {
             let retained = marker.n_individuals >= min_individuals;
-            let depths = &marker.individual_depths;
-            for (slot, &d) in acc.iter_mut().zip(depths.iter().take(n_individuals)) {
-                slot.record(d, retained);
-            }
+            acc.record_row(&marker.individual_depths, retained);
         })?;
         acc
     };
 
-    if stats_per_ind.iter().any(|s| s.retained == 0) {
+    if stats_per_ind.retained.contains(&0) {
         return Err(format!(
             "No markers were present in at least {}% of all individuals ({}/{} individuals)",
             (params.min_frequency * 100.0) as u32,
@@ -234,17 +263,28 @@ pub fn run_with_source<S: MarkerStream>(
         "Sample\tGroup\tReads\tMarkers\tRetained\tMin_depth\tMax_depth\tMedian_depth\tAverage_depth"
     )?;
 
-    for (i, s) in stats_per_ind.iter().enumerate() {
+    for i in 0..n_individuals {
         let individual_name = &header_cols[i + 2];
         let group = popmap.get_group(individual_name).unwrap_or("");
-        let min_d = s.min_depth();
-        let max_d = s.max_depth();
-        let median_d = s.exact_median();
-        let avg_d = s.retained_sum.checked_div(s.retained).unwrap_or(0);
+        let min_d = stats_per_ind.min_depth(i);
+        let max_d = stats_per_ind.max_depth(i);
+        let median_d = stats_per_ind.exact_median(i);
+        let retained = stats_per_ind.retained[i];
+        let avg_d = stats_per_ind.retained_sum[i]
+            .checked_div(retained)
+            .unwrap_or(0);
         writeln!(
             output,
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-            individual_name, group, s.reads, s.markers, s.retained, min_d, max_d, median_d, avg_d
+            individual_name,
+            group,
+            stats_per_ind.reads[i],
+            stats_per_ind.markers[i],
+            retained,
+            min_d,
+            max_d,
+            median_d,
+            avg_d
         )?;
     }
     Ok(())
@@ -265,14 +305,14 @@ mod tests {
             vec![42],
         ];
         for mut data in samples {
-            let mut hist = IndividualDepthStats::new();
+            let mut hist = FlatDepthAccumulator::new(1);
             for &d in &data {
-                hist.record(d, true);
+                hist.record_row(&[d], true);
             }
-            assert_eq!(hist.min_depth(), *data.iter().min().unwrap());
-            assert_eq!(hist.max_depth(), *data.iter().max().unwrap());
+            assert_eq!(hist.min_depth(0), *data.iter().min().unwrap());
+            assert_eq!(hist.max_depth(0), *data.iter().max().unwrap());
             assert_eq!(
-                hist.exact_median().to_bits(),
+                hist.exact_median(0).to_bits(),
                 stats::find_median(&mut data).to_bits()
             );
         }

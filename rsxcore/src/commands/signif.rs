@@ -199,7 +199,10 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
     };
 
     log::info!("signif pass 2: filtering and writing");
-    let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
+    let mut output = std::io::BufWriter::with_capacity(
+        1 << 20,
+        std::fs::File::create(&params.output_file_path)?,
+    );
 
     if !params.output_fasta {
         writeln!(
@@ -220,22 +223,27 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
     }
 
     #[cfg(feature = "parallel")]
-    let hits = source.par_filter_map_collect(|marker| {
-        if marker.n_individuals == 0 {
-            return None;
-        }
-        let g1 = marker.presence.count_masked(&mask_g1);
-        let g2 = marker.presence.count_masked(&mask_g2);
-        let p = lattice.p(g1, g2);
-        // Full f64 compare (do not cast to f32 — lossy near thresholds).
-        if p >= corrected_threshold {
-            return None;
-        }
-        let mut kept = marker.clone();
-        kept.p = p;
-        kept.p_corrected = stats::bonferroni_correct(p, effective_n_markers);
-        Some((kept, g1, g2))
-    })?;
+    let hits = source.par_filter_map_presence(
+        |presence, n_ind| {
+            if n_ind == 0 {
+                return None;
+            }
+            let g1 = presence.count_masked(&mask_g1);
+            let g2 = presence.count_masked(&mask_g2);
+            let p = lattice.p(g1, g2);
+            // Full f64 compare (do not cast to f32 — lossy near thresholds).
+            if p >= corrected_threshold {
+                return None;
+            }
+            Some((g1, g2, p))
+        },
+        |(g1, g2, p), marker| {
+            let mut kept = marker.clone();
+            kept.p = p;
+            kept.p_corrected = stats::bonferroni_correct(p, effective_n_markers);
+            (kept, g1, g2)
+        },
+    )?;
     #[cfg(feature = "parallel")]
     {
         for (marker, g1, g2) in &hits {
@@ -576,7 +584,10 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
         let q_lattice = stats::benjamini_hochberg_weighted(&weighted);
 
         log::info!("signif FDR pass 2: filtering and writing");
-        let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
+        let mut output = std::io::BufWriter::with_capacity(
+            1 << 20,
+            std::fs::File::create(&params.output_file_path)?,
+        );
         writeln!(
             output,
             "#source:rsx-signif;min_depth:{};signif_threshold:{};correction:fdr;test:{};n_markers:{}",
@@ -593,19 +604,22 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
         }
 
         #[cfg(feature = "parallel")]
-        let hits = pass2_source.par_filter_map_collect(|marker| {
-            if marker.n_individuals == 0 {
-                return None;
-            }
-            let g1 = marker.presence.count_masked(&mask_g1);
-            let g2 = marker.presence.count_masked(&mask_g2);
-            let idx = g1 as usize * stride + g2 as usize;
-            let q = q_lattice.get(idx).copied().unwrap_or(1.0);
-            if q >= threshold {
-                return None;
-            }
-            Some((marker.clone(), g1, g2))
-        })?;
+        let hits = pass2_source.par_filter_map_presence(
+            |presence, n_ind| {
+                if n_ind == 0 {
+                    return None;
+                }
+                let g1 = presence.count_masked(&mask_g1);
+                let g2 = presence.count_masked(&mask_g2);
+                let idx = g1 as usize * stride + g2 as usize;
+                let q = q_lattice.get(idx).copied().unwrap_or(1.0);
+                if q >= threshold {
+                    return None;
+                }
+                Some((g1, g2))
+            },
+            |(g1, g2), marker| (marker.clone(), g1, g2),
+        )?;
         #[cfg(feature = "parallel")]
         {
             for (marker, g1, g2) in &hits {

@@ -3,8 +3,13 @@
 
 //! RADSex analysis commands.
 
+pub mod alleles;
+pub mod assoc;
+pub mod cmh;
 pub mod depth;
+pub mod discover;
 pub mod distrib;
+pub mod dosage;
 pub mod freq;
 #[cfg(feature = "map")]
 pub mod map;
@@ -13,6 +18,8 @@ pub mod merge_parquet;
 pub mod pca;
 pub mod process;
 pub mod process_mpi;
+pub mod sexcheck;
 pub mod signif;
 pub mod subset;
 pub mod triage;
+pub mod windows;
