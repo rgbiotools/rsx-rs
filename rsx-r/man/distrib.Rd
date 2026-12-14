@@ -23,8 +23,17 @@ A tibble of the marker distribution.
 Marker distribution across groups
 }
 \examples{
-\dontrun{
-mt <- marker_table("markers.tsv")
-distrib(mt, popmap = "popmap.tsv", group1 = "M", group2 = "F")
-}
+td <- tempfile("rsx_mt_dist_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+pop <- file.path(td, "popmap.tsv")
+writeLines(
+  c("#Number of markers: 1", "id\tsequence\tm1\tm2\tf1\tf2",
+    "0\tAAAAAAAA\t10\t12\t0\t0"),
+  tbl
+)
+writeLines(c("m1\tM", "m2\tM", "f1\tF", "f2\tF"), pop)
+mt <- marker_table(tbl)
+distrib(mt, popmap = pop, group1 = "M", group2 = "F")
+unlink(td, recursive = TRUE)
 }

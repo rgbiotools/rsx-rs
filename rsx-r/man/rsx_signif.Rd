@@ -95,8 +95,22 @@ The output path, invisibly.
 Extract significant sex-linked markers
 }
 \examples{
-\dontrun{
-rsx_signif("markers.tsv", "popmap.tsv", tempfile(fileext = ".tsv"),
+td <- tempfile("rsx_sig_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+pop <- file.path(td, "popmap.tsv")
+m <- paste0("m", 1:6)
+f <- paste0("f", 1:6)
+writeLines(
+  c("#Number of markers: 1",
+    paste(c("id", "sequence", m, f), collapse = "\t"),
+    paste(c("0", "AAAAAAAA", rep("12", 6), rep("0", 6)), collapse = "\t")),
+  tbl
+)
+writeLines(c(paste(m, "M", sep = "\t"), paste(f, "F", sep = "\t")), pop)
+out <- file.path(td, "signif.tsv")
+rsx_signif(tbl, pop, out, group1 = "M", group2 = "F",
            test = "fisher", correction = "fdr")
-}
+readLines(out)
+unlink(td, recursive = TRUE)
 }

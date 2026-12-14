@@ -30,7 +30,17 @@ The output path, invisibly.
 Marker depth per individual
 }
 \examples{
-\dontrun{
-rsx_depth("markers.tsv", "popmap.tsv", tempfile(fileext = ".tsv"))
-}
+td <- tempfile("rsx_dep_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+pop <- file.path(td, "popmap.tsv")
+writeLines(
+  c("#Number of markers: 1", "id\tsequence\tm1\tf1", "0\tAAAAAAAA\t10\t8"),
+  tbl
+)
+writeLines(c("m1\tM", "f1\tF"), pop)
+out <- file.path(td, "depth.tsv")
+rsx_depth(tbl, pop, out, min_frequency = 0.25)
+readLines(out)
+unlink(td, recursive = TRUE)
 }

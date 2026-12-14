@@ -13,7 +13,8 @@ Description: A thin, ergonomic R interface to 'rsx', a high-performance
     'rsx' C API directly through R's native C interface (no intermediate
     process), exposing the rsx_process(), rsx_freq(), rsx_distrib(),
     rsx_signif(), rsx_triage(), rsx_depth(), rsx_merge(), and rsx_pca()
-    functions alongside a tibble-returning high-level marker_table() workflow.
+    functions alongside a high-level marker_table() workflow returning 'tibble'
+    data frames.
 License: GPL-3
 Encoding: UTF-8
 Language: en-US

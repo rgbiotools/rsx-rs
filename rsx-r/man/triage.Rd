@@ -23,8 +23,20 @@ A tibble of triaged markers.
 Bayesian sex-linkage triage
 }
 \examples{
-\dontrun{
-mt <- marker_table("markers.tsv")
-triage(mt, popmap = "popmap.tsv", min_depth = 10L)
-}
+td <- tempfile("rsx_mt_tri_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+pop <- file.path(td, "popmap.tsv")
+m <- paste0("m", 1:6)
+f <- paste0("f", 1:6)
+writeLines(
+  c("#Number of markers: 1",
+    paste(c("id", "sequence", m, f), collapse = "\t"),
+    paste(c("0", "AAAAAAAA", rep("12", 6), rep("0", 6)), collapse = "\t")),
+  tbl
+)
+writeLines(c(paste(m, "M", sep = "\t"), paste(f, "F", sep = "\t")), pop)
+mt <- marker_table(tbl)
+triage(mt, popmap = pop, min_depth = 1L)
+unlink(td, recursive = TRUE)
 }

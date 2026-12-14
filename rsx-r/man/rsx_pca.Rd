@@ -22,7 +22,19 @@ The output directory, invisibly.
 Streaming PCA of the marker matrix
 }
 \examples{
-\dontrun{
-rsx_pca("markers.tsv", tempdir(), min_depth = 1L)
-}
+td <- tempfile("rsx_pca_")
+out_dir <- file.path(td, "pca")
+dir.create(out_dir, recursive = TRUE)
+tbl <- file.path(td, "markers.tsv")
+writeLines(
+  c("#Number of markers: 3",
+    "id\tsequence\ts1\ts2\ts3\ts4",
+    "0\tAAAAAAAA\t10\t12\t0\t0",
+    "1\tCCCCCCCC\t6\t5\t6\t7",
+    "2\tGGGGGGGG\t0\t0\t11\t13"),
+  tbl
+)
+rsx_pca(tbl, out_dir, min_depth = 1L, n_components = 2L)
+list.files(out_dir)
+unlink(td, recursive = TRUE)
 }

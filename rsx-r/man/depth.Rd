@@ -23,8 +23,16 @@ A tibble of per-individual depths.
 Per-individual marker depth
 }
 \examples{
-\dontrun{
-mt <- marker_table("markers.tsv")
-depth(mt, popmap = "popmap.tsv")
-}
+td <- tempfile("rsx_mt_dep_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+pop <- file.path(td, "popmap.tsv")
+writeLines(
+  c("#Number of markers: 1", "id\tsequence\tm1\tf1", "0\tAAAAAAAA\t10\t8"),
+  tbl
+)
+writeLines(c("m1\tM", "f1\tF"), pop)
+mt <- marker_table(tbl)
+depth(mt, popmap = pop, min_frequency = 0.25)
+unlink(td, recursive = TRUE)
 }

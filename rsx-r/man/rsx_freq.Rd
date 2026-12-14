@@ -20,7 +20,15 @@ The output path, invisibly.
 Compute per-marker allele frequencies
 }
 \examples{
-\dontrun{
-rsx_freq("markers.tsv", tempfile(fileext = ".tsv"), min_depth = 5L)
-}
+td <- tempfile("rsx_freq_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+writeLines(
+  c("#Number of markers: 1", "id\tsequence\tm1\tf1", "0\tAAAAAAAA\t10\t0"),
+  tbl
+)
+out <- file.path(td, "freq.tsv")
+rsx_freq(tbl, out, min_depth = 1L)
+readLines(out)
+unlink(td, recursive = TRUE)
 }

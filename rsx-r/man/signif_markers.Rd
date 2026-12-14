@@ -23,8 +23,20 @@ A tibble of significant markers.
 Significant sex-linked markers
 }
 \examples{
-\dontrun{
-mt <- marker_table("markers.tsv")
-signif_markers(mt, popmap = "popmap.tsv", test = "fisher")
-}
+td <- tempfile("rsx_mt_sig_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+pop <- file.path(td, "popmap.tsv")
+m <- paste0("m", 1:6)
+f <- paste0("f", 1:6)
+writeLines(
+  c("#Number of markers: 1",
+    paste(c("id", "sequence", m, f), collapse = "\t"),
+    paste(c("0", "AAAAAAAA", rep("12", 6), rep("0", 6)), collapse = "\t")),
+  tbl
+)
+writeLines(c(paste(m, "M", sep = "\t"), paste(f, "F", sep = "\t")), pop)
+mt <- marker_table(tbl)
+signif_markers(mt, popmap = pop, group1 = "M", group2 = "F", test = "fisher")
+unlink(td, recursive = TRUE)
 }

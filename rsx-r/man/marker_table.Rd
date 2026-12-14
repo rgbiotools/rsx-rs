@@ -21,4 +21,5 @@ tmp <- tempfile(fileext = ".tsv")
 writeLines(c("#Number of markers: 0", "id\tsequence"), tmp)
 mt <- marker_table(tmp)
 print(mt)
+unlink(tmp)
 }

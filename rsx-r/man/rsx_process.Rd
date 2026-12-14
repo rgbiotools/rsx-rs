@@ -22,7 +22,13 @@ The output path, invisibly.
 Process demultiplexed reads into a marker depth table
 }
 \examples{
-\dontrun{
-rsx_process("reads/", tempfile(fileext = ".tsv"), threads = 2L, min_depth = 5L)
-}
+td <- tempfile("rsx_proc_")
+reads <- file.path(td, "reads")
+dir.create(reads, recursive = TRUE)
+writeLines(c("@r1", "ACGTACGT", "+", "IIIIIIII"), file.path(reads, "m1.fq"))
+writeLines(c("@r1", "TGCATGCA", "+", "IIIIIIII"), file.path(reads, "f1.fq"))
+out <- file.path(td, "markers.tsv")
+rsx_process(reads, out, threads = 1L, min_depth = 1L)
+readLines(out)
+unlink(td, recursive = TRUE)
 }

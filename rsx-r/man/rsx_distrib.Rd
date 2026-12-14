@@ -92,8 +92,18 @@ The output path, invisibly.
 Marker distribution across groups
 }
 \examples{
-\dontrun{
-rsx_distrib("markers.tsv", "popmap.tsv", tempfile(fileext = ".tsv"),
-            group1 = "M", group2 = "F")
-}
+td <- tempfile("rsx_dist_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+pop <- file.path(td, "popmap.tsv")
+writeLines(
+  c("#Number of markers: 1", "id\tsequence\tm1\tm2\tf1\tf2",
+    "0\tAAAAAAAA\t10\t12\t0\t0"),
+  tbl
+)
+writeLines(c("m1\tM", "m2\tM", "f1\tF", "f2\tF"), pop)
+out <- file.path(td, "distrib.tsv")
+rsx_distrib(tbl, pop, out, group1 = "M", group2 = "F")
+readLines(out)
+unlink(td, recursive = TRUE)
 }

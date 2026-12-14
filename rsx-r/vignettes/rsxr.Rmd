@@ -35,7 +35,7 @@ rsxr lives in the `rsx-r/` subdirectory of the rsx-rs monorepo and requires a
 Rust toolchain (`cargo`, `rustc`; see <https://rustup.rs>) plus the `rsxcore`
 sources as a sibling of the package directory (default in a full clone).
 
-```r
+```{r install, eval = FALSE}
 # pak (recommended)
 pak::pak("rgbiotools/rsx-rs/rsx-r")
 
@@ -45,11 +45,11 @@ remotes::install_github("rgbiotools/rsx-rs", subdir = "rsx-r")
 
 From a local clone of the monorepo:
 
-```bash
+~~~bash
 cd rsx-r
 R CMD INSTALL .
 # or: pixi run install
-```
+~~~
 
 Set `RSX_CORE_DIR` if `rsxcore` is not at `../rsxcore` relative to the package.
 
@@ -82,7 +82,9 @@ of tibbles for `pca_markers()`):
 mt <- marker_table("markers.tsv")
 
 triaged <- triage(mt, popmap = "popmap.tsv", min_depth = 10L)
-sig     <- signif_markers(mt, popmap = "popmap.tsv", test = "fisher", correction = "fdr")
+sig     <- signif_markers(
+  mt, popmap = "popmap.tsv", test = "fisher", correction = "fdr"
+)
 dist    <- distrib(mt, popmap = "popmap.tsv", group1 = "M", group2 = "F")
 freqs   <- frequencies(mt, min_depth = 5L)
 depths  <- depth(mt, popmap = "popmap.tsv")

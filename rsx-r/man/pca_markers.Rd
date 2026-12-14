@@ -22,9 +22,19 @@ A list with \code{eigenvalues} (tibble), \code{loadings} (tibble), and
 Streaming PCA of marker depths
 }
 \examples{
-\dontrun{
-mt <- marker_table("markers.tsv")
-res <- pca_markers(mt, min_depth = 1L, n_components = 5L)
+td <- tempfile("rsx_mt_pca_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+writeLines(
+  c("#Number of markers: 3",
+    "id\tsequence\ts1\ts2\ts3\ts4",
+    "0\tAAAAAAAA\t10\t12\t0\t0",
+    "1\tCCCCCCCC\t6\t5\t6\t7",
+    "2\tGGGGGGGG\t0\t0\t11\t13"),
+  tbl
+)
+mt <- marker_table(tbl)
+res <- pca_markers(mt, min_depth = 1L, n_components = 2L)
 res$eigenvalues
-}
+unlink(td, recursive = TRUE)
 }

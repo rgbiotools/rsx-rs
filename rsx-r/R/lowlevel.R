@@ -10,9 +10,15 @@
 #' @return The output path, invisibly.
 #' @export
 #' @examples
-#' \dontrun{
-#' rsx_process("reads/", tempfile(fileext = ".tsv"), threads = 2L, min_depth = 5L)
-#' }
+#' td <- tempfile("rsx_proc_")
+#' reads <- file.path(td, "reads")
+#' dir.create(reads, recursive = TRUE)
+#' writeLines(c("@r1", "ACGTACGT", "+", "IIIIIIII"), file.path(reads, "m1.fq"))
+#' writeLines(c("@r1", "TGCATGCA", "+", "IIIIIIII"), file.path(reads, "f1.fq"))
+#' out <- file.path(td, "markers.tsv")
+#' rsx_process(reads, out, threads = 1L, min_depth = 1L)
+#' readLines(out)
+#' unlink(td, recursive = TRUE)
 rsx_process <- function(input_dir, output_file, threads = 1L, min_depth = 1L) {
   .Call(C_rsx_process, input_dir, output_file,
         as.integer(threads), as.integer(min_depth))
@@ -27,9 +33,17 @@ rsx_process <- function(input_dir, output_file, threads = 1L, min_depth = 1L) {
 #' @return The output path, invisibly.
 #' @export
 #' @examples
-#' \dontrun{
-#' rsx_freq("markers.tsv", tempfile(fileext = ".tsv"), min_depth = 5L)
-#' }
+#' td <- tempfile("rsx_freq_")
+#' dir.create(td)
+#' tbl <- file.path(td, "markers.tsv")
+#' writeLines(
+#'   c("#Number of markers: 1", "id\tsequence\tm1\tf1", "0\tAAAAAAAA\t10\t0"),
+#'   tbl
+#' )
+#' out <- file.path(td, "freq.tsv")
+#' rsx_freq(tbl, out, min_depth = 1L)
+#' readLines(out)
+#' unlink(td, recursive = TRUE)
 rsx_freq <- function(table_path, output_file, min_depth = 1L) {
   .Call(C_rsx_freq, table_path, output_file, as.integer(min_depth))
   invisible(output_file)
@@ -69,10 +83,20 @@ rsx_freq <- function(table_path, output_file, min_depth = 1L) {
 #' @return The output path, invisibly.
 #' @export
 #' @examples
-#' \dontrun{
-#' rsx_distrib("markers.tsv", "popmap.tsv", tempfile(fileext = ".tsv"),
-#'             group1 = "M", group2 = "F")
-#' }
+#' td <- tempfile("rsx_dist_")
+#' dir.create(td)
+#' tbl <- file.path(td, "markers.tsv")
+#' pop <- file.path(td, "popmap.tsv")
+#' writeLines(
+#'   c("#Number of markers: 1", "id\tsequence\tm1\tm2\tf1\tf2",
+#'     "0\tAAAAAAAA\t10\t12\t0\t0"),
+#'   tbl
+#' )
+#' writeLines(c("m1\tM", "m2\tM", "f1\tF", "f2\tF"), pop)
+#' out <- file.path(td, "distrib.tsv")
+#' rsx_distrib(tbl, pop, out, group1 = "M", group2 = "F")
+#' readLines(out)
+#' unlink(td, recursive = TRUE)
 rsx_distrib <- function(table_path, popmap_path, output_file,
                         min_depth = 1L, signif_threshold = 0.05,
                         group1 = "", group2 = "",
@@ -121,10 +145,24 @@ rsx_distrib <- function(table_path, popmap_path, output_file,
 #' @return The output path, invisibly.
 #' @export
 #' @examples
-#' \dontrun{
-#' rsx_signif("markers.tsv", "popmap.tsv", tempfile(fileext = ".tsv"),
+#' td <- tempfile("rsx_sig_")
+#' dir.create(td)
+#' tbl <- file.path(td, "markers.tsv")
+#' pop <- file.path(td, "popmap.tsv")
+#' m <- paste0("m", 1:6)
+#' f <- paste0("f", 1:6)
+#' writeLines(
+#'   c("#Number of markers: 1",
+#'     paste(c("id", "sequence", m, f), collapse = "\t"),
+#'     paste(c("0", "AAAAAAAA", rep("12", 6), rep("0", 6)), collapse = "\t")),
+#'   tbl
+#' )
+#' writeLines(c(paste(m, "M", sep = "\t"), paste(f, "F", sep = "\t")), pop)
+#' out <- file.path(td, "signif.tsv")
+#' rsx_signif(tbl, pop, out, group1 = "M", group2 = "F",
 #'            test = "fisher", correction = "fdr")
-#' }
+#' readLines(out)
+#' unlink(td, recursive = TRUE)
 rsx_signif <- function(table_path, popmap_path, output_file,
                        min_depth = 1L, signif_threshold = 0.05,
                        group1 = "", group2 = "",
@@ -174,10 +212,23 @@ rsx_signif <- function(table_path, popmap_path, output_file,
 #' @return The output path, invisibly.
 #' @export
 #' @examples
-#' \dontrun{
-#' rsx_triage("markers.tsv", "popmap.tsv", tempfile(fileext = ".tsv"),
-#'            min_depth = 10L)
-#' }
+#' td <- tempfile("rsx_tri_")
+#' dir.create(td)
+#' tbl <- file.path(td, "markers.tsv")
+#' pop <- file.path(td, "popmap.tsv")
+#' m <- paste0("m", 1:6)
+#' f <- paste0("f", 1:6)
+#' writeLines(
+#'   c("#Number of markers: 1",
+#'     paste(c("id", "sequence", m, f), collapse = "\t"),
+#'     paste(c("0", "AAAAAAAA", rep("12", 6), rep("0", 6)), collapse = "\t")),
+#'   tbl
+#' )
+#' writeLines(c(paste(m, "M", sep = "\t"), paste(f, "F", sep = "\t")), pop)
+#' out <- file.path(td, "triage.tsv")
+#' rsx_triage(tbl, pop, out, min_depth = 1L)
+#' readLines(out)
+#' unlink(td, recursive = TRUE)
 rsx_triage <- function(table_path, popmap_path, output_file,
                        min_depth = 10L, signif_threshold = 0.05,
                        posterior_threshold = 0.9,
@@ -228,9 +279,19 @@ rsx_triage <- function(table_path, popmap_path, output_file,
 #' @return The output path, invisibly.
 #' @export
 #' @examples
-#' \dontrun{
-#' rsx_depth("markers.tsv", "popmap.tsv", tempfile(fileext = ".tsv"))
-#' }
+#' td <- tempfile("rsx_dep_")
+#' dir.create(td)
+#' tbl <- file.path(td, "markers.tsv")
+#' pop <- file.path(td, "popmap.tsv")
+#' writeLines(
+#'   c("#Number of markers: 1", "id\tsequence\tm1\tf1", "0\tAAAAAAAA\t10\t8"),
+#'   tbl
+#' )
+#' writeLines(c("m1\tM", "f1\tF"), pop)
+#' out <- file.path(td, "depth.tsv")
+#' rsx_depth(tbl, pop, out, min_frequency = 0.25)
+#' readLines(out)
+#' unlink(td, recursive = TRUE)
 rsx_depth <- function(table_path, popmap_path, output_file,
                       min_frequency = 0.5, streaming = FALSE) {
   .Call(C_rsx_depth, table_path, popmap_path, output_file,
@@ -247,9 +308,20 @@ rsx_depth <- function(table_path, popmap_path, output_file,
 #' @return The output path, invisibly.
 #' @export
 #' @examples
-#' \dontrun{
-#' rsx_merge(c("a.tsv", "b.tsv"), tempfile(fileext = ".tsv"))
-#' }
+#' td <- tempfile("rsx_merge_")
+#' dir.create(td)
+#' a <- file.path(td, "a.tsv")
+#' b <- file.path(td, "b.tsv")
+#' writeLines(
+#'   c("#Number of markers: 1", "id\tsequence\ts1", "0\tAAAAAAAA\t5"), a
+#' )
+#' writeLines(
+#'   c("#Number of markers: 1", "id\tsequence\ts2", "0\tAAAAAAAA\t7"), b
+#' )
+#' out <- file.path(td, "merged.tsv")
+#' rsx_merge(c(a, b), out)
+#' readLines(out)
+#' unlink(td, recursive = TRUE)
 rsx_merge <- function(input_files, output_file, buffer_size = 0L,
                       output_parquet = FALSE) {
   .Call(C_rsx_merge, as.character(input_files), output_file,
@@ -266,9 +338,21 @@ rsx_merge <- function(input_files, output_file, buffer_size = 0L,
 #' @return The output directory, invisibly.
 #' @export
 #' @examples
-#' \dontrun{
-#' rsx_pca("markers.tsv", tempdir(), min_depth = 1L)
-#' }
+#' td <- tempfile("rsx_pca_")
+#' out_dir <- file.path(td, "pca")
+#' dir.create(out_dir, recursive = TRUE)
+#' tbl <- file.path(td, "markers.tsv")
+#' writeLines(
+#'   c("#Number of markers: 3",
+#'     "id\tsequence\ts1\ts2\ts3\ts4",
+#'     "0\tAAAAAAAA\t10\t12\t0\t0",
+#'     "1\tCCCCCCCC\t6\t5\t6\t7",
+#'     "2\tGGGGGGGG\t0\t0\t11\t13"),
+#'   tbl
+#' )
+#' rsx_pca(tbl, out_dir, min_depth = 1L, n_components = 2L)
+#' list.files(out_dir)
+#' unlink(td, recursive = TRUE)
 rsx_pca <- function(table_path, output_dir, min_depth = 1L, n_components = 0L) {
   .Call(C_rsx_pca, table_path, output_dir,
         as.integer(min_depth), as.integer(n_components))

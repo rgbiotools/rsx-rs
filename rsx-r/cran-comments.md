@@ -1,18 +1,22 @@
 ## Resubmission
 
 This is a resubmission of `rsxr` 0.2.0 addressing the CRAN review comments from
-Uwe Ligges:
+Uwe Ligges and additional community QA checks (`goodpractice`, `pkgcheck`,
+`lintr`, `urlchecker`, `spelling`):
 
 - Wrote all function names with parentheses across `DESCRIPTION`,
   documentation (`man/*.Rd`), `README.md`, `NEWS.md`, and `vignettes/rsxr.Rmd`
   (e.g., `rsx_process()`, `rsx_freq()`, `rsx_distrib()`, `rsx_signif()`,
   `rsx_triage()`, `rsx_depth()`, `rsx_merge()`, `rsx_pca()`, and
-  `marker_table()`).
+  `marker_table()`), and single-quoted `'rsx'` and `'tibble'` in `DESCRIPTION`.
 - Changed `License:` in `DESCRIPTION` from `GPL-3 + file LICENSE` to `GPL-3`
   and removed the `LICENSE` file from the package.
-- Removed a duplicate `pca_markers()` definition in `R/marker_table.R` (and
-  regenerated `man/pca_markers.Rd`) and a duplicate test block in
-  `tests/testthat/test-bindings.R`.
+- Replaced `\dontrun{}` examples across all exported functions with fast,
+  self-contained runnable examples using temporary files cleaned up via
+  `unlink()`.
+- Added `on.exit(unlink(out), add = TRUE)` temporary-file cleanup in all
+  high-level `marker_table` methods and removed a duplicate `pca_markers()`
+  definition in `R/marker_table.R`.
 
 ## Build and vendoring
 
@@ -23,18 +27,21 @@ completely offline (`cargo build --jobs 2 --lib --release --offline`) using a
 package-local `CARGO_HOME` and removes intermediate Rust build artifacts after
 linking.
 
-## R CMD check results
+## R CMD check and community QA results
 
 Ran `R CMD check --as-cran --no-manual` on the vendored `rsxr_0.2.0.tar.gz`
-tarball with R 4.5.3 (conda-forge, `x86_64-conda-linux-gnu`), `rustc 1.96.0`,
-and `cargo 1.96.0` (`R_MAKEVARS_USER=/dev/null`, `_R_CHECK_CRAN_INCOMING_=true`,
+tarball with R 4.5.3 (`x86_64-conda-linux-gnu`), `rustc 1.96.0`, and
+`cargo 1.96.0` (`R_MAKEVARS_USER=/dev/null`, `_R_CHECK_CRAN_INCOMING_=true`,
 `_R_CHECK_FORCE_SUGGESTS_=true`):
 
 - 0 errors | 0 package warnings | 1 package NOTE (`New submission`)
-- `testthat`: `[ FAIL 0 | WARN 0 | SKIP 0 | PASS 44 ]`
+- Runnable examples: `checking examples ... OK`
+- `testthat`: `[ FAIL 0 | WARN 0 | SKIP 0 | PASS 48 ]`
 - Offline vendored Rust build: `checking Rust compilation ... OK`
-- Installed size: `INFO` (8.1 Mb, `libs` 7.9 Mb)
-
-(Local Arch Linux host lacked `checkbashisms` and could not query external time
-servers; GitHub Actions Ubuntu `R-CMD-check` on R release and R devel verifies
-those checks as well.)
+- `lintr::lint_package(".")`: 0 lints
+- `goodpractice::gp(".")` (119 local checks): 0 failures
+- `urlchecker::url_check(".")`: all 14 URLs OK
+- `cyclocomp::cyclocomp_package("rsxr")`: max complexity 8
+- GitHub Actions `rsxr-R-CMD-check` (R release + R devel, `--as-cran`) and
+  `rsxr-pkgcheck` (full PDF manual + `checkbashisms`): 0 errors, 0 warnings,
+  0 notes.

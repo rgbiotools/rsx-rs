@@ -21,8 +21,14 @@ A tibble of frequencies.
 Per-marker allele frequencies
 }
 \examples{
-\dontrun{
-mt <- marker_table("markers.tsv")
-frequencies(mt, min_depth = 5L)
-}
+td <- tempfile("rsx_mt_freq_")
+dir.create(td)
+tbl <- file.path(td, "markers.tsv")
+writeLines(
+  c("#Number of markers: 1", "id\tsequence\tm1\tf1", "0\tAAAAAAAA\t10\t0"),
+  tbl
+)
+mt <- marker_table(tbl)
+frequencies(mt, min_depth = 1L)
+unlink(td, recursive = TRUE)
 }
