@@ -25,4 +25,4 @@ See the repository root
 
 ## License
 
-Contributions are accepted under the same GPL-3 terms as the package (`LICENSE` / `LICENSE.md`).
+Contributions are accepted under the same GPL-3 terms as the package (`LICENSE.md`).

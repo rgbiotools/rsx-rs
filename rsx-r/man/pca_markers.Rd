@@ -8,34 +8,20 @@
 pca_markers(x, ...)
 
 \method{pca_markers}{marker_table}(x, ...)
-
-pca_markers(x, ...)
-
-\method{pca_markers}{marker_table}(x, ...)
 }
 \arguments{
-\item{x}{A \link{marker_table}.}
+\item{x}{A \code{\link[=marker_table]{marker_table()}} object.}
 
 \item{...}{Passed to \code{\link[=rsx_pca]{rsx_pca()}}.}
 }
 \value{
 A list with \code{eigenvalues} (tibble), \code{loadings} (tibble), and
 \code{summary} (character vector including broken-stick significant PC count).
-
-A list with \code{eigenvalues} (tibble), \code{loadings} (tibble), and
-\code{summary} (character vector including broken-stick significant PC count).
 }
 \description{
 Streaming PCA of marker depths
-
-Streaming PCA of marker depths
 }
 \examples{
-\dontrun{
-mt <- marker_table("markers.tsv")
-res <- pca_markers(mt, min_depth = 1L, n_components = 5L)
-res$eigenvalues
-}
 \dontrun{
 mt <- marker_table("markers.tsv")
 res <- pca_markers(mt, min_depth = 1L, n_components = 5L)

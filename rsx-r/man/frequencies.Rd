@@ -10,7 +10,7 @@ frequencies(x, ...)
 \method{frequencies}{marker_table}(x, ...)
 }
 \arguments{
-\item{x}{A \link{marker_table}.}
+\item{x}{A \code{\link[=marker_table]{marker_table()}} object.}
 
 \item{...}{Passed to \code{\link[=rsx_freq]{rsx_freq()}}.}
 }

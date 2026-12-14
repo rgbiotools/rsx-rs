@@ -21,9 +21,9 @@ RAD-seq sex-determination analyses need marker depth tables, group contrasts,
 and significance or Bayesian triage. The [rsx](https://github.com/rgbiotools/rsx-rs)
 engine implements those steps as streaming, bounded-memory commands with a
 stable C API. **rsxr** binds that C API directly from R (no subprocess), so
-pipelines can call `process`, `freq`, `distrib`, `signif`, `triage`, `depth`,
-`merge`, and `pca` without leaving R, and consume results as tibbles via
-`marker_table()`.
+pipelines can call `rsx_process()`, `rsx_freq()`, `rsx_distrib()`,
+`rsx_signif()`, `rsx_triage()`, `rsx_depth()`, `rsx_merge()`, and `rsx_pca()`
+without leaving R, and consume results as tibbles via `marker_table()`.
 
 Target users are R-first bioinformaticians who already work with popmaps and
 marker TSVs (including outputs compatible with the classic RADSex workflow)
@@ -72,7 +72,7 @@ rsx_signif(
 rsx_triage("markers.tsv", "popmap.tsv", "triage.tsv", min_depth = 10L)
 ```
 
-## High-level `marker_table` workflow
+## High-level `marker_table()` workflow
 
 `marker_table()` holds a path (or writes a data frame to a temp TSV). Verbs run
 the corresponding command into a temporary file and return a tibble (or a list

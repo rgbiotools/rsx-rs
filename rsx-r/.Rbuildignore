@@ -5,6 +5,7 @@
 ^CITATION\.cff$
 ^codemeta\.json$
 ^CONTRIBUTING\.md$
+^cran-comments\.md$
 ^docs$
 ^\.github$
 ^LICENSE\.md$

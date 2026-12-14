@@ -10,7 +10,7 @@ triage(x, ...)
 \method{triage}{marker_table}(x, popmap, ...)
 }
 \arguments{
-\item{x}{A \link{marker_table}.}
+\item{x}{A \code{\link[=marker_table]{marker_table()}} object.}
 
 \item{...}{Passed to \code{\link[=rsx_triage]{rsx_triage()}}.}
 

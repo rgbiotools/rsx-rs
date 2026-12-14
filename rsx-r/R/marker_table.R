@@ -56,7 +56,7 @@ format.marker_table <- function(x, ...) {
 # Verb generics (named to avoid clashing with base::signif and base::merge).
 
 #' Bayesian sex-linkage triage
-#' @param x A [marker_table].
+#' @param x A [marker_table()] object.
 #' @param popmap Population map path.
 #' @param ... Passed to [rsx_triage()].
 #' @return A tibble of triaged markers.
@@ -77,7 +77,7 @@ triage.marker_table <- function(x, popmap, ...) {
 }
 
 #' Significant sex-linked markers
-#' @param x A [marker_table].
+#' @param x A [marker_table()] object.
 #' @param popmap Population map path.
 #' @param ... Passed to [rsx_signif()].
 #' @return A tibble of significant markers.
@@ -98,7 +98,7 @@ signif_markers.marker_table <- function(x, popmap, ...) {
 }
 
 #' Marker distribution across groups
-#' @param x A [marker_table].
+#' @param x A [marker_table()] object.
 #' @param popmap Population map path.
 #' @param ... Passed to [rsx_distrib()].
 #' @return A tibble of the marker distribution.
@@ -119,7 +119,7 @@ distrib.marker_table <- function(x, popmap, ...) {
 }
 
 #' Per-individual marker depth
-#' @param x A [marker_table].
+#' @param x A [marker_table()] object.
 #' @param popmap Population map path.
 #' @param ... Passed to [rsx_depth()].
 #' @return A tibble of per-individual depths.
@@ -140,7 +140,7 @@ depth.marker_table <- function(x, popmap, ...) {
 }
 
 #' Per-marker allele frequencies
-#' @param x A [marker_table].
+#' @param x A [marker_table()] object.
 #' @param ... Passed to [rsx_freq()].
 #' @return A tibble of frequencies.
 #' @export
@@ -160,35 +160,7 @@ frequencies.marker_table <- function(x, ...) {
 }
 
 #' Streaming PCA of marker depths
-#' @param x A [marker_table].
-#' @param ... Passed to [rsx_pca()].
-#' @return A list with `eigenvalues` (tibble), `loadings` (tibble), and
-#'   `summary` (character vector including broken-stick significant PC count).
-#' @export
-#' @examples
-#' \dontrun{
-#' mt <- marker_table("markers.tsv")
-#' res <- pca_markers(mt, min_depth = 1L, n_components = 5L)
-#' res$eigenvalues
-#' }
-pca_markers <- function(x, ...) UseMethod("pca_markers")
-
-#' @rdname pca_markers
-#' @export
-pca_markers.marker_table <- function(x, ...) {
-  out_dir <- tempfile("rsx_pca_")
-  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-  on.exit(unlink(out_dir, recursive = TRUE, force = TRUE), add = TRUE)
-  rsx_pca(x$path, out_dir, ...)
-  list(
-    eigenvalues = rsxr_read_core_tsv(file.path(out_dir, "eigenvalues.tsv")),
-    loadings = rsxr_read_core_tsv(file.path(out_dir, "loadings.tsv")),
-    summary = readLines(file.path(out_dir, "summary.txt"), warn = FALSE)
-  )
-}
-
-#' Streaming PCA of marker depths
-#' @param x A [marker_table].
+#' @param x A [marker_table()] object.
 #' @param ... Passed to [rsx_pca()].
 #' @return A list with `eigenvalues` (tibble), `loadings` (tibble), and
 #'   `summary` (character vector including broken-stick significant PC count).

@@ -11,10 +11,10 @@ Description: A thin, ergonomic R interface to 'rsx', a high-performance
     streaming toolkit for RAD-seq sex determination described in Goswami and
     Goswami (2026) <doi:10.1186/s12859-026-06628-4>. The package binds the
     'rsx' C API directly through R's native C interface (no intermediate
-    process), exposing the process, freq, distrib, signif, triage, depth,
-    merge, and pca commands, and a tibble-returning high-level 'marker_table'
-    workflow.
-License: GPL-3 + file LICENSE
+    process), exposing the rsx_process(), rsx_freq(), rsx_distrib(),
+    rsx_signif(), rsx_triage(), rsx_depth(), rsx_merge(), and rsx_pca()
+    functions alongside a tibble-returning high-level marker_table() workflow.
+License: GPL-3
 Encoding: UTF-8
 Language: en-US
 Roxygen: list(markdown = TRUE)

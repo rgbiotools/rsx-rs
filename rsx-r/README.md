@@ -18,10 +18,11 @@ streaming toolkit for RAD-seq sex determination published in
 Sex-determination studies from RAD-seq data need marker depth tables, group
 contrasts, and frequentist or Bayesian triage. The **rsx** engine implements
 those steps with bounded-memory streaming and a C API. **rsxr** exposes that
-API in-process from R (no subprocess), so analysts can run `process`, `freq`,
-`distrib`, `signif`, `triage`, `depth`, `merge`, and `pca` and consume results
-as tibbles without leaving R. It targets R-first workflows that already use
-popmaps and RADSex-compatible marker TSVs.
+API in-process from R (no subprocess), so analysts can run `rsx_process()`,
+`rsx_freq()`, `rsx_distrib()`, `rsx_signif()`, `rsx_triage()`, `rsx_depth()`,
+`rsx_merge()`, and `rsx_pca()` and consume results as tibbles via
+`marker_table()` without leaving R. It targets R-first workflows that already
+use popmaps and RADSex-compatible marker TSVs.
 
 rsxr talks to rsx through R's native C interface: the package's C glue calls
 the rsx C API directly and links against the rsxcore static library. There is
@@ -127,4 +128,4 @@ pixi run check-cran # rcmdcheck --as-cran --no-manual
 
 ## License
 
-GPL-3. See `LICENSE` and `LICENSE.md`.
+GPL-3. See `LICENSE.md`.
