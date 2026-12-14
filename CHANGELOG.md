@@ -4,6 +4,24 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-14
+
+### Fixed
+- **`rsx map` minimap2 DP alignment scoring (`rsxcore/src/commands/map.rs`)**:
+  enabled `.with_cigar()` on `Aligner::builder().sr()` so minimap2 computes
+  Smith–Waterman DP `alignment_score` and DP-based short-read MAPQ on every hit,
+  and extracted `select_best_mapping()` with a `match_len` fallback. Previously,
+  `mapping.alignment` was `None` for all hits, collapsing every primary and
+  secondary score to `0` and causing `best_count != 1` to silently drop every
+  uniquely-mapping marker (`MAPQ = 60`) that also had a lower-scoring secondary
+  alignment (such as a diverged paralog or whole-genome duplication homeolog).
+  Added unit and end-to-end minimap2 regression tests verifying that primary hits
+  with weaker secondary paralogs are retained while exact score ties remain
+  rejected.
+- **Rust 1.100 Clippy cleanliness**: resolved `clippy::chunks_exact_to_as_chunks`
+  and `clippy::byte_char_slices` in `merge.rs`, `seq_reader.rs`, and
+  `examples/benchmark_hpc_wave.rs`.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

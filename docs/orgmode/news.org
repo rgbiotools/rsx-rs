@@ -6,6 +6,17 @@ Release highlights, HPC distribution milestones, publications, and ecosystem
 updates for ~rsx~. Subscribe via the [[https://rsx.rgoswami.me/feed.xml][Atom feed]]
 or watch releases on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub]].
 
+* December 2026 — v0.4.1: Critical =rsx map= paralog/homeolog alignment scoring fix
+
+- *=rsx map= DP alignment scoring fix* :: Enabled =.with_cigar()= on the
+  minimap2 short-read aligner so Smith–Waterman =alignment_score= and DP-based
+  MAPQ are populated on every hit. Previously, missing CIGAR alignment left
+  every primary and secondary hit with score 0, silently dropping uniquely
+  mapped markers (=MAPQ = 60=) that also carried a weaker secondary paralog or
+  WGD homeolog hit. Verified on *Salmo trutta* (=fSalTru1.1=), recovering 35
+  previously dropped LG28 sex-linked markers (96/110 vs 62/110, matching
+  =minimap2 -x sr= at =MAPQ >= 20=).
+
 * December 2026 — v0.4.0: HPC Wave (up to 140× faster), 7 novel sex-genomics algorithms, OokCite/Meerkat/Antics stack
 
 - *HPC Wave 1A/1B (100% bit-exact parity)* :: Rolling 2-bit canonical k-mer

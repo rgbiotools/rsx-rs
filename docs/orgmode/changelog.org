@@ -15,6 +15,10 @@ the library and CLI are versioned on
 
 * Recent releases
 
+- *0.4.1* -- Critical =rsx map= fix: enabled minimap2 =.with_cigar()= base-level
+  DP alignment scoring so uniquely-mapping markers with weaker secondary paralog
+  or whole-genome duplication homeolog hits are no longer silently dropped as
+  score-0 ties, plus regression tests and Rust 1.100 Clippy fixes.
 - *0.4.0* -- HPC Wave 1A/1B optimizations (100% bit-exact parity: 139.8×
   rolling 2-bit k-mer LUT, 10.8× DNA unpack LUT, 5.16× lazy parallel =triage=,
   2.48× bulk LZ4 =merge=, 2.30× flat-histogram =depth=, 2.28× sharded

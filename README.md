@@ -27,7 +27,7 @@ The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), http
 
 ## Install
 
-Rust 1.88 or newer (edition 2024). The published binary is 0.4.0.
+Rust 1.88 or newer (edition 2024). The published binary is 0.4.1.
 
 ### HPC (EESSI 2026.06 & EasyBuild)
 
@@ -383,7 +383,7 @@ Version cited in the paper: https://doi.org/10.5281/zenodo.20531539
 }
 ```
 
-For the software archive (v0.4.0) use `CITATION.cff` or the Zenodo record. Method-level citations for every command (20 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility archive has its own Zenodo BibTeX.
+For the software archive (v0.4.1) use `CITATION.cff` or the Zenodo record. Method-level citations for every command (20 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility archive has its own Zenodo BibTeX.
 
 ## Contributing
 

@@ -5,11 +5,19 @@
   <link href="https://rsx.rgoswami.me/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://rsx.rgoswami.me/news.html" rel="alternate" type="text/html"/>
   <id>https://rsx.rgoswami.me/feed.xml</id>
-  <updated>2026-12-14T15:30:00Z</updated>
+  <updated>2026-12-14T20:45:00Z</updated>
   <author>
     <name>Rohit Goswami and Ruhila Goswami</name>
     <uri>https://github.com/rgbiotools/rsx-rs</uri>
   </author>
+
+  <entry>
+    <title>rsx v0.4.1: Critical rsx map fix for primary alignments with secondary paralogs/homeologs</title>
+    <link href="https://rsx.rgoswami.me/news.html"/>
+    <id>urn:rsx-rs:news:2026-12-14-v0.4.1</id>
+    <updated>2026-12-14T20:45:00Z</updated>
+    <summary>Enables minimap2 .with_cigar() DP alignment scoring in rsx map so uniquely-mapping markers with weaker secondary paralog/homeolog hits are retained rather than dropped as score-0 ties, adds regression tests, and resolves Rust 1.100 clippy lints.</summary>
+  </entry>
 
   <entry>
     <title>rsx v0.4.0: HPC Wave (up to 140x speedups), 7 novel sex-genomics algorithms, and OokCite/Meerkat/Antics stack</title>
