@@ -672,8 +672,8 @@ fn read_entry(r: &mut impl Read, scratch: &mut Vec<u8>) -> std::io::Result<Optio
     scratch.resize(n_bytes, 0);
     r.read_exact(scratch)?;
     let mut depths = Vec::with_capacity(n_depths);
-    for chunk in scratch.chunks_exact(2) {
-        depths.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+    for &chunk in scratch.as_chunks::<2>().0 {
+        depths.push(u16::from_le_bytes(chunk));
     }
 
     Ok(Some(MergeEntry {

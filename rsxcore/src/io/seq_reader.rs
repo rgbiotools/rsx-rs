@@ -251,7 +251,7 @@ impl From<PackedDnaKey> for Vec<u8> {
 /// 256-entry lookup table decoding one packed 2-bit byte into 4 ASCII bases.
 /// Eliminates per-base division, modulo, and match branches in `unpack_2bit_into`.
 static BYTE_TO_4BASES: [[u8; 4]; 256] = {
-    const BASES: [u8; 4] = [b'A', b'C', b'G', b'T'];
+    const BASES: [u8; 4] = *b"ACGT";
     let mut table = [[b'A'; 4]; 256];
     let mut b = 0usize;
     while b < 256 {

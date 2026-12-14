@@ -30,7 +30,7 @@ fn make_synthetic_panel(
     }
     writeln!(f).unwrap();
 
-    let bases = [b'A', b'C', b'G', b'T'];
+    let bases = *b"ACGT";
     let mut seq = [0u8; 96];
     let mut rng = 0x9e37_79b9_7f4a_7c15_u64;
     let mut next_u64 = || -> u64 {
@@ -75,7 +75,7 @@ fn make_synthetic_panel(
 }
 
 fn make_synthetic_reads(dir: &std::path::Path, n_ind: usize, reads_per_ind: usize) {
-    let bases = [b'A', b'C', b'G', b'T'];
+    let bases = *b"ACGT";
     let qual = "I".repeat(96);
     for i in 0..n_ind {
         let path = dir.join(format!("ind{i:02}.fq.gz"));
@@ -261,7 +261,7 @@ fn main() {
     let seqs: Vec<Vec<u8>> = (0..100_000usize)
         .map(|i| {
             let mut s = vec![b'A'; 100];
-            let bases = [b'A', b'C', b'G', b'T'];
+            let bases = *b"ACGT";
             let mut h = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
             for slot in &mut s {
                 h ^= h << 13;

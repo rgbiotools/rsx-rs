@@ -71,6 +71,50 @@ fn load_contig_lengths(genome_path: &Path) -> std::io::Result<HashMap<String, u6
     Ok(lengths)
 }
 
+/// Select the unique highest-scoring alignment meeting `min_quality`.
+///
+/// Uses Smith–Waterman DP `alignment_score` (populated when `.with_cigar()` is
+/// enabled on the minimap2 aligner), falling back to `match_len` if an
+/// alignment score is absent. Exact ties at the top score (`best_count != 1`)
+/// are rejected even when `min_quality == 0`, while uniquely-mapping primary
+/// hits with lower-scoring secondary alignments (e.g., paralogs or WGD
+/// homeologs) are retained.
+fn select_best_mapping(
+    mappings: &[minimap2::Mapping],
+    min_quality: u32,
+) -> Option<&minimap2::Mapping> {
+    if mappings.is_empty() {
+        return None;
+    }
+
+    let mut best_idx = 0usize;
+    let mut best_score = i32::MIN;
+    let mut best_count = 0u32;
+
+    for (j, mapping) in mappings.iter().enumerate() {
+        let score = mapping
+            .alignment
+            .as_ref()
+            .and_then(|a| a.alignment_score)
+            .unwrap_or(mapping.match_len);
+        match score.cmp(&best_score) {
+            std::cmp::Ordering::Greater => {
+                best_idx = j;
+                best_score = score;
+                best_count = 1;
+            }
+            std::cmp::Ordering::Equal => best_count += 1,
+            std::cmp::Ordering::Less => {}
+        }
+    }
+
+    let best = &mappings[best_idx];
+    if best_count != 1 || best.mapq < min_quality {
+        return None;
+    }
+    Some(best)
+}
+
 /// Run the command from the paths in `params`.
 pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
     let table_path = Path::new(&params.markers_table_path);
@@ -121,10 +165,16 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
         params.signif_threshold as f64 / n_markers as f64
     };
 
-    // Build minimap2 index
+    // Build minimap2 index with base-level DP alignment (`with_cigar`) so every
+    // mapping carries its Smith–Waterman `alignment_score` (and accurate short-read
+    // MAPQ). Without `with_cigar()`, `mapping.alignment` is `None` for all hits,
+    // collapsing every primary and secondary score to 0 and causing `best_count != 1`
+    // to silently discard uniquely-mapping markers that also have a weaker paralog
+    // or homeolog hit.
     log::info!("Building minimap2 index for {}", params.genome_file_path);
     let aligner = Aligner::builder()
         .sr()
+        .with_cigar()
         .with_index(&params.genome_file_path, None)
         .map_err(|e| format!("Failed to build minimap2 index: {e}"))?;
     log::info!("Minimap2 index built");
@@ -194,34 +244,7 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             .map(sequence.as_bytes(), false, false, None, None, None)
             .unwrap_or_default();
 
-        if mappings.is_empty() {
-            return None;
-        }
-
-        let mut best_idx = 0usize;
-        let mut best_score = 0i32;
-        let mut best_count = 0u32;
-
-        for (j, mapping) in mappings.iter().enumerate() {
-            let score = mapping
-                .alignment
-                .as_ref()
-                .map_or(0, |a| a.alignment_score.unwrap_or(0));
-            match score.cmp(&best_score) {
-                std::cmp::Ordering::Greater => {
-                    best_idx = j;
-                    best_score = score;
-                    best_count = 1;
-                }
-                std::cmp::Ordering::Equal => best_count += 1,
-                std::cmp::Ordering::Less => {}
-            }
-        }
-
-        let best = &mappings[best_idx];
-        if best_count != 1 || best.mapq < params.min_quality {
-            return None;
-        }
+        let best = select_best_mapping(&mappings, params.min_quality)?;
 
         let contig = best
             .target_name
@@ -315,4 +338,198 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
     }
     log::info!("Aligned {} markers to the reference genome", n_aligned);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use minimap2::{Alignment, Mapping};
+    use std::sync::Arc;
+
+    fn fake_mapping(contig: &str, mapq: u32, match_len: i32, score: Option<i32>) -> Mapping {
+        Mapping {
+            target_name: Some(Arc::new(contig.to_string())),
+            mapq,
+            match_len,
+            alignment: score.map(|s| Alignment {
+                nm: 0,
+                cigar: None,
+                cigar_str: None,
+                md: None,
+                cs: None,
+                alignment_score: Some(s),
+            }),
+            ..Mapping::default()
+        }
+    }
+
+    #[test]
+    fn select_best_mapping_retains_primary_with_weaker_secondary() {
+        let mappings = vec![
+            fake_mapping("LG28", 60, 100, Some(200)),
+            fake_mapping("LG09_homeolog", 0, 92, Some(136)),
+        ];
+        let best = select_best_mapping(&mappings, 20).expect("should retain unique best hit");
+        assert_eq!(
+            best.target_name.as_deref().map(String::as_str),
+            Some("LG28")
+        );
+    }
+
+    #[test]
+    fn select_best_mapping_rejects_exact_score_ties_even_at_zero_mapq_threshold() {
+        let mappings = vec![
+            fake_mapping("chr1", 0, 100, Some(200)),
+            fake_mapping("chr2", 0, 100, Some(200)),
+        ];
+        assert!(select_best_mapping(&mappings, 0).is_none());
+    }
+
+    #[test]
+    fn select_best_mapping_respects_min_quality_threshold() {
+        let mappings = vec![fake_mapping("LG28", 15, 100, Some(180))];
+        assert!(select_best_mapping(&mappings, 20).is_none());
+        assert!(select_best_mapping(&mappings, 15).is_some());
+    }
+
+    #[test]
+    fn select_best_mapping_falls_back_to_match_len_when_alignment_absent() {
+        let mappings = vec![
+            fake_mapping("LG28", 60, 100, None),
+            fake_mapping("LG09", 0, 82, None),
+        ];
+        let best = select_best_mapping(&mappings, 20).expect("match_len breaks tie");
+        assert_eq!(
+            best.target_name.as_deref().map(String::as_str),
+            Some("LG28")
+        );
+    }
+
+    #[test]
+    fn map_retains_unique_primary_hit_with_diverged_homeolog_and_drops_exact_repeat() {
+        // High-complexity 100 bp marker sequences (distinct 21-mers, no homopolymers).
+        let unique_seq = "ACGTCTGAACCGTATGCGATCGTTAGGCCTAATCGATCGGCATGCTAGTCAGGCTACGTTAGCAATCGATGCGTTACGTAGCTAGCGATCGTTACGAATG";
+        let homeolog_primary = "GCTAGTCATGCAATCGGTAGCCTAGTCAGTCGAATCGTAGCGATCGTACGTTAGCGATCGATGCGTTACGCTAGTCAGTCAATCGTAGCGATCGTTAGCA";
+        // Diverged paralog/homeolog copy: 6 substitutions placed away from the
+        // middle 21-mer seed block so minimap2 emits BOTH primary and secondary hits.
+        let mut paralog_bytes = homeolog_primary.as_bytes().to_vec();
+        for &pos in &[4usize, 12, 18, 82, 89, 95] {
+            paralog_bytes[pos] = match paralog_bytes[pos] {
+                b'A' => b'T',
+                b'T' => b'A',
+                b'C' => b'G',
+                _ => b'C',
+            };
+        }
+        let homeolog_secondary = String::from_utf8(paralog_bytes).unwrap();
+        let exact_repeat = "TGCATGCGTACGTTAGCGATCGAATCGGCTAGTCAGTCAATCGTAGCGATCGTACGTTAGCGAATCGTACGCTAGTCAGTCAGTCGAATCGTAGCGATCG";
+
+        // Padding flanks so markers sit well inside contigs.
+        let flank_a = "CAGTACGTAGCTAGTCGTACGATCGTAGCTGACTGATCGTAGCTGACTGATCGTAGCTAGTCGTACGATC";
+        let flank_b = "TGACTGATCGTAGCTGATCGTAGCTAGTCGTACGATCGTAGCTGACTGATCGTAGCTGACTGATCGTAGC";
+
+        let dir = tempfile::tempdir().unwrap();
+        let genome = dir.path().join("genome.fa");
+        let table = dir.path().join("markers.tsv");
+        let popmap = dir.path().join("popmap.tsv");
+        let output = dir.path().join("map.tsv");
+
+        std::fs::write(
+            &genome,
+            format!(
+                ">chr_sex\n{flank_a}{unique_seq}{flank_b}{homeolog_primary}{flank_a}\n\
+                 >chr_homeolog\n{flank_b}{homeolog_secondary}{flank_a}\n\
+                 >chr_rep1\n{flank_a}{exact_repeat}{flank_b}\n\
+                 >chr_rep2\n{flank_b}{exact_repeat}{flank_a}\n"
+            ),
+        )
+        .unwrap();
+
+        // Confirm directly that minimap2 with `.sr().with_cigar()` produces >=2 hits
+        // with distinct DP alignment scores for `homeolog_primary` (exercising the exact
+        // bug path where missing `.with_cigar()` collapsed all scores to 0).
+        let probe_aligner = Aligner::builder()
+            .sr()
+            .with_cigar()
+            .with_index(&genome, None)
+            .unwrap();
+        let probe_hits = probe_aligner
+            .map(homeolog_primary.as_bytes(), false, false, None, None, None)
+            .unwrap();
+        assert!(
+            probe_hits.len() >= 2,
+            "expected primary + secondary paralog hits, got {}",
+            probe_hits.len()
+        );
+        let probe_scores: Vec<i32> = probe_hits
+            .iter()
+            .map(|m| {
+                m.alignment
+                    .as_ref()
+                    .and_then(|a| a.alignment_score)
+                    .expect("with_cigar must populate alignment_score")
+            })
+            .collect();
+        assert!(
+            probe_scores[0] > probe_scores[1],
+            "expected strictly higher primary alignment_score, got {probe_scores:?}"
+        );
+
+        std::fs::write(
+            &table,
+            format!(
+                "#Number of markers : 3\n\
+                 id\tsequence\tm1\tm2\tf1\tf2\n\
+                 0\t{unique_seq}\t10\t10\t0\t0\n\
+                 1\t{homeolog_primary}\t10\t10\t0\t0\n\
+                 2\t{exact_repeat}\t10\t10\t0\t0\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(&popmap, "m1\tM\nm2\tM\nf1\tF\nf2\tF\n").unwrap();
+
+        run(&MapParams {
+            markers_table_path: table.to_str().unwrap().to_string(),
+            popmap_file_path: popmap.to_str().unwrap().to_string(),
+            genome_file_path: genome.to_str().unwrap().to_string(),
+            output_file_path: output.to_str().unwrap().to_string(),
+            min_depth: 1,
+            min_quality: 20,
+            min_frequency: 0.1,
+            signif_threshold: 0.05,
+            correction: crate::test_method::CorrectionMethod::Bonferroni,
+            test_method: crate::test_method::TestMethod::ChiSquared,
+            output_bayes: false,
+            group1: "M".into(),
+            group2: "F".into(),
+        })
+        .unwrap();
+
+        let text = std::fs::read_to_string(&output).unwrap();
+        let data_rows: Vec<&str> = text
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.starts_with("Contig\t"))
+            .collect();
+        assert_eq!(
+            data_rows.len(),
+            2,
+            "expected unique + primary-with-homeolog to map and exact repeat to be dropped:\n{text}"
+        );
+        assert!(
+            data_rows
+                .iter()
+                .any(|r| r.starts_with("chr_sex\t") && r.contains("\t0\t")),
+            "marker 0 (unique) missing:\n{text}"
+        );
+        assert!(
+            data_rows
+                .iter()
+                .any(|r| r.starts_with("chr_sex\t") && r.contains("\t1\t")),
+            "marker 1 (primary + weaker homeolog) was wrongly dropped:\n{text}"
+        );
+        assert!(
+            !data_rows.iter().any(|r| r.contains("\t2\t")),
+            "marker 2 (exact repeat) should be rejected:\n{text}"
+        );
+    }
 }
