@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_utc": "2026-12-13T17:04:47Z",
+  "updated_utc": "2026-12-14T15:16:38Z",
   "project": {
     "name": "rsx",
     "slug": "rsx-rs",
@@ -11,22 +11,22 @@
     "rsxcore": {
       "name": "rsxcore",
       "latest_version": "0.3.1",
-      "downloads": 148,
-      "recent_downloads": 53,
+      "downloads": 152,
+      "recent_downloads": 56,
       "versions": 5,
       "url": "https://crates.io/crates/rsxcore",
       "status": "ok",
-      "fetched_at": "2026-12-13T17:04:47Z"
+      "fetched_at": "2026-12-14T15:16:38Z"
     },
     "rsx-cli": {
       "name": "rsx-cli",
       "latest_version": "0.3.1",
-      "downloads": 62,
-      "recent_downloads": 5,
+      "downloads": 63,
+      "recent_downloads": 6,
       "versions": 4,
       "url": "https://crates.io/crates/rsx-cli",
       "status": "ok",
-      "fetched_at": "2026-12-13T17:04:47Z"
+      "fetched_at": "2026-12-14T15:16:38Z"
     }
   },
   "pypi": {
@@ -47,12 +47,12 @@
       "url": "https://pypi.org/project/pyrsx/",
       "latest_version": "0.3.1",
       "releases": 9,
-      "last_day": 0,
-      "last_week": 22,
-      "last_month": 109,
-      "downloads": 1458,
+      "last_day": 331,
+      "last_week": 350,
+      "last_month": 440,
+      "downloads": 1786,
       "status": "ok",
-      "fetched_at": "2026-12-13T17:04:47Z"
+      "fetched_at": "2026-12-14T15:16:38Z"
     }
   },
   "conda_forge": {},
@@ -67,23 +67,23 @@
     "open_issues": 2,
     "release_count": 7,
     "latest_tag": "v0.3.1",
-    "release_downloads": 196,
-    "contributors": 1,
+    "release_downloads": 203,
+    "contributors": 2,
     "status": "ok",
-    "fetched_at": "2026-12-13T17:04:47Z"
+    "fetched_at": "2026-12-14T15:16:38Z"
   },
   "scholarly": {
     "works": [
       {
         "doi": "10.1186/s12859-026-06628-4",
-        "label": "*BMC Bioinformatics* (2026)",
-        "kind": "Peer-reviewed reference article",
+        "label": "rsx toolkit",
+        "kind": "paper",
         "own": true,
         "crossref_citations": 1,
         "openalex_citations": 0,
         "citations": 1,
         "status": "ok",
-        "fetched_at": "2026-12-13T17:04:47Z"
+        "fetched_at": "2026-12-14T15:16:38Z"
       }
     ],
     "zenodo": [
@@ -92,17 +92,17 @@
         "doi": "10.5281/zenodo.20531538",
         "label": "Zenodo Concept Archive",
         "note": "(all versions incl. =20531539=)",
-        "unique_downloads": 1029,
-        "unique_views": 551,
+        "unique_downloads": 1030,
+        "unique_views": 553,
         "status": "ok",
-        "fetched_at": "2026-12-13T17:04:47Z"
+        "fetched_at": "2026-12-14T15:16:38Z"
       }
     ],
     "total_citations": 1,
-    "zenodo_downloads": 1029,
-    "zenodo_views": 551,
+    "zenodo_downloads": 1030,
+    "zenodo_views": 553,
     "status": "ok",
-    "fetched_at": "2026-12-13T17:04:47Z"
+    "fetched_at": "2026-12-14T15:16:38Z"
   },
   "antics": {
     "dashboard_url": "https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84",
@@ -111,15 +111,60 @@
     "pageviews_30d": 597,
     "mode": "dashboard",
     "period": "30d",
-    "embed": false,
+    "embed": true,
     "domain": "rsx.rgoswami.me",
-    "visitor_days": 0,
-    "pageviews": 0,
-    "top_pages": [],
-    "top_sources": [],
+    "visitor_days": 430,
+    "pageviews": 624,
+    "top_pages": [
+      {
+        "label": "/crates/rsx_core",
+        "visitors": 236,
+        "pageviews": 270
+      },
+      {
+        "label": "/",
+        "visitors": 91,
+        "pageviews": 183
+      },
+      {
+        "label": "/explanation/benchmarks",
+        "visitors": 12,
+        "pageviews": 16
+      },
+      {
+        "label": "/stats",
+        "visitors": 4,
+        "pageviews": 14
+      },
+      {
+        "label": "/reference/glossary",
+        "visitors": 10,
+        "pageviews": 14
+      }
+    ],
+    "top_sources": [
+      {
+        "label": "Direct",
+        "visitors": 429,
+        "pageviews": 634
+      },
+      {
+        "label": "www.aocr.org",
+        "visitors": 1,
+        "pageviews": 2
+      },
+      {
+        "label": "mathstodon.xyz",
+        "visitors": 1,
+        "pageviews": 2
+      }
+    ],
     "top_countries": [],
     "status": "ok",
-    "fetched_at": "2026-12-13T17:04:47Z"
+    "fetched_at": "2026-12-14T15:16:38Z",
+    "title": "rsx-rs",
+    "start": "2026-11-15",
+    "end": "2026-12-14"
   },
   "ecosystems": [
     {
@@ -140,12 +185,12 @@
     }
   ],
   "totals": {
-    "all_downloads": 2893,
-    "crates_downloads": 210,
-    "pypi_downloads": 1458,
+    "all_downloads": 3234,
+    "crates_downloads": 215,
+    "pypi_downloads": 1786,
     "conda_forge_downloads": 0,
-    "github_release_downloads": 196,
-    "zenodo_downloads": 1029,
+    "github_release_downloads": 203,
+    "zenodo_downloads": 1030,
     "citations": 1
   },
   "history": [
@@ -160,6 +205,18 @@
       "citations": 1,
       "antics_visitor_days": 0,
       "antics_pageviews": 0
+    },
+    {
+      "date": "2026-12-14",
+      "all_downloads": 3234,
+      "crates_downloads": 215,
+      "pypi_downloads": 1786,
+      "conda_forge_downloads": 0,
+      "github_releases": 203,
+      "github_stars": 4,
+      "citations": 1,
+      "antics_visitor_days": 430,
+      "antics_pageviews": 624
     }
   ]
 }

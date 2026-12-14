@@ -5,11 +5,19 @@
   <link href="https://rsx.rgoswami.me/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://rsx.rgoswami.me/news.html" rel="alternate" type="text/html"/>
   <id>https://rsx.rgoswami.me/feed.xml</id>
-  <updated>2026-12-13T10:00:00Z</updated>
+  <updated>2026-12-14T15:30:00Z</updated>
   <author>
     <name>Rohit Goswami and Ruhila Goswami</name>
     <uri>https://github.com/rgbiotools/rsx-rs</uri>
   </author>
+
+  <entry>
+    <title>rsx v0.4.0: HPC Wave (up to 140x speedups), 7 novel sex-genomics algorithms, and OokCite/Meerkat/Antics stack</title>
+    <link href="https://rsx.rgoswami.me/news.html"/>
+    <id>urn:rsx-rs:news:2026-12-14-v0.4.0</id>
+    <updated>2026-12-14T15:30:00Z</updated>
+    <summary>Adds rolling 2-bit k-mer LUT (139.8x), 256-entry unpack LUT (10.8x), lazy presence parsing (5.16x triage), 7 new CLI + MCP commands (dosage, cmh, assoc, sexcheck, windows, alleles, discover), OokCite-audited citations.toml (20 references), and full Meerkat + Antics docs telemetry.</summary>
+  </entry>
 
   <entry>
     <title>rsx v0.3.1: CRAN-ready rsxr (&lt; 5 MB), crates.io lockstep, built-in MCP server, and adoption stats</title>

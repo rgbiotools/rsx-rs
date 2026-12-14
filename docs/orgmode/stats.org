@@ -2,14 +2,13 @@
 #+TITLE: Usage & Adoption Statistics
 #+AUTHOR: Rohit Goswami, Ruhila Goswami
 
-Public, aggregate adoption and distribution metrics for ~rsx~ refreshed
-automatically each week from public registry and scholarly APIs. Machine-readable
-snapshot (including longitudinal history): [[https://rsx.rgoswami.me/_static/stats.json][stats.json]].
+Public, aggregate adoption and distribution metrics for ~rsx~ are refreshed automatically each week from public registry and scholarly APIs.
+Machine-readable snapshot (including longitudinal history): [[https://rsx.rgoswami.me/_static/stats.json][stats.json]].
 
 #+begin_export rst
 .. note::
 
-   **Privacy guarantee**: ``rsx`` binaries, ``rsxcore``, ``pyrsx``, and ``rsxr`` contain **zero** runtime telemetry and never phone home. All figures below come exclusively from public package registries, GitHub Releases, and open bibliographic indexes. EESSI/EasyBuild HPC module loads are not centrally tracked and are therefore understated in raw download totals.
+   **Privacy guarantee**: ``rsx`` binaries, ``rsxcore``, ``pyrsx``, and ``rsxr`` contain **zero** runtime telemetry and never phone home. All figures below come exclusively from public package registries, GitHub Releases, open bibliographic indexes, and cookieless Antics documentation aggregates. EESSI/EasyBuild HPC module loads are not centrally tracked and are therefore understated in raw download totals.
 
 .. grid:: 1 2 4 4
    :gutter: 2
@@ -17,7 +16,7 @@ snapshot (including longitudinal history): [[https://rsx.rgoswami.me/_static/sta
    .. grid-item-card:: Total Downloads
       :text-align: center
 
-      **2,893**
+      **3,234**
 
       crates.io + PyPI + GitHub + Zenodo
 
@@ -35,29 +34,29 @@ snapshot (including longitudinal history): [[https://rsx.rgoswami.me/_static/sta
 
       1 tracked DOI(s)
 
-   .. grid-item-card:: Distribution Channels
+   .. grid-item-card:: Docs Traffic (30d)
       :text-align: center
 
-      **6 channels**
+      **624 views**
 
-      crates.io + PyPI + GitHub + Zenodo
+      430 visitor-days (Antics)
 
 .. figure:: /_static/figures/adoption_summary.svg
    :alt: Bar chart of rsx cumulative downloads by distribution channel
    :align: center
    :width: 100%
 
-   Cumulative tracked downloads as of 2026-12-13 UTC (updated weekly via GitHub Actions).
+   Cumulative tracked downloads as of 2026-12-14 UTC (updated weekly via GitHub Actions).
 #+end_export
 
 * Package Registries & Releases
 
 | Channel | Package / Artifact | Latest | Total Downloads | Recent / Notes |
 |---------+--------------------+--------+-----------------+----------------|
-| [[https://crates.io/crates/rsxcore][crates.io]] | =rsxcore= | =0.3.1= | 148 | 53 (90d), 5 versions |
-| [[https://crates.io/crates/rsx-cli][crates.io]] | =rsx-cli= | =0.3.1= | 62 | 5 (90d), 4 versions |
-| [[https://pypi.org/project/pyrsx/][PyPI]] | =pyrsx= | =0.3.1= | 1,458 | 109 (30d), 9 releases |
-| [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]] | =Release assets & installers= | =v0.3.1= | 196 | 7 tagged releases |
+| [[https://crates.io/crates/rsxcore][crates.io]] | =rsxcore= | =0.3.1= | 152 | 56 (90d), 5 versions |
+| [[https://crates.io/crates/rsx-cli][crates.io]] | =rsx-cli= | =0.3.1= | 63 | 6 (90d), 4 versions |
+| [[https://pypi.org/project/pyrsx/][PyPI]] | =pyrsx= | =0.3.1= | 1,786 | 440 (30d), 9 releases |
+| [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]] | =Release assets & installers= | =v0.3.1= | 203 | 7 tagged releases |
 | [[https://github.com/EESSI/software-layer/pull/1681][EESSI 2026.06]] | =rsx/0.2.10-GCCcore-15.2.0= | =0.2.10= | HPC CVMFS | Contributed by Ruhila Goswami (EasyBuild #26973) |
 | [[https://github.com/rgbiotools/rsx-rs/tree/main/rsx-r][R (rsxr)]] | =In-process rsx.h bindings= | =0.2.0= | CRAN-ready | 3.5 MB offline tarball, R CMD check --as-cran clean |
 
@@ -65,15 +64,34 @@ snapshot (including longitudinal history): [[https://rsx.rgoswami.me/_static/sta
 
 | Source | Identifier | Citations / Downloads | Views / Notes |
 |--------+------------+-----------------------+---------------|
-| *BMC Bioinformatics* (2026) | [[https://doi.org/10.1186/s12859-026-06628-4][doi:10.1186/s12859-026-06628-4]] | 1 (Crossref) / 0 (OpenAlex) | Peer-reviewed reference article |
-| Zenodo Concept Archive | [[https://doi.org/10.5281/zenodo.20531538][doi:10.5281/zenodo.20531538]] | 1,029 unique downloads | 551 unique views (all versions incl. =20531539=) |
+| rsx toolkit | [[https://doi.org/10.1186/s12859-026-06628-4][doi:10.1186/s12859-026-06628-4]] | 1 (Crossref) / 0 (OpenAlex) | paper |
+| Zenodo Concept Archive | [[https://doi.org/10.5281/zenodo.20531538][doi:10.5281/zenodo.20531538]] | 1,030 unique downloads | 553 unique views (all versions incl. =20531539=) |
 
 * Documentation Traffic
 
 Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting [[https://antics.turtletech.us/][Antics]] analytics. View the live read-only public dashboard: [[https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84][Antics public dashboard]].
 
+| Metric (30d snapshot) | Count |
+|---+---|
+| Visitor-days | 430 |
+| Pageviews | 624 |
+
+| Top Documentation Pages | Visitor-days | Pageviews |
+|---+---+---|
+| =/crates/rsx_core= | 236 | 270 |
+| =/= | 91 | 183 |
+| =/explanation/benchmarks= | 12 | 16 |
+| =/stats= | 4 | 14 |
+| =/reference/glossary= | 10 | 14 |
+
+#+begin_export html
+<details>
+<summary>Show live Antics zero-JS traffic widget</summary>
+<iframe src="https://antics-api.turtletech.us/d/9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b/widget" title="Antics public traffic widget" width="320" height="140" style="border:0" loading="lazy" referrerpolicy="no-referrer"></iframe>
+</details>
+#+end_export
+
 * Updating These Statistics
 
-This page and =docs/source/_static/stats.json= are regenerated automatically
-each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
-Last updated: *2026-12-13T17:04:47Z*.
+This page and =docs/source/_static/stats.json= are regenerated automatically each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
+Last updated: *2026-12-14T15:16:38Z*.

@@ -15,10 +15,17 @@ the library and CLI are versioned on
 
 * Recent releases
 
-- *Unreleased* -- Built-in stdio MCP server (=rsx mcp=), Project News + Atom
-  feed, live Adoption & Usage Statistics page (=stats.html=), auto-generated
-  =sitemap.xml= + Schema.org JSON-LD, root =codemeta.json=, and EESSI /
-  EasyBuild HPC documentation.
+- *0.4.0* -- HPC Wave 1A/1B optimizations (100% bit-exact parity: 139.8×
+  rolling 2-bit k-mer LUT, 10.8× DNA unpack LUT, 5.16× lazy parallel =triage=,
+  2.48× bulk LZ4 =merge=, 2.30× flat-histogram =depth=, 2.28× sharded
+  =process=, 1.60× L1-tiled SYRK =pca=), 7 novel sex-genomics algorithms
+  (=dosage=, =cmh=, =assoc=, =sexcheck=, =windows=, =alleles=, =discover=)
+  wired into CLI and the 17-tool =rsx mcp= server, root =citations.toml= with
+  20 [[https://ookcite.turtletech.us/][OokCite]]-verified references + Meerkat
+  universal opt-out env vars, live cookieless
+  [[https://antics.turtletech.us/][Antics]] docs telemetry in =meerkat.toml=,
+  Project News + Atom feed, auto-generated =sitemap.xml= + Schema.org JSON-LD,
+  root =codemeta.json=, and EESSI / EasyBuild HPC documentation.
 - *0.3.1* -- Lean =rsxcore= dependency tree (drops unused bzip2/lzma/zstd C
   backends and required =tempfile=/=windows-sys=/=rustix= so the vendored
   =rsxr= CRAN tarball stays well under 5 MB), standalone =rsx-cli= crates.io

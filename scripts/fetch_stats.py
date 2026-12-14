@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
-"""Fetch public adoption, download, and citation metrics for rsx-rs.
+"""Legacy fallback stats script (superseded by meerkat.toml + TurtleTech-ehf/meerkat@v1).
 
-Queries only public, aggregate registry and scholarly APIs (crates.io, PyPI /
-pypistats, GitHub, Crossref, OpenAlex, Zenodo) — no runtime telemetry is ever
-collected by rsx binaries or libraries.
-
-Outputs:
-  - docs/source/_static/stats.json        (machine-readable JSON + history)
-  - docs/figures/adoption_summary.svg     (clean bar chart for the docs page)
-  - docs/orgmode/stats.org                (Sphinx / org-mode adoption dashboard)
+Prefer running Meerkat (`python3 -m meerkat fetch --config meerkat.toml` or the
+`.github/workflows/update_stats.yml` GitHub Action), which reads `meerkat.toml`
+and `citations.toml` as the single source of truth.
 """
 
 from __future__ import annotations

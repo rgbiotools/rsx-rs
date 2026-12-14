@@ -73,9 +73,21 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
   =depth=, =freq=, =map=, =subset=
 - Sex-linked marker evidence: strict calls, Bayes factors, posterior
   P(sex-linked), penetrance, bias direction, marker class (=triage=)
-- =merge= (external sort for 75M+ tables), streaming =pca=, and stdio =mcp= server
+- Extended population & sex-chromosome algorithms:
+  - =dosage= (X/Z 2:1 depth-ratio & hemizygosity detector)
+  - =cmh= (stratified Cochran–Mantel–Haenszel + Breslow–Day homogeneity)
+  - =assoc= (PC-adjusted Rao efficient score test)
+  - =sexcheck= (Empirical Bayes EM XY/ZW/ESD inference & swap/sex-reversal QC)
+  - =windows= (genomic SDR sliding-window scanner with ACAT Cauchy & Kadane peaks)
+  - =alleles= (exact Hamming-1 pigeonhole gametolog SNP pairs)
+  - =discover= (popmap-free bitset LD sex-cluster discovery & sample partition)
+- =merge= (external sort for 75M+ tables), streaming =pca=, method-aware =cite=
+  (audited via [[https://ookcite.turtletech.us/][OokCite]] and tracked with
+  [[https://meerkat.turtletech.us/][Meerkat]]), and 17-tool stdio =mcp= server
 - Byte-identical TSV to C++ RADSex when groups are specified explicitly
-- Bounded-memory streaming on multi-GB tables; =rayon= parallelism
+- Bounded-memory streaming on multi-GB tables; =rayon= parallelism, rolling
+  2-bit canonical k-mer minimizers, 256-entry LUT unpacking, lazy presence-only
+  parsing, and L1-tiled SYRK PCA
 - Optional Parquet for merge (=--features parquet-io=) and CUDA chi-square (=--features cuda=)
 - Bindings: Python (=pyrsx=), R (=rsxr=), C (=rsx.h= / cargo-c)
 - HPC-ready via *EESSI 2026.06* and *EasyBuild* (=module load rsx/0.2.10-GCCcore-15.2.0=)

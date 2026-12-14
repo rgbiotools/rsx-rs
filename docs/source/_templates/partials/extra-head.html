@@ -90,6 +90,19 @@
 }
 </script>
 
-<!-- Antics analytics -->
+<!-- Antics cookieless analytics (respects Global Privacy Control & window.__anticsOptOut) -->
 <script defer src="https://antics-api.turtletech.us/antics.js"></script>
-<script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
+<script>
+window.antics=window.antics||{event:function(){}};
+document.addEventListener('click',function(e){
+  var a=e.target.closest('a');
+  if(a&&a.hostname&&a.hostname!==location.hostname){
+    antics.event('Outbound Link',{url:a.href});
+    return;
+  }
+  var copyBtn=e.target.closest('.copybtn');
+  if(copyBtn){
+    antics.event('Code Copy',{page:location.pathname});
+  }
+});
+</script>

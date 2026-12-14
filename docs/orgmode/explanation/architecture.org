@@ -33,10 +33,18 @@ rsx-rs/
         triage.rs     Single-pass biological candidate ranking (TriageLattice)
         depth.rs      Single-pass parallel O(n_ind) exact two-tier u16 histogram median
         freq.rs       Marker frequency distribution
-        pca.rs        Sparse-adaptive parallel exact u64 Gram + Jacobi + broken-stick
-        map.rs        Genome alignment (minimap2)
-        subset.rs     Filtered marker extraction
-        merge.rs      External LZ4 sort-merge (TSV + optional Parquet)
+        pca.rs        Sparse-adaptive L1-tiled parallel exact u64 Gram + Jacobi + broken-stick
+        map.rs        Parallel genome alignment (minimap2) + AssociationLattice
+        subset.rs     Filtered marker extraction (lazy presence-first parsing)
+        merge.rs      External LZ4 bulk sort-merge (TSV + optional Parquet)
+        dosage.rs     X/Z 2:1 depth-ratio & hemizygosity detector (Welch t, Mann-Whitney U, quasi-Poisson BF)
+        cmh.rs        Population-stratified Cochran-Mantel-Haenszel + Breslow-Day homogeneity
+        assoc.rs      PC-adjusted Rao efficient score test (streaming PCA + IRLS null model)
+        sexcheck.rs   3-component Directional Empirical Bayes EM sex-system & swap QC
+        windows.rs    O(M) sliding-window genomic SDR scanner (ACAT Cauchy, Fisher, Kadane)
+        alleles.rs    Exact Hamming-1 pigeonhole half-key 2-bit DNA gametolog SNP clustering
+        discover.rs   Unsupervised popmap-free parallel bitset LD sex-cluster discovery
+      citations.rs    Method-aware citation registry (20 OokCite-verified references; synced with citations.toml)
       c_api/
         types.rs      Opaque handles, constructors, destructors
         commands.rs   extern "C" wrappers for each command
@@ -111,15 +119,25 @@ the memory-mapped TSV into line-aligned ~1 MiB chunks and use per-thread Rayon
 =.fold().reduce()= so accumulators are allocated once per worker thread rather
 than per chunk:
 
-- =depth= accumulates a lossless two-tier =u16= histogram (512 dense bins +
-  =BTreeMap= overflow) per individual, delivering exact mathematical medians in
-  =O(n_individuals)= RAM with zero temporary files.
+- =depth= accumulates a flat contiguous two-tier =u16= histogram (512 dense
+  bins + =BTreeMap= overflow) per individual, delivering exact mathematical
+  medians in =O(n_individuals)= RAM with zero temporary files.
+- =signif=, =subset=, =triage=, and =map= use =par_filter_map_presence= with
+  =MADV_SEQUENTIAL= mmap hints and zero-fast-path depth parsing, materializing
+  sequences and depth arrays *only* for rows passing the association cutoff.
 - =signif --correction fdr= accumulates a 2D =(g1, g2)= contingency histogram in
   a presence-only Pass 1 and runs =benjamini_hochberg_weighted= over at most
   =(n_g1 + 1)(n_g2 + 1)= cells (=O(n_individuals^2)= RAM, zero =O(M log M)= sort).
-- =pca= uses a sparse-adaptive parallel exact =u64= outer product (=O(nnz^2)= on
-  sparse RAD-seq rows, vectorizable dense inner loop) and reports broken-stick
-  significant PCs (Frontier 1976 / Jackson 1993) in =summary.txt=.
+- =pca= uses a sparse-adaptive L1-tiled 4-row-unrolled parallel exact =u64=
+  SYRK outer product (=O(nnz^2)= on sparse RAD-seq rows, transposed cache-local
+  Jacobi eigendecomposition) and reports broken-stick significant PCs (Jackson
+  1993) in =summary.txt=.
+- =kmer.rs= computes canonical k-mer minimizers in =O(L)= via a rolling 2-bit
+  shift-register LUT (~140x faster than repeated hashing), and =seq_reader.rs=
+  unpacks 2-bit packed DNA via a 256-entry =BYTE_TO_4BASES= table (~10.8x faster).
+- =process= shards per-file counts across power-of-2 =ahash= buckets and
+  applies =min_depth= directly inside each shard, skipping global map rebuilds
+  when k-mer deduplication is disabled.
 - =ozaki_exact=, =ozaki_ii=, and =ln_reduced= provide exact integer/slice Fisher
   and Bayes-factor arithmetic, Ozaki Scheme II modular Gram kernels, and
   Sollya-certified panelled =ln(1 + t)= evaluation (verified in =formal/=).
@@ -158,17 +176,12 @@ No =Vec<Marker>= accumulation.
 The =map= command builds the minimap2 index between passes (~100-300MB),
 then aligns and writes in pass 2.
 
-** External sort for depth
+** Exact single-pass histogram medians for =depth=
 
-The =depth= command computes exact per-individual median via external
-sort when the input exceeds 2GB:
-
-1. Stream markers, emit =(individual_idx, depth)= pairs to buffer
-2. When buffer full: sort by =(individual_idx, depth)=, write lz4 temp
-3. K-way merge: depths per individual are contiguous and sorted
-4. Read the two middle ranks and average them for the exact median
-
-Memory: O(buffer_size), default 200MB. Auto-detected by file size.
+The =depth= command computes exact mathematical per-individual medians (odd
+and even counts) in a single parallel streaming pass using flat contiguous
+two-tier =u16= histograms (512 dense bins + overflow map per sample), using
+=O(n_individuals)= RAM and zero temporary disk files regardless of table size.
 
 ** Streaming accumulators (distrib, freq)
 

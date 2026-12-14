@@ -23,7 +23,9 @@ Goswami R, Goswami R (2026). *rsx: a high-performance streaming toolkit for RAD-
   - `src/commands/triage.rs`: Single-pass biological candidate ranking combining strict frequentist calls, directional Beta-Binomial Bayes factors, and directional mixture posteriors via `TriageLattice` (plus `exploratory` fallback when no marker passes thresholds).
   - `src/commands/pca.rs`: Streaming Gram contraction `G = X^T X - m * mu * mu^T` using sparse-adaptive parallel exact `u64` outer products (`ExactGram`, formal no-overflow bound up to 4e9 markers), symmetric Jacobi eigendecomposition, and broken-stick significant PC diagnostics (Frontier 1976 / Jackson 1993) in `summary.txt`.
   - `src/commands/merge.rs` & `src/commands/merge_parquet.rs`: External LZ4-compressed sort-merge for 75M+ marker tables (TSV and optional Parquet).
-  - `src/commands/map.rs` & `src/commands/subset.rs`: In-process `minimap2` alignment and filtered marker extraction (both supporting `--bayes` columns).
+  - `src/commands/map.rs` & `src/commands/subset.rs`: Parallel in-process `minimap2` alignment and filtered marker extraction (lazy presence-first parsing, both supporting `--bayes` columns).
+  - `src/commands/dosage.rs`, `cmh.rs`, `assoc.rs`, `sexcheck.rs`, `windows.rs`, `alleles.rs`, `discover.rs`: X/Z 2:1 depth-ratio dosage detector, stratified CMH + Breslow-Day homogeneity, PC-adjusted Rao score test, 3-component EM sex-system/swap QC, genomic SDR sliding windows (ACAT/Fisher/Kadane), exact Hamming-1 pigeonhole gametolog SNP clustering, and popmap-free bitset LD sex-cluster discovery.
+  - `src/citations.rs` & root `citations.toml`: 20 OokCite-verified peer-reviewed method citations synced with Meerkat (`rsx cite`, `--write-citations`, universal `RSX_NO_CITE` / `NO_CITE` / `RG_NO_CITE` opt-outs).
   - `src/ozaki_exact.rs`, `src/ozaki_ii.rs`, `src/ln_reduced.rs`: Exact slice arithmetic for Fisher's exact test and integer-prior Bayes factors, Ozaki Scheme II INT8 modular Gram kernels (plus AVX2/AVX-512 `f64` kernels), and Sollya-certified panelled `ln(1 + t)` reduction.
   - `src/compute_backend.rs`: Lazy-lattice CPU batch evaluators and optional CUDA NVRTC kernels (`--features cuda`).
   - `src/c_api/` & `include/rsx.h`: Panic-safe `extern "C"` FFI with `rsx_status_t` status codes and thread-local `rsx_last_error()`.
@@ -42,18 +44,27 @@ rsx distrib -t markers.tsv -p popmap.tsv -o distrib.tsv -G M,F --correction fdr 
 rsx signif  -t markers.tsv -p popmap.tsv -o signif.tsv -G M,F --test fisher --correction fdr --bayes
 rsx triage  -t markers.tsv -p popmap.tsv -o triage.tsv -G M,F -d 10
 rsx subset  -t markers.tsv -p popmap.tsv -o subset.tsv -G M,F -d 5 -m 3 -N 0
-rsx map     -t markers.tsv -p popmap.tsv -g genome.fa -o map.tsv -G M,F -d 5
-rsx pca     -t markers.tsv -o pca_out/ -d 5 -r 10
-rsx merge   shard1.tsv shard2.tsv -o merged.tsv
-rsx mcp     # start stdio JSON-RPC 2.0 Model Context Protocol server
+rsx map      -t markers.tsv -p popmap.tsv -g genome.fa -o map.tsv -G M,F -d 5
+rsx pca      -t markers.tsv -o pca_out/ -d 5 -r 10
+rsx merge    shard1.tsv shard2.tsv -o merged.tsv
+rsx dosage   -t markers.tsv -p popmap.tsv -o dosage.tsv -G M,F -d 5
+rsx cmh      -t markers.tsv -p popmap.tsv -o cmh.tsv -G M,F -d 5
+rsx assoc    -t markers.tsv -p popmap.tsv -o assoc.tsv -G M,F --pcs 3 -d 5
+rsx sexcheck -t markers.tsv -p popmap.tsv -o sexcheck.tsv -G M,F -d 5
+rsx windows  -i map.tsv -o windows.tsv -w 500000 -s 100000
+rsx alleles  -t markers.tsv -p popmap.tsv -o alleles.tsv -G M,F -d 5
+rsx discover -t markers.tsv -o discover.tsv --markers-out cluster.tsv -d 5
+rsx cite     --all --format bibtex
+rsx mcp      # start stdio JSON-RPC 2.0 Model Context Protocol server
 ```
 
 ## MCP Server (`rsx mcp`)
 
 `rsx mcp` runs a zero-dependency stdio JSON-RPC 2.0 MCP server (protocol `2025-11-25`) exposing:
-- **Tools**: `rsx_version`, `rsx_inspect_popmap`, `rsx_inspect_markers_header`, `rsx_validate_profile`, `rsx_run_freq`, `rsx_run_depth`, `rsx_run_distrib`, `rsx_run_signif`, `rsx_run_triage`, `rsx_run_pca`.
+- **Tools (17)**: `rsx_version`, `rsx_inspect_popmap`, `rsx_inspect_markers_header`, `rsx_validate_profile`, `rsx_run_freq`, `rsx_run_depth`, `rsx_run_distrib`, `rsx_run_signif`, `rsx_run_triage`, `rsx_run_pca`, `rsx_run_dosage`, `rsx_run_cmh`, `rsx_run_assoc`, `rsx_run_sexcheck`, `rsx_run_windows`, `rsx_run_alleles`, `rsx_run_discover`.
 - **Resources**: `rsx://docs/overview`, `rsx://docs/commands`, `rsx://docs/citation`, `rsx://docs/eessi-hpc`.
 - **Prompts**: `radsex-sex-determination-workflow`, `bayesian-triage-interpretation`.
+- **Research stack**: Pair with `ookcite-mcp` for DOI auditing and CSL bibliography formatting; adoption metrics and cookieless Antics analytics are aggregated weekly via `meerkat.toml`.
 
 ## Documentation & Resources
 

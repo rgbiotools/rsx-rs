@@ -5,6 +5,7 @@ name = "rsx"
 slug = "rsx-rs"
 docs_url = "https://rsx.rgoswami.me"
 repo = "rgbiotools/rsx-rs"
+citations_file = "citations.toml"
 
 [registries]
 crates = ["rsxcore", "rsx-cli"]
@@ -36,10 +37,12 @@ notes = "3.5 MB offline tarball, R CMD check --as-cran clean"
 
 [antics]
 mode = "dashboard"
-share_token = ""
+share_token = "9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b"
 domain = "rsx.rgoswami.me"
 period = "30d"
-embed = false
+dashboard_url = "https://antics.turtletech.us/share/e791a6fa-2abc-419f-9bb6-6bb0090e0f84"
+widget_url = "https://antics-api.turtletech.us/d/9264460621014818abd7d4d9670e9ae1e3c5938ef2cf49e1871bbf328037c6dc.dc9616c5e467b9e6e67c634300c76b1a2baa3b4787bdfac87c46cca0dd11a50b/widget"
+embed = true
 
 [output]
 format = "org"
@@ -47,8 +50,9 @@ json = "docs/source/_static/stats.json"
 svg = "docs/figures/adoption_summary.svg"
 svg_doc_path = "/_static/figures/adoption_summary.svg"
 page = "docs/orgmode/stats.org"
+sphinx_design = true
 title = "Usage & Adoption Statistics"
 author = "Rohit Goswami, Ruhila Goswami"
-privacy_note = "``rsx`` binaries, ``rsxcore``, ``pyrsx``, and ``rsxr`` contain **zero** runtime telemetry and never phone home. All figures below come exclusively from public package registries, GitHub Releases, and open bibliographic indexes. EESSI/EasyBuild HPC module loads are not centrally tracked and are therefore understated in raw download totals."
+privacy_note = "``rsx`` binaries, ``rsxcore``, ``pyrsx``, and ``rsxr`` contain **zero** runtime telemetry and never phone home. All figures below come exclusively from public package registries, GitHub Releases, open bibliographic indexes, and cookieless Antics documentation aggregates. EESSI/EasyBuild HPC module loads are not centrally tracked and are therefore understated in raw download totals."
 workflow_path = ".github/workflows/update_stats.yml"
 stats_json_url = "https://rsx.rgoswami.me/_static/stats.json"

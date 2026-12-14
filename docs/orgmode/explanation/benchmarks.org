@@ -766,6 +766,105 @@ By default the benchmark harness reads =benchmarks/data/= and writes
 tracked CSV and =repro/benchmarks.org= are the reference inputs for the
 manuscript numbers.
 
+* v0.4.0 HPC Wave & Novel Algorithm Benchmarks
+
+Measured in =--release= via =cargo run --release -p rsxcore --example benchmark_hpc_wave=
+on a synthetic 60,000-marker × 64-sample RAD-seq panel (plus 16×20k gzipped
+FASTQ ingestion and 2×20k×16 table merge), with 100% bit-exact output parity:
+
+** HPC kernel speedups (v0.4.0 vs v0.3.1 baseline)
+
+| Benchmark | v0.3.1 baseline | v0.4.0 optimized | Speedup |
+|-----------+-----------------+------------------+---------|
+| =kmer_hash (100k, k25)= | 4,744.46 ms | *33.94 ms* | *139.8x* |
+| =unpack_2bit (500k)= | 267.44 ms | *24.76 ms* | *10.8x* |
+| =triage (60k x 64)= | 143.32 ms | *27.78 ms* | *5.16x* |
+| =merge (2x 20k x 16)= | 308.13 ms | *124.41 ms* | *2.48x* |
+| =depth (60k x 64)= | 50.01 ms | *21.76 ms* | *2.30x* |
+| =signif (60k x 64)= | 56.64 ms | *27.60 ms* | *2.05x* |
+| =distrib (60k x 64)= | 45.61 ms | *23.68 ms* | *1.93x* |
+| =process (16x20k gz)= | 371.59 ms | *162.73 ms* | *2.28x* |
+| =pca (60k x 64)= | 125.94 ms | *78.83 ms* | *1.60x* |
+| =freq (60k x 64)= | 37.88 ms | *26.87 ms* | *1.41x* |
+
+** Novel analytical subcommands (60,000 markers × 64 samples, =--release=)
+
+| Command | Workload | Wall time | Verified signal |
+|---------+----------+-----------+-----------------|
+| =rsx sexcheck= | 3-component EM + per-sample LLR | *43.89 ms* | =system=XY=, 300/300 markers |
+| =rsx cmh= | 4-stratum CMH + Breslow–Day | *72.70 ms* | Multi-mask bitset popcount |
+| =rsx discover= | Popmap-free bitset LD clustering | *78.15 ms* | 300/300 cluster, exact 32 vs 32 |
+| =rsx assoc= | Streaming 3-PC PCA + Rao score | *87.00 ms* | IRLS null once + \(O(\text{nnz}\cdot p)\) |
+| =rsx windows= | 60k mapped markers (ACAT + Kadane) | *120.37 ms* | Exact 1 planted SDR peak |
+| =rsx dosage= | Norm + Welch /t/ + Mann–Whitney + 2:1 BF | *125.71 ms* | Quasi-Poisson overdispersion |
+| =rsx alleles= | 2-bit pigeonhole Hamming-1 + Fisher | *169.13 ms* | Exact XOR/popcount gametologs |
+
+* v0.4.0 HPC Wave & Novel Algorithm Benchmarks
+
+Measured in =--release= via =cargo run --release -p rsxcore --example benchmark_hpc_wave=
+on a synthetic 60,000-marker × 64-sample RAD-seq panel (plus 16×20k gzipped
+FASTQ ingestion and 2×20k×16 table merge), with 100% bit-exact output parity:
+
+** HPC kernel speedups (v0.4.0 vs v0.3.1 baseline)
+
+| Benchmark | v0.3.1 baseline | v0.4.0 optimized | Speedup |
+|-----------+-----------------+------------------+---------|
+| =kmer_hash (100k, k25)= | 4,744.46 ms | *33.94 ms* | *139.8x* |
+| =unpack_2bit (500k)= | 267.44 ms | *24.76 ms* | *10.8x* |
+| =triage (60k x 64)= | 143.32 ms | *27.78 ms* | *5.16x* |
+| =merge (2x 20k x 16)= | 308.13 ms | *124.41 ms* | *2.48x* |
+| =depth (60k x 64)= | 50.01 ms | *21.76 ms* | *2.30x* |
+| =signif (60k x 64)= | 56.64 ms | *27.60 ms* | *2.05x* |
+| =distrib (60k x 64)= | 45.61 ms | *23.68 ms* | *1.93x* |
+| =process (16x20k gz)= | 371.59 ms | *162.73 ms* | *2.28x* |
+| =pca (60k x 64)= | 125.94 ms | *78.83 ms* | *1.60x* |
+| =freq (60k x 64)= | 37.88 ms | *26.87 ms* | *1.41x* |
+
+** Novel analytical subcommands (60,000 markers × 64 samples, =--release=)
+
+| Command | Workload | Wall time | Verified signal |
+|---------+----------+-----------+-----------------|
+| =rsx sexcheck= | 3-component EM + per-sample LLR | *43.89 ms* | =system=XY=, 300/300 markers |
+| =rsx cmh= | 4-stratum CMH + Breslow–Day | *72.70 ms* | Multi-mask bitset popcount |
+| =rsx discover= | Popmap-free bitset LD clustering | *78.15 ms* | 300/300 cluster, exact 32 vs 32 |
+| =rsx assoc= | Streaming 3-PC PCA + Rao score | *87.00 ms* | IRLS null once + \(O(\text{nnz}\cdot p)\) |
+| =rsx windows= | 60k mapped markers (ACAT + Kadane) | *120.37 ms* | Exact 1 planted SDR peak |
+| =rsx dosage= | Norm + Welch /t/ + Mann–Whitney + 2:1 BF | *125.71 ms* | Quasi-Poisson overdispersion |
+| =rsx alleles= | 2-bit pigeonhole Hamming-1 + Fisher | *169.13 ms* | Exact XOR/popcount gametologs |
+
+* v0.4.0 HPC Wave & Novel Algorithm Benchmarks
+
+Measured in =--release= via =cargo run --release -p rsxcore --example benchmark_hpc_wave=
+on a synthetic 60,000-marker × 64-sample RAD-seq panel (plus 16×20k gzipped
+FASTQ ingestion and 2×20k×16 table merge), with 100% bit-exact output parity:
+
+** HPC kernel speedups (v0.4.0 vs v0.3.1 baseline)
+
+| Benchmark | v0.3.1 baseline | v0.4.0 optimized | Speedup |
+|-----------+-----------------+------------------+---------|
+| =kmer_hash (100k, k25)= | 4,744.46 ms | *33.94 ms* | *139.8x* |
+| =unpack_2bit (500k)= | 267.44 ms | *24.76 ms* | *10.8x* |
+| =triage (60k x 64)= | 143.32 ms | *27.78 ms* | *5.16x* |
+| =merge (2x 20k x 16)= | 308.13 ms | *124.41 ms* | *2.48x* |
+| =depth (60k x 64)= | 50.01 ms | *21.76 ms* | *2.30x* |
+| =signif (60k x 64)= | 56.64 ms | *27.60 ms* | *2.05x* |
+| =distrib (60k x 64)= | 45.61 ms | *23.68 ms* | *1.93x* |
+| =process (16x20k gz)= | 371.59 ms | *162.73 ms* | *2.28x* |
+| =pca (60k x 64)= | 125.94 ms | *78.83 ms* | *1.60x* |
+| =freq (60k x 64)= | 37.88 ms | *26.87 ms* | *1.41x* |
+
+** Novel analytical subcommands (60,000 markers × 64 samples, =--release=)
+
+| Command | Workload | Wall time | Verified signal |
+|---------+----------+-----------+-----------------|
+| =rsx sexcheck= | 3-component EM + per-sample LLR | *43.89 ms* | =system=XY=, 300/300 markers |
+| =rsx cmh= | 4-stratum CMH + Breslow–Day | *72.70 ms* | Multi-mask bitset popcount |
+| =rsx discover= | Popmap-free bitset LD clustering | *78.15 ms* | 300/300 cluster, exact 32 vs 32 |
+| =rsx assoc= | Streaming 3-PC PCA + Rao score | *87.00 ms* | IRLS null once + \(O(\text{nnz}\cdot p)\) |
+| =rsx windows= | 60k mapped markers (ACAT + Kadane) | *120.37 ms* | Exact 1 planted SDR peak |
+| =rsx dosage= | Norm + Welch /t/ + Mann–Whitney + 2:1 BF | *125.71 ms* | Quasi-Poisson overdispersion |
+| =rsx alleles= | 2-bit pigeonhole Hamming-1 + Fisher | *169.13 ms* | Exact XOR/popcount gametologs |
+
 * Golden file compatibility
 
 Despite the performance differences, rsx-rs produces *byte-identical

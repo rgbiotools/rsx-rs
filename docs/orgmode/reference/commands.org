@@ -273,6 +273,143 @@ Use cases:
 See =scripts/sympy/tucker_covariance_proof.py= for the mathematical
 proof that this gives exact Tucker mode-2 factors.
 
+* dosage
+
+Detect X/Z-linked 2:1 depth-ratio and hemizygous sex-linked markers.
+
+#+begin_src bash
+rsx dosage -t <table.tsv> -p <popmap.tsv> -o <dosage.tsv> [-d 1] [-G M,F] \
+  [-f 0.25] [-q 0.05] [--min-abs-log2fc 0.65] [--all]
+#+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-d=, =--min-depth= | 1 | Minimum depth to treat a marker as present |
+| =-f=, =--min-frequency= | 0.25 | Minimum fraction of individuals carrying the marker |
+| =-q=, =--q-threshold= | 0.05 | Benjamini–Hochberg FDR cutoff |
+| =--min-abs-log2fc= | 0.65 | Minimum absolute \(\log_2\) depth ratio between groups |
+| =--all= | false | Write all tested markers, not only significant hits |
+
+Normalizes per-sample depths against shared autosomal markers, then runs
+Welch's two-sample /t/-test, Mann–Whitney /U/, a quasi-Poisson
+overdispersion-adjusted 2:1 dosage log-Bayes factor, and BH FDR correction.
+Classifies hits as =X_like_g1_2x=, =X_like_g2_2x=, or =dosage_biased=.
+
+* cmh
+
+Population-stratified Cochran–Mantel–Haenszel test with common odds ratio and
+Breslow–Day / Tarone homogeneity testing across subpopulations or batches.
+
+#+begin_src bash
+rsx cmh -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <cmh.tsv> \
+  [-d 1] [-G M,F] [-q 0.05] [--heterogeneity-threshold 0.01] [--no-continuity] [--all]
+#+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-p=, =--popmap= | | 2-col =individual\tgroup= or 3-col =individual\tgroup\tstratum= |
+| =--strata= | | Optional separate 2-col =individual\tstratum= TSV |
+| =-q=, =--q-threshold= | 0.05 | BH FDR cutoff on CMH p-values |
+| =--heterogeneity-threshold= | 0.01 | Breslow–Day homogeneity flag cutoff |
+| =--no-continuity= | false | Disable Yates 0.5 continuity correction on CMH \(\chi^2\) |
+| =--all= | false | Write all tested markers |
+
+Uses precomputed per-stratum bitset masks (=popcount(row & mask)=) to
+evaluate all strata in a single parallel pass without hash lookups.
+
+* assoc
+
+Population-structure-adjusted Rao efficient score test using leading sample
+principal components (or external covariates).
+
+#+begin_src bash
+rsx assoc -t <table.tsv> -p <popmap.tsv> -o <assoc.tsv> [-G M,F] \
+  [--pcs 3] [--covariates <cov.tsv>] [-d 1] [--use-depth] [-q 0.05] [--all]
+#+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =--pcs= | 3 | Number of streaming PCA components used as null-model covariates |
+| =--covariates= | | Optional external TSV (=individual\tcov1\tcov2...=) overriding PCA |
+| =--use-depth= | false | Test continuous \(\log(1 + \text{depth})\) instead of binary presence |
+| =-q=, =--q-threshold= | 0.05 | BH FDR cutoff |
+| =--all= | false | Write all tested markers |
+
+Fits the unpenalized null logistic regression model *once* via IRLS, then
+projects each marker in \(O(\text{nnz} \cdot p)\) time over set bits (with a
+variance-inflation collinearity guard).
+
+* sexcheck
+
+Infer the sex-determination system (=XY=, =ZW=, or =undifferentiated=) via a
+3-component Directional Empirical Bayes EM model and flag mislabelled or
+sex-reversed individuals via per-sample log-likelihood ratios (LLR).
+
+#+begin_src bash
+rsx sexcheck -t <table.tsv> -p <popmap.tsv> -o <sexcheck.tsv> [-d 1] [-G M,F] \
+  [--posterior-threshold 0.9] [--linked-probability 0.9] [--min-informative 3]
+#+end_src
+
+Prints the inferred system summary to =stderr= and writes per-individual
+=Reported_Group=, =Inferred_Group=, =LLR_Group1_vs_Group2=, =N_G1_Hits=,
+=N_G2_Hits=, and =Flag= (=OK= / =SWAP_OR_SEX_REVERSAL= / =AMBIGUOUS=) to TSV.
+
+* windows
+
+Genomic sliding-window sex-determining region (SDR) scanner over an =rsx map=
+output table.
+
+#+begin_src bash
+rsx windows -i <map.tsv> -o <windows.tsv> [-w 500000] [-s 100000] \
+  [-m 3] [--kadane-baseline 2.0] [-q 0.05]
+#+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-i=, =--mapped-table= | | Input TSV produced by =rsx map= |
+| =-w=, =--window-size= | 500,000 | Sliding window width (bp) |
+| =-s=, =--step-size= | 100,000 | Window step size (bp) |
+| =-m=, =--min-markers= | 3 | Minimum mapped markers required per window |
+| =--kadane-baseline= | 2.0 | Baseline subtracted from \(-\log_{10}(p)\) for Kadane SDR peaks |
+
+Scans each contig in \(O(M)\) with a two-pointer window, computing the
+Cauchy Combination Test (ACAT, robust to arbitrary LD correlation), Fisher's
+combined /p/-value, summed \(\log_{10}(\text{BF})\), mean \(|\text{Bias}|\),
+and exact Kadane maximum-subarray SDR peak boundaries.
+
+* alleles
+
+Exact Hamming-1 pigeonhole half-key clustering on 2-bit packed DNA sequences
+to detect X/Y and Z/W gametolog SNP pairs with sex-biased heterozygosity.
+
+#+begin_src bash
+rsx alleles -t <table.tsv> -p <popmap.tsv> -o <alleles.tsv> [-d 1] [-G M,F] \
+  [-f 0.1] [-q 0.05] [--max-bucket-size 256] [--all]
+#+end_src
+
+Packs equal-length marker sequences into 2-bit =u64= words, indexes exact
+left and right halves (pigeonhole principle guarantees any Hamming-1 pair
+shares at least one exact half), verifies 1-bp divergence via bit-parallel
+=XOR= + =popcount=, and tests differential co-occurrence (heterozygosity)
+between groups with Fisher's exact test + BH FDR.
+
+* discover
+
+Unsupervised, popmap-free sex-cluster discovery via parallel bitset linkage
+disequilibrium (=popcount(a & b)=) and de novo sample sex partitioning.
+
+#+begin_src bash
+rsx discover -t <table.tsv> -o <discover.tsv> [--markers-out <cluster.tsv>] \
+  [-d 1] [--min-frequency 0.25] [--max-frequency 0.75] \
+  [--min-phi 0.70] [--min-cluster-size 3] [--max-candidates 5000]
+#+end_src
+
+Identifies intermediate-frequency candidate markers, builds a signed pairwise
+\(\phi\)-correlation graph in parallel using bitwise =AND= + =popcount=,
+extracts the dominant co-segregating connected component, and partitions all
+individuals into putative =GroupA= / =GroupB= sexes with per-sample
+assignment confidence.
+
 * mcp
 
 Run a built-in stdio JSON-RPC 2.0 Model Context Protocol (MCP) server for
@@ -283,13 +420,15 @@ rsx mcp
 #+end_src
 
 Speaks newline-delimited JSON-RPC 2.0 on =stdin=/=stdout= (MCP =2025-11-25=)
-and exposes tools (=rsx_version=, =rsx_inspect_popmap=,
+and exposes 17 tools (=rsx_version=, =rsx_inspect_popmap=,
 =rsx_inspect_markers_header=, =rsx_validate_profile=, =rsx_run_freq=,
 =rsx_run_depth=, =rsx_run_distrib=, =rsx_run_signif=, =rsx_run_triage=,
-=rsx_run_pca=), documentation resources, and guided analysis prompts.
+=rsx_run_pca=, =rsx_run_dosage=, =rsx_run_cmh=, =rsx_run_assoc=,
+=rsx_run_sexcheck=, =rsx_run_windows=, =rsx_run_alleles=, =rsx_run_discover=),
+documentation resources, and guided analysis prompts.
 
 #+begin_export rst
-See :doc:`../howto/mcp` for JSON/TOML stdio client configuration and the full tool catalog.
+See :doc:`../howto/mcp` for JSON/TOML stdio client configuration, the full tool catalog, and pairing ``rsx mcp`` with ``ookcite-mcp``.
 #+end_export
 
 * cite
@@ -300,18 +439,21 @@ methods invoked by a command (in human-readable text or BibTeX).
 #+begin_src bash
 rsx cite --all --format bibtex
 rsx cite --command signif --test fisher --correction fdr --bayes --format bibtex
+rsx cite --command windows --format bibtex
 #+end_src
 
 | Flag | Default | Description |
 |------+---------+-------------|
-| =-c=, =--command= | =rsx= | Resolve citations for a specific command (=signif=, =distrib=, =triage=, =map=, =pca=, ...) |
+| =-c=, =--command= | =rsx= | Resolve citations for any of the 17 analysis commands (=process=, =signif=, =dosage=, =cmh=, =assoc=, =sexcheck=, =windows=, =alleles=, =discover=, ...) |
 | =--test= | command default | Association test (=chisq=, =fisher=, =gtest=) |
 | =--correction= | command default | Multiple-testing correction (=bonferroni=, =fdr=, =none=) |
 | =--bayes= | false | Include Bayes-factor citation |
-| =--all= | false | Print every reference in the ~rsx~ citation registry |
+| =--all= | false | Print every reference in the ~rsx~ citation registry (20 verified entries) |
 | =-f=, =--format= | =text= | Output format: =text= or =bibtex= |
 
 Every successful analysis command also prints a compact citation notice to
 =stderr= for the exact methods executed. Use the global flag
-=--write-citations run.bib= to save a run-specific BibTeX file, or suppress the
-notice with =--no-cite= / =RSX_NO_CITE=1=.
+=--write-citations run.bib= to save a run-specific BibTeX file (ready for
+auditing and CSL formatting with [[https://ookcite.turtletech.us/][OokCite]]),
+or suppress the notice with =--no-cite= or any universal Meerkat opt-out
+variable (=RSX_NO_CITE=1=, =NO_CITE=1=, =RG_NO_CITE=1=).

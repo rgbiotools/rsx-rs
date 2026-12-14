@@ -11,15 +11,15 @@ Available on crates.io (`rsx-cli`, `rsxcore`), PyPI (`pyrsx`), GitHub Releases, 
 
 - [Home & Feature Overview](https://rsx.rgoswami.me/): Core capabilities, quickstart, and architecture entry points.
 - [Quick Start & Installation](https://rsx.rgoswami.me/tutorials/quickstart.html): Installing via EESSI/EasyBuild, crates.io, GitHub Releases, pixi, Python (`pyrsx`), and R (`rsxr`), plus end-to-end RAD-seq examples.
-- [Command Reference](https://rsx.rgoswami.me/reference/commands.html): Complete CLI flags and output formats for `process`, `distrib`, `signif`, `triage`, `freq`, `depth`, `map`, `subset`, `merge`, `pca`, and `mcp`.
+- [Command Reference](https://rsx.rgoswami.me/reference/commands.html): Complete CLI flags and output formats for `process`, `distrib`, `signif`, `triage`, `freq`, `depth`, `map`, `subset`, `merge`, `pca`, `dosage`, `cmh`, `assoc`, `sexcheck`, `windows`, `alleles`, `discover`, `cite`, and `mcp`.
 - [Language Bindings](https://rsx.rgoswami.me/reference/bindings.html): Feature parity matrix and examples across CLI, Python (`pyrsx`), R (`rsxr`), and C (`rsx.h`).
 - [R Integration (`rsxr`)](https://rsx.rgoswami.me/howto/r-integration.html): In-process `.Call` bindings and `marker_table` tibble verbs.
-- [MCP Server (`rsx mcp`)](https://rsx.rgoswami.me/howto/mcp.html): Stdio JSON-RPC 2.0 Model Context Protocol setup, plus tool, resource, and prompt catalog.
-- [Architecture](https://rsx.rgoswami.me/explanation/architecture.html): Zero-copy `mmap` streaming, exact two-tier histograms, contingency lattices, Ozaki slice arithmetic, and formal verification (`formal/`).
-- [Benchmarks](https://rsx.rgoswami.me/explanation/benchmarks.html): Four-panel literature benchmarks (8.38x geometric-mean speedup over C++ RADSex) and memory scaling.
+- [MCP Server (`rsx mcp`)](https://rsx.rgoswami.me/howto/mcp.html): Stdio JSON-RPC 2.0 Model Context Protocol setup (17 tools), resources, prompts, and pairing with `ookcite-mcp`.
+- [Architecture](https://rsx.rgoswami.me/explanation/architecture.html): Zero-copy `mmap` streaming, rolling 2-bit k-mer LUT, flat two-tier histograms, contingency lattices, L1-tiled SYRK PCA, Ozaki slice arithmetic, and formal verification (`formal/`).
+- [Benchmarks](https://rsx.rgoswami.me/explanation/benchmarks.html): Four-panel literature benchmarks (8.38x geometric-mean speedup over C++ RADSex), v0.4.0 HPC wave speedups (up to 139.8x), and 60k-marker timings for all 7 new algorithms.
 - [Project News](https://rsx.rgoswami.me/news.html): Releases, EESSI 2026.06 inclusion, and publications (Atom feed: https://rsx.rgoswami.me/feed.xml).
-- [Usage & Adoption Stats](https://rsx.rgoswami.me/stats.html): Live downloads across crates.io, PyPI, GitHub Releases, citations, and HPC availability (`_static/stats.json`).
-- [Citation](https://rsx.rgoswami.me/explanation/citation.html): BibTeX, Zenodo software/reproducibility DOIs, and RADSex attribution.
+- [Usage & Adoption Stats](https://rsx.rgoswami.me/stats.html): Live downloads across crates.io, PyPI, GitHub Releases, citations, EESSI HPC availability, and cookieless Antics docs traffic via Meerkat (`_static/stats.json`).
+- [Citation](https://rsx.rgoswami.me/explanation/citation.html): 20 OokCite-verified method citations (`citations.toml` / `rsx cite`), Zenodo DOIs, and RADSex attribution.
 
 ## Optional
 

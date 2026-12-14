@@ -6,6 +6,27 @@ Release highlights, HPC distribution milestones, publications, and ecosystem
 updates for ~rsx~. Subscribe via the [[https://rsx.rgoswami.me/feed.xml][Atom feed]]
 or watch releases on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub]].
 
+* December 2026 — v0.4.0: HPC Wave (up to 140× faster), 7 novel sex-genomics algorithms, OokCite/Meerkat/Antics stack
+
+- *HPC Wave 1A/1B (100% bit-exact parity)* :: Rolling 2-bit canonical k-mer
+  minimizer LUT (*139.8×* faster), 256-entry 2-bit DNA unpack LUT (*10.8×*),
+  lazy =par_filter_map_presence= + parallel CPU =triage= (*5.16×*), bulk LZ4
+  =merge= (*2.48×*), flat contiguous histogram =depth= (*2.30×*),
+  sharded-filtered =process= (*2.28×*), and L1-tiled 4-row-unrolled SYRK =pca=
+  (*1.60×*).
+- *7 novel analytical commands* :: Added =dosage= (X/Z 2:1 depth ratio &
+  hemizygosity), =cmh= (stratified Cochran–Mantel–Haenszel + Breslow–Day),
+  =assoc= (PC-adjusted Rao efficient score test), =sexcheck= (3-component EM
+  XY/ZW/ESD inference & swap QC), =windows= (genomic SDR scanner with ACAT
+  Cauchy & Kadane peak boundaries), =alleles= (exact Hamming-1 pigeonhole
+  gametolog SNP pairs), and =discover= (popmap-free bitset LD sex-cluster
+  discovery), all wired into both the CLI and the 17-tool =rsx mcp= server.
+- *OokCite, Meerkat & Antics research stack* :: Added root =citations.toml=
+  with 20 [[https://ookcite.turtletech.us/][OokCite]]-audited peer-reviewed
+  method references, universal Meerkat opt-outs (=NO_CITE=1=, =RG_NO_CITE=1=,
+  =RSX_NO_CITE=1=), and live cookieless [[https://antics.turtletech.us/][Antics]]
+  30-day documentation metrics + zero-JS widget in =meerkat.toml=.
+
 * December 2026 — v0.3.1: CRAN-ready =rsxr= (< 5 MB), crates.io lockstep, MCP server & adoption stats
 
 - *Lean =rsxcore= & CRAN compliance* :: Dropped unused bzip2/lzma/zstd C

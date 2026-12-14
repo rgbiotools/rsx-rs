@@ -91,32 +91,57 @@ BibTeX/APA.
 For the software, use the Zenodo concept DOI (https://doi.org/10.5281/zenodo.20531538)
 or GitHub's Cite button / =CITATION.cff= (it can generate BibTeX, APA, etc.).
 
-* Method-Specific Run Citations (CLI, BibTeX & Reproducibility Archives)
+* Method-Specific Run Citations (CLI, BibTeX, Meerkat & OokCite)
 
 Following scientific-computing conventions established by LAMMPS, GROMACS,
-ORCA, and GPAW, every successful ~rsx~ analysis run prints a compact citation
-notice to =stderr= listing the exact peer-reviewed papers for the methods
-actually invoked (leaving =stdout= untouched).
+ORCA, and GPAW — and synchronized with the repository's root =citations.toml=
+validated by [[https://meerkat.turtletech.us/][Meerkat]] — every successful
+~rsx~ analysis run prints a compact citation notice to =stderr= listing the
+exact peer-reviewed papers for the methods actually invoked (leaving =stdout=
+untouched).
 
 - Export a run-specific =.bib= file (like LAMMPS =log.cite=):
   =rsx signif ... --test fisher --correction fdr --bayes --write-citations run.bib=
 - Inspect or export BibTeX on demand without running an analysis:
-  =rsx cite --command signif --test fisher --correction fdr --bayes --format bibtex=
+  =rsx cite --command windows --format bibtex=
   or =rsx cite --all --format bibtex=
 - Reproducibility archives (=--reproducibility-archive run.zip=) automatically
   bundle a checksummed =citations.bib= matching the exact methods in that run.
-- Suppress the =stderr= notice in batch scripts with =--no-cite= or
-  =RSX_NO_CITE=1=.
+- Suppress the =stderr= notice in batch scripts with =--no-cite= or any
+  universal Meerkat opt-out variable (=RSX_NO_CITE=1=, =NO_CITE=1=, or
+  =RG_NO_CITE=1=).
 
-| Method / Flag | Reference | DOI |
-|---------------+-----------+-----|
+** Verifying & Formatting Bibliographies with OokCite
+
+Every DOI and bibliographic field in =citations.toml=,
+=rsxcore/src/citations.rs=, and =docs/source/references.bib= is audited with
+[[https://ookcite.turtletech.us/][OokCite]] against Crossref / DataCite
+publisher records for broken DOIs, metadata mismatches, and publisher
+retractions. When preparing a manuscript from =rsx --write-citations run.bib=,
+pair =rsx= with [[https://github.com/TurtleTech-ehf/ookcite-mcp][ookcite-mcp]]
+to audit the combined manuscript =.bib= (=audit_bibliography=) and export
+camera-ready CSL styles (=format_citation= / =batch_format=) in Nature, BMC,
+Molecular Ecology Resources, or IEEE formats.
+
+| Method / Command | Reference | DOI |
+|------------------+-----------+-----|
 | All ~rsx~ runs | Goswami & Goswami (2026), *BMC Bioinformatics* | [[https://doi.org/10.1186/s12859-026-06628-4][10.1186/s12859-026-06628-4]] |
-| RADSex workflow (=process=, =distrib=, =signif=, =triage=, =freq=, =depth=, =map=, =subset=) | Feron et al. (2021), *Mol. Ecol. Resour.* | [[https://doi.org/10.1111/1755-0998.13360][10.1111/1755-0998.13360]] |
-| =--test chisq= (Yates-corrected 2×2 \(\chi^2\)) | Yates (1934), *Suppl. J. R. Stat. Soc.* | [[https://doi.org/10.2307/2983604][10.2307/2983604]] |
-| =--test fisher= (two-sided Fisher's exact test) | Fisher (1922), *J. R. Stat. Soc.* | [[https://doi.org/10.2307/2340521][10.2307/2340521]] |
+| RADSex workflow (=process=, =distrib=, =signif=, =triage=, =freq=, =depth=, =map=, =subset=, =discover=) | Feron et al. (2021), *Mol. Ecol. Resour.* | [[https://doi.org/10.1111/1755-0998.13360][10.1111/1755-0998.13360]] |
+| =--test chisq= (Yates-corrected 2×2 \(\chi^2\)) | Yates (1934), *J. R. Stat. Soc. Ser. B* | [[https://doi.org/10.2307/2983604][10.2307/2983604]] |
+| =--test fisher= / =alleles= (two-sided Fisher's exact test) | Fisher (1922), *J. R. Stat. Soc.* | [[https://doi.org/10.2307/2340521][10.2307/2340521]] |
 | =--test gtest= (log-likelihood ratio G-test) | Woolf (1957), *Ann. Hum. Genet.* | [[https://doi.org/10.1111/j.1469-1809.1972.tb00293.x][10.1111/j.1469-1809.1972.tb00293.x]] |
 | =--correction bonferroni= | Dunn (1961), *JASA* | [[https://doi.org/10.1080/01621459.1961.10482090][10.1080/01621459.1961.10482090]] |
-| =--correction fdr= (Benjamini-Hochberg) | Benjamini & Hochberg (1995), *JRSS-B* | [[https://doi.org/10.1111/j.2517-6161.1995.tb02031.x][10.1111/j.2517-6161.1995.tb02031.x]] |
-| =--bayes= / =triage= (Bayes factors) | Kass & Raftery (1995), *JASA* | [[https://doi.org/10.1080/01621459.1995.10476572][10.1080/01621459.1995.10476572]] |
+| =--correction fdr= / =dosage= / =cmh= / =assoc= / =alleles= | Benjamini & Hochberg (1995), *J. R. Stat. Soc. Ser. B* | [[https://doi.org/10.1111/j.2517-6161.1995.tb02031.x][10.1111/j.2517-6161.1995.tb02031.x]] |
+| =--bayes= / =triage= / =dosage= / =sexcheck= / =windows= | Kass & Raftery (1995), *JASA* | [[https://doi.org/10.1080/01621459.1995.10476572][10.1080/01621459.1995.10476572]] |
 | =map= (nucleotide genome alignment) | Li (2018), *Bioinformatics* (minimap2) | [[https://doi.org/10.1093/bioinformatics/bty191][10.1093/bioinformatics/bty191]] |
-| =pca= (sample-space PCA) | Hotelling (1933), *J. Educ. Psychol.* | [[https://doi.org/10.1037/h0071325][10.1037/h0071325]] |
+| =pca= / =assoc= (sample-space PCA) | Hotelling (1933), *J. Educ. Psychol.* | [[https://doi.org/10.1037/h0071325][10.1037/h0071325]] |
+| =pca= (broken-stick dimensionality diagnostics) | Jackson (1993), *Ecology* | [[https://doi.org/10.2307/1939574][10.2307/1939574]] |
+| =dosage= (unequal-variance two-sample /t/-test) | Welch (1947), *Biometrika* | [[https://doi.org/10.1093/biomet/34.1-2.28][10.1093/biomet/34.1-2.28]] |
+| =dosage= (rank-sum dosage test) | Mann & Whitney (1947), *Ann. Math. Stat.* | [[https://doi.org/10.1214/aoms/1177730491][10.1214/aoms/1177730491]] |
+| =cmh= (stratified contingency test) | Cochran (1954), *Biometrics* | [[https://doi.org/10.2307/3001616][10.2307/3001616]] |
+| =cmh= (common odds ratio & stratified \(\chi^2\)) | Mantel & Haenszel (1959), *JNCI* | [[https://doi.org/10.1093/jnci/22.4.719][10.1093/jnci/22.4.719]] |
+| =cmh= (Breslow–Day / Tarone homogeneity test) | Tarone (1985), *Biometrika* | [[https://doi.org/10.1093/biomet/72.1.91][10.1093/biomet/72.1.91]] |
+| =assoc= (efficient score test) | Rao (1948), *Math. Proc. Camb. Philos. Soc.* | [[https://doi.org/10.1017/S0305004100023987][10.1017/S0305004100023987]] |
+| =assoc= (PCA stratification correction) | Price et al. (2006), *Nature Genetics* | [[https://doi.org/10.1038/ng1847][10.1038/ng1847]] |
+| =sexcheck= (3-component Empirical Bayes EM) | Dempster, Laird & Rubin (1977), *J. R. Stat. Soc. Ser. B* | [[https://doi.org/10.1111/j.2517-6161.1977.tb01600.x][10.1111/j.2517-6161.1977.tb01600.x]] |
+| =windows= (Cauchy Combination Test / ACAT) | Liu & Xie (2020), *JASA* | [[https://doi.org/10.1080/01621459.2018.1554485][10.1080/01621459.2018.1554485]] |

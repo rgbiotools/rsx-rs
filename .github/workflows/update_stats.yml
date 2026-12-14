@@ -16,6 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Validate citations.toml with Meerkat
+        uses: TurtleTech-ehf/meerkat@v1
+        with:
+          mode: check-cite
+          config: citations.toml
+
       - name: Fetch crates.io, PyPI, GitHub, citation, and Antics stats
         uses: TurtleTech-ehf/meerkat@v1
         with:
