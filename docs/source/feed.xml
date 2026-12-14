@@ -5,11 +5,19 @@
   <link href="https://rsx.rgoswami.me/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://rsx.rgoswami.me/news.html" rel="alternate" type="text/html"/>
   <id>https://rsx.rgoswami.me/feed.xml</id>
-  <updated>2026-12-14T20:45:00Z</updated>
+  <updated>2026-12-14T22:00:00Z</updated>
   <author>
     <name>Rohit Goswami and Ruhila Goswami</name>
     <uri>https://github.com/rgbiotools/rsx-rs</uri>
   </author>
+
+  <entry>
+    <title>rsx v0.4.2: Full audit — Windows stack fix, compensated Sum2/Dot2 &amp; cancellation-free 1-P numerics, MPI/Python/FFI fixes</title>
+    <link href="https://rsx.rgoswami.me/news.html"/>
+    <id>urn:rsx-rs:news:2026-12-14-v0.4.2</id>
+    <updated>2026-12-14T22:00:00Z</updated>
+    <summary>Fixes Windows STATUS_STACK_OVERFLOW in rsx-cli, adds Ogita-Rump-Oishi Sum2/Dot2 compensated summation and cancellation-free 1-P numerics across ACAT/Mann-Whitney/Student-t/CMH/Rao/sexcheck/PCA, fixes MPI 2-bit unpacking, Python multi-batch Arrow &amp; popmap loading, C/R FFI bounds checks, and parser edge cases.</summary>
+  </entry>
 
   <entry>
     <title>rsx v0.4.1: Critical rsx map fix for primary alignments with secondary paralogs/homeologs</title>

@@ -15,6 +15,12 @@ the library and CLI are versioned on
 
 * Recent releases
 
+- *0.4.2* -- Full codebase correctness & numerical stability audit: Windows 8 MB
+  CLI stack reserve (fixes =0xc00000fd=), Ogita–Rump–Oishi =Sum2=/=Dot2=
+  compensated summation and cancellation-free =1 - P= / =0.5 - P= fixes across
+  ACAT, Mann–Whitney, Student-t, Breslow–Day, IRLS/Rao, =sexcheck=, and
+  =pca::jacobi_eigen=, plus MPI unpack, Python multi-batch Arrow/popmap, C/R
+  FFI validation, and parser fixes.
 - *0.4.1* -- Critical =rsx map= fix: enabled minimap2 =.with_cigar()= base-level
   DP alignment scoring so uniquely-mapping markers with weaker secondary paralog
   or whole-genome duplication homeolog hits are no longer silently dropped as

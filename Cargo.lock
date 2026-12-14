@@ -1713,7 +1713,7 @@ dependencies = [
 
 [[package]]
 name = "pyrsx"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "arrow",
  "parquet",
@@ -1825,7 +1825,7 @@ checksum = "dc897dd8d9e8bd1ed8cdad82b5966c3e0ecae09fb1907d58efaa013543185d0a"
 
 [[package]]
 name = "rsx-cli"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "clap",
  "env_logger",
@@ -1841,7 +1841,7 @@ dependencies = [
 
 [[package]]
 name = "rsxcore"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "ahash",
  "arrow",

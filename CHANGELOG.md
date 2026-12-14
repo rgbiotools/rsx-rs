@@ -4,6 +4,64 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-14
+
+### Added
+- **Compensated summation & error-free transformations (`rsxcore/src/eft.rs`)**:
+  Knuth `two_sum`, FMA `two_prod_fma`, and Ogita–Rump–Oishi `Sum2` / `Dot2`
+  compensated accumulators wired into ACAT, Fisher combination, Fisher exact
+  online log-sum-exp, incomplete gamma series, CMH / Breslow–Day, logistic IRLS,
+  Rao score tests, Empirical Bayes EM, `sexcheck` EM + parallel LLR fold-reduce,
+  and `windows` / Kadane scoring.
+
+### Fixed
+- **Windows `STATUS_STACK_OVERFLOW` (`0xc00000fd`) in `rsx-cli` (`rsx-cli/build.rs`)**:
+  set an 8 MB executable stack reserve (`/STACK:8388608` on MSVC,
+  `-Wl,--stack,8388608` on GNU) matching Linux/macOS so debug and release builds
+  of the 20-subcommand CLI never overflow Windows' 1 MB default stack.
+- **Cancellation-free `1 - P` and `0.5 - P` numerics (`rsxcore/src/stats.rs`, `sexcheck.rs`, `pca.rs`)**:
+  - `cauchy_combination_p` (ACAT): applies the Liu & Xie (2020) upper cap
+    `1 - 1/k` to discrete `p == 1.0` entries (preventing a `-3.18e14` pole from
+    drowning true signals), evaluates `tan((0.5 - p) * pi)` via `1 / tan(pi * p)`
+    for `p < 0.25` and `-1 / tan(pi * (1 - p))` for `p > 0.75` (eliminating up to
+    30% relative error near `p = 1e-13..1e-15`), and evaluates the positive tail
+    via `atan(1 / t) / pi` instead of `0.5 - atan(t) / pi`.
+  - `mann_whitney_u_test`: replaces `1 - sum(t^3 - t) / (n*(n^2 - 1))` with the
+    exact non-negative complement `3*t_max^2*r + 3*t_max*r^2 + (r^3 - sum_{k!=max} t_k^3)`
+    for sparse depth vectors.
+  - `student_t_two_sided_p` / `betai_pair`: passes `(df/(df+t^2), t^2/(df+t^2))`
+    directly and uses `ln_1p`.
+  - `logistic_regression` & `RaoScoreNullModel`: cancellation-free `sigmoid_pair(eta)`
+    for `(mu, 1 - mu)`.
+  - `solve_breslow_day_expected_a`: Citardauq's cancellation-free quadratic roots
+    near `OR = 1`.
+  - `sexcheck`: computes `llr_absent` directly from integer absent counts
+    `(total - g + 1) / (n + 2)` rather than `1.0 - p`.
+  - `pca::jacobi_eigen`: Drmac–Veselic overflow-safe `jacobi_tangent` and
+    scale-relative stopping tolerance `1e-15 * scale`.
+- **MPI sequence output (`rsxcore/src/commands/process_mpi.rs`)**: unpacks 2-bit
+  `PackedDnaKey` bytes via `unpack_2bit_into` and writes the exact filtered
+  marker count to `#Number of markers`.
+- **Python bindings (`rsx-python`)**: `batches_to_pyarrow_table` reads all
+  `RecordBatch`es via `read_all()` instead of dropping batches 1..N;
+  `_arrow_bytes_from` passes `autogenerate_column_names=True` when reading
+  headerless popmap TSV paths so row 0 is not consumed as headers; multi-`#`
+  comment headers are skipped in both Rust and Python TSV readers.
+- **C API & R bindings (`rsxcore/src/c_api/*`, `rsx-r/src/rsxr.c`)**: validates
+  `min_depth <= u16::MAX`, rejects invalid UTF-8 in `rsx_popmap_load`, and
+  validates non-negative non-NA integers in `rsxr.c` before unsigned casts.
+- **CLI, MCP, and parser hardening**: tightens top-level `-v`/`-V`/`--version`
+  matching, fixes `--pcs` example flag and multi-`#` header inspection in
+  `mcp.rs`, removes temporary zip files on failure in `repro_archive.rs`,
+  validates full `DirectionalModel` priors in `distrib`/`signif`/`triage`,
+  rejects trailing non-digits after overflow in `fast_parse_u16`, handles
+  multi-`#` comments and markers literally named `"id"` in `MarkersTableStream`,
+  rejects non-digit depths in `merge`, filters non-finite/out-of-range inputs in
+  `assoc` covariates and `windows`, and saturates `Utf8` depths with checked
+  individual count in `ArrowMarkerSource`.
+- **Test suite**: un-ignored all 6 previously tracked bug tests (all verified
+  passing) and added targeted regression tests for every fix.
+
 ## [0.4.1] - 2026-12-14
 
 ### Fixed

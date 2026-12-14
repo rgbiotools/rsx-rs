@@ -12,7 +12,7 @@ authors:
 repository-code: "https://github.com/rgbiotools/rsx-rs"
 url: "https://rsx.rgoswami.me"
 license: GPL-3.0-or-later
-version: "0.4.1"
+version: "0.4.2"
 date-released: 2026-12-14
 identifiers:
   - type: doi

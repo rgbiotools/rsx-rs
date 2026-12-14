@@ -6,6 +6,22 @@ Release highlights, HPC distribution milestones, publications, and ecosystem
 updates for ~rsx~. Subscribe via the [[https://rsx.rgoswami.me/feed.xml][Atom feed]]
 or watch releases on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub]].
 
+* December 2026 — v0.4.2: Full codebase correctness audit, compensated =Sum2=/=Dot2= & cancellation-free =1 - P= numerics, Windows CLI fix
+
+- *Windows stack overflow fixed* :: =rsx-cli= now requests an 8 MB stack on
+  Windows (MSVC =/STACK:8388608=, GNU =-Wl,--stack,8388608=), eliminating
+  =STATUS_STACK_OVERFLOW (0xc00000fd)= on Windows CI and end-user builds.
+- *Compensated summation & cancellation-free =1 - P= numerics* :: Added
+  =rsxcore::eft= (Knuth =two_sum=, FMA =two_prod_fma=, Ogita–Rump–Oishi =Sum2=
+  and =Dot2=) and eliminated =1 - P= / =0.5 - P= cancellation across ACAT
+  (=cauchy_combination_p=), sparse Mann–Whitney tie correction, Student-t
+  incomplete beta, logistic/Rao IRLS, Breslow–Day quadratic roots, =sexcheck=
+  LLRs, and Drmac–Veselic overflow-safe =pca::jacobi_eigen=.
+- *MPI, Python, C/R FFI, MCP, and parser hardening* :: Fixed 2-bit unpacking in
+  =process_mpi=, multi-batch Arrow IPC & headerless popmap reading in =pyrsx=,
+  C/R integer bounds validation, and strict NaN/overflow/multi-comment handling
+  across parsers and analytical commands.
+
 * December 2026 — v0.4.1: Critical =rsx map= paralog/homeolog alignment scoring fix
 
 - *=rsx map= DP alignment scoring fix* :: Enabled =.with_cigar()= on the

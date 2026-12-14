@@ -17,10 +17,10 @@
 #include <stdlib.h>
 
 
-#define RSX_VERSION "0.4.1"
+#define RSX_VERSION "0.4.2"
 #define RSX_VERSION_MAJOR 0
 #define RSX_VERSION_MINOR 4
-#define RSX_VERSION_PATCH 1
+#define RSX_VERSION_PATCH 2
 
 /**
  * Strict upper bound on the absolute polynomial error, above the Sollya
