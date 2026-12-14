@@ -4,17 +4,36 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
+- **7 novel sex-genomics analytical commands** (CLI + 17-tool `rsx mcp` server):
+  - `dosage`: X/Z 2:1 depth-ratio and hemizygosity detector (Welch *t*-test, Mann–Whitney *U*, quasi-Poisson Bayes factor, and posterior classification).
+  - `cmh`: population-stratified Cochran–Mantel–Haenszel test across strata (`popmap` 3rd column) with Tarone-corrected Breslow–Day odds-ratio homogeneity test.
+  - `assoc`: PC-adjusted Rao efficient score test combining streaming PCA covariates with an IRLS logistic null model to control for cryptic population structure.
+  - `sexcheck`: 3-component Directional Empirical Bayes EM inferring `XY`, `ZW`, `ESD`, or `undetermined` sex-determination systems and flagging sample sex swaps.
+  - `windows`: `O(M)` sliding-window genomic SDR scanner over `map.tsv` with ACAT Cauchy combination, Fisher's method, and Kadane maximal-subarray peak boundaries.
+  - `alleles`: exact Hamming-1 pigeonhole half-key 2-bit DNA gametolog SNP clustering to separate X/Y or Z/W allelic pairs from hemizygous insertions/deletions.
+  - `discover`: unsupervised, popmap-free parallel bitset LD sex-cluster discovery (`--markers-out` optional).
+- **OokCite-verified citations & Meerkat `citations.toml` stack**:
+  - Added root `citations.toml` (`schema_version = 1`, 20 entries) validated via `meerkat check-cite` in CI (`.github/workflows/update_stats.yml`).
+  - Audited `docs/source/references.bib` and verified all 10 new method DOIs with [OokCite](https://ookcite.turtletech.us/) (`rsxcore/src/citations.rs`, `rsx cite`, `--write-citations`).
+  - Honored Meerkat universal opt-out environment variables (`RSX_NO_CITE`, `NO_CITE`, `RG_NO_CITE`) alongside `--no-cite` across all CLI commands.
+- **Full Meerkat + cookieless Antics integration**:
+  - Enabled live 30-day [Antics](https://antics.turtletech.us/) documentation metrics, top-pages table, and zero-JS widget in `meerkat.toml` (`[antics]` + `[output] sphinx_design = true`), and added cookieless `Code Copy` + `Outbound Link` event tracking in `docs/source/_templates/partials/extra-head.html`.
 - **Built-in MCP server (`rsx mcp`)**: zero-dependency stdio JSON-RPC 2.0
-  Model Context Protocol server in `rsx-cli` exposing inspection and analysis
+  Model Context Protocol server in `rsx-cli` exposing 17 inspection and analysis
   tools (`rsx_version`, `rsx_inspect_popmap`, `rsx_inspect_markers_header`,
   `rsx_validate_profile`, `rsx_run_freq`, `rsx_run_depth`, `rsx_run_distrib`,
-  `rsx_run_signif`, `rsx_run_triage`, `rsx_run_pca`), documentation resources,
-  and guided bioinformatics prompts for any MCP-compatible client.
+  `rsx_run_signif`, `rsx_run_triage`, `rsx_run_pca`, `rsx_run_dosage`,
+  `rsx_run_cmh`, `rsx_run_assoc`, `rsx_run_sexcheck`, `rsx_run_windows`,
+  `rsx_run_alleles`, `rsx_run_discover`), documentation resources, guided
+  bioinformatics prompts, and documented pairing with `ookcite-mcp`.
 - **Project News, Atom feed & live Usage Statistics page**: added
   `docs/orgmode/news.org` (`feed.xml`), `docs/orgmode/stats.org` backed by
-  `scripts/fetch_stats.py` and a weekly SHA-pinned refresh workflow, documenting
-  downloads (crates.io, PyPI, GitHub Releases), citations, and HPC distribution.
+  Meerkat (`meerkat.toml`) and a weekly SHA-pinned refresh workflow, documenting
+  downloads (crates.io, PyPI, GitHub Releases), citations, Antics docs traffic,
+  and HPC distribution.
 - **HPC / EESSI & EasyBuild documentation**: documented `rsx` availability in
   the European Environment for Scientific Software Installations (**EESSI
   2026.06**, [`EESSI/software-layer#1681`](https://github.com/EESSI/software-layer/pull/1681),
@@ -26,6 +45,16 @@ All notable changes to rsx-rs are documented here.
   Schema.org JSON-LD (`SoftwareSourceCode` + `ScholarlyArticle`), updated
   `llms.txt` / `llms-full.txt` / `context7.json`, root `codemeta.json`,
   `.github/dependabot.yml`, and `.github/ISSUE_TEMPLATE/config.yml`.
+
+### Performance
+- **HPC Wave 1A/1B (100% bit-exact parity across all 250+ tests)**:
+  - Rolling 2-bit canonical k-mer minimizer LUT in `seq_reader.rs` (**139.8×** speedup on `kmer_hash`).
+  - 256-entry 2-bit DNA unpack LUT (**10.8×** speedup on `unpack_2bit`).
+  - Lazy `par_filter_map_presence` + parallel CPU `triage` (**5.16×** speedup on `triage`, **2.05×** on `signif`, **1.92×** on `subset`, **1.66×** on `distrib`, **1.40×** on `freq`).
+  - Bulk LZ4 sort-merge in `merge` (**2.48×** speedup).
+  - Flat contiguous `Vec<u32>` two-tier histogram in `depth` (**2.30×** speedup).
+  - Sharded pre-filtered `process` pipeline (**2.28×** speedup).
+  - L1-tiled 4-row-unrolled SYRK Gram accumulation in `pca` (**1.60×** speedup).
 
 ## [0.3.1] - 2026-12-13
 
