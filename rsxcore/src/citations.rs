@@ -78,13 +78,13 @@ pub const RADSEX_PAPER: CitationEntry = CitationEntry {
 pub const YATES_CHISQ_PAPER: CitationEntry = CitationEntry {
     key: "Yates1934chisq",
     method: "Yates-corrected chi-squared test",
-    short: "Yates F (1934), Suppl. J. R. Stat. Soc. 1(2):217-235",
+    short: "Yates F (1934), J. R. Stat. Soc. Ser. B 1(2):217-235",
     doi: "10.2307/2983604",
     bibtex: "\
 @article{Yates1934chisq,
   title   = {Contingency tables involving small numbers and the $\\chi^2$ test},
   author  = {Yates, Frank},
-  journal = {Supplement to the Journal of the Royal Statistical Society},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
   volume  = {1},
   number  = {2},
   pages   = {217--235},
@@ -158,13 +158,13 @@ pub const DUNN_BONFERRONI_PAPER: CitationEntry = CitationEntry {
 pub const BENJAMINI_HOCHBERG_PAPER: CitationEntry = CitationEntry {
     key: "Benjamini1995fdr",
     method: "Benjamini-Hochberg FDR",
-    short: "Benjamini Y & Hochberg Y (1995), J. R. Stat. Soc. B 57(1):289-300",
+    short: "Benjamini Y & Hochberg Y (1995), J. R. Stat. Soc. Ser. B 57(1):289-300",
     doi: "10.1111/j.2517-6161.1995.tb02031.x",
     bibtex: "\
 @article{Benjamini1995fdr,
   title   = {Controlling the false discovery rate: a practical and powerful approach to multiple testing},
   author  = {Benjamini, Yoav and Hochberg, Yosef},
-  journal = {Journal of the Royal Statistical Society: Series B (Methodological)},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
   volume  = {57},
   number  = {1},
   pages   = {289--300},
@@ -234,6 +234,206 @@ pub const HOTELLING_PCA_PAPER: CitationEntry = CitationEntry {
 }",
 };
 
+/// Broken-stick PCA dimensionality diagnostics (Jackson, 1993).
+pub const JACKSON_BROKEN_STICK_PAPER: CitationEntry = CitationEntry {
+    key: "Jackson1993brokenstick",
+    method: "Broken-stick PCA dimensionality diagnostics",
+    short: "Jackson DA (1993), Ecology 74(8):2204-2214",
+    doi: "10.2307/1939574",
+    bibtex: "\
+@article{Jackson1993brokenstick,
+  title   = {Stopping Rules in Principal Components Analysis: A Comparison of Heuristical and Statistical Approaches},
+  author  = {Jackson, Donald A.},
+  journal = {Ecology},
+  volume  = {74},
+  number  = {8},
+  pages   = {2204--2214},
+  year    = {1993},
+  doi     = {10.2307/1939574},
+  url     = {https://doi.org/10.2307/1939574}
+}",
+};
+
+/// Welch unequal-variance two-sample t-test (Welch, 1947).
+pub const WELCH_TTEST_PAPER: CitationEntry = CitationEntry {
+    key: "Welch1947ttest",
+    method: "Welch two-sample t-test",
+    short: "Welch BL (1947), Biometrika 34(1-2):28-35",
+    doi: "10.1093/biomet/34.1-2.28",
+    bibtex: "\
+@article{Welch1947ttest,
+  title   = {The Generalization of 'Student's' Problem When Several Different Population Variances Are Involved},
+  author  = {Welch, B. L.},
+  journal = {Biometrika},
+  volume  = {34},
+  number  = {1-2},
+  pages   = {28--35},
+  year    = {1947},
+  doi     = {10.1093/biomet/34.1-2.28},
+  url     = {https://doi.org/10.1093/biomet/34.1-2.28}
+}",
+};
+
+/// Mann-Whitney U rank-sum test (Mann & Whitney, 1947).
+pub const MANN_WHITNEY_PAPER: CitationEntry = CitationEntry {
+    key: "Mann1947whitney",
+    method: "Mann-Whitney U test",
+    short: "Mann HB & Whitney DR (1947), Ann. Math. Stat. 18(1):50-60",
+    doi: "10.1214/aoms/1177730491",
+    bibtex: "\
+@article{Mann1947whitney,
+  title   = {On a Test of Whether one of Two Random Variables is Stochastically Larger than the Other},
+  author  = {Mann, H. B. and Whitney, D. R.},
+  journal = {The Annals of Mathematical Statistics},
+  volume  = {18},
+  number  = {1},
+  pages   = {50--60},
+  year    = {1947},
+  doi     = {10.1214/aoms/1177730491},
+  url     = {https://doi.org/10.1214/aoms/1177730491}
+}",
+};
+
+/// Cochran stratified contingency test (Cochran, 1954).
+pub const COCHRAN_1954_PAPER: CitationEntry = CitationEntry {
+    key: "Cochran1954cmh",
+    method: "Cochran stratified contingency test",
+    short: "Cochran WG (1954), Biometrics 10(4):417-451",
+    doi: "10.2307/3001616",
+    bibtex: "\
+@article{Cochran1954cmh,
+  title   = {Some Methods for Strengthening the Common $\\chi^2$ Tests},
+  author  = {Cochran, William G.},
+  journal = {Biometrics},
+  volume  = {10},
+  number  = {4},
+  pages   = {417--451},
+  year    = {1954},
+  doi     = {10.2307/3001616},
+  url     = {https://doi.org/10.2307/3001616}
+}",
+};
+
+/// Mantel-Haenszel stratified test and common odds ratio (Mantel & Haenszel, 1959).
+pub const MANTEL_HAENSZEL_PAPER: CitationEntry = CitationEntry {
+    key: "Mantel1959haenszel",
+    method: "Mantel-Haenszel stratified test & common odds ratio",
+    short: "Mantel N & Haenszel W (1959), JNCI 22(4):719-748",
+    doi: "10.1093/jnci/22.4.719",
+    bibtex: "\
+@article{Mantel1959haenszel,
+  title   = {Statistical Aspects of the Analysis of Data From Retrospective Studies of Disease},
+  author  = {Mantel, Nathan and Haenszel, William},
+  journal = {JNCI: Journal of the National Cancer Institute},
+  volume  = {22},
+  number  = {4},
+  pages   = {719--748},
+  year    = {1959},
+  doi     = {10.1093/jnci/22.4.719},
+  url     = {https://doi.org/10.1093/jnci/22.4.719}
+}",
+};
+
+/// Breslow-Day / Tarone odds-ratio homogeneity test (Tarone, 1985).
+pub const TARONE_HETEROGENEITY_PAPER: CitationEntry = CitationEntry {
+    key: "Tarone1985heterogeneity",
+    method: "Breslow-Day / Tarone odds-ratio homogeneity test",
+    short: "Tarone RE (1985), Biometrika 72(1):91-95",
+    doi: "10.1093/biomet/72.1.91",
+    bibtex: "\
+@article{Tarone1985heterogeneity,
+  title   = {On heterogeneity tests based on efficient scores},
+  author  = {Tarone, Robert E.},
+  journal = {Biometrika},
+  volume  = {72},
+  number  = {1},
+  pages   = {91--95},
+  year    = {1985},
+  doi     = {10.1093/biomet/72.1.91},
+  url     = {https://doi.org/10.1093/biomet/72.1.91}
+}",
+};
+
+/// Rao efficient score test (Rao, 1948).
+pub const RAO_SCORE_PAPER: CitationEntry = CitationEntry {
+    key: "Rao1948score",
+    method: "Rao efficient score test",
+    short: "Rao CR (1948), Math. Proc. Camb. Philos. Soc. 44(1):50-57",
+    doi: "10.1017/S0305004100023987",
+    bibtex: "\
+@article{Rao1948score,
+  title   = {Large sample tests of statistical hypotheses concerning several parameters with applications to problems of estimation},
+  author  = {Radhakrishna Rao, C.},
+  journal = {Mathematical Proceedings of the Cambridge Philosophical Society},
+  volume  = {44},
+  number  = {1},
+  pages   = {50--57},
+  year    = {1948},
+  doi     = {10.1017/S0305004100023987},
+  url     = {https://doi.org/10.1017/S0305004100023987}
+}",
+};
+
+/// PCA stratification correction for association studies (Price et al., 2006).
+pub const PRICE_PCA_GWAS_PAPER: CitationEntry = CitationEntry {
+    key: "Price2006eigenstrat",
+    method: "PCA stratification adjustment for association testing",
+    short: "Price AL et al. (2006), Nat. Genet. 38(8):904-909",
+    doi: "10.1038/ng1847",
+    bibtex: "\
+@article{Price2006eigenstrat,
+  title   = {Principal components analysis corrects for stratification in genome-wide association studies},
+  author  = {Price, Alkes L. and Patterson, Nick J. and Plenge, Robert M. and Weinblatt, Michael E. and Shadick, Nancy A. and Reich, David},
+  journal = {Nature Genetics},
+  volume  = {38},
+  number  = {8},
+  pages   = {904--909},
+  year    = {2006},
+  doi     = {10.1038/ng1847},
+  url     = {https://doi.org/10.1038/ng1847}
+}",
+};
+
+/// Expectation-Maximization algorithm (Dempster, Laird & Rubin, 1977).
+pub const DEMPSTER_EM_PAPER: CitationEntry = CitationEntry {
+    key: "Dempster1977em",
+    method: "Expectation-Maximization (EM) algorithm",
+    short: "Dempster AP, Laird NM & Rubin DB (1977), J. R. Stat. Soc. Ser. B 39(1):1-22",
+    doi: "10.1111/j.2517-6161.1977.tb01600.x",
+    bibtex: "\
+@article{Dempster1977em,
+  title   = {Maximum Likelihood from Incomplete Data Via the {EM} Algorithm},
+  author  = {Dempster, A. P. and Laird, N. M. and Rubin, D. B.},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume  = {39},
+  number  = {1},
+  pages   = {1--22},
+  year    = {1977},
+  doi     = {10.1111/j.2517-6161.1977.tb01600.x},
+  url     = {https://doi.org/10.1111/j.2517-6161.1977.tb01600.x}
+}",
+};
+
+/// Aggregated Cauchy Association Test / ACAT (Liu & Xie, 2020).
+pub const LIU_XIE_ACAT_PAPER: CitationEntry = CitationEntry {
+    key: "Liu2020acat",
+    method: "Cauchy Combination Test (ACAT)",
+    short: "Liu Y & Xie J (2020), J. Am. Stat. Assoc. 115(529):393-402",
+    doi: "10.1080/01621459.2018.1554485",
+    bibtex: "\
+@article{Liu2020acat,
+  title   = {Cauchy Combination Test: A Powerful Test With Analytic p-Value Calculation Under Arbitrary Dependency Structures},
+  author  = {Liu, Yaowu and Xie, Jun},
+  journal = {Journal of the American Statistical Association},
+  volume  = {115},
+  number  = {529},
+  pages   = {393--402},
+  year    = {2020},
+  doi     = {10.1080/01621459.2018.1554485},
+  url     = {https://doi.org/10.1080/01621459.2018.1554485}
+}",
+};
+
 /// All peer-reviewed references known to the `rsx` citation registry.
 pub const ALL_CITATIONS: &[&CitationEntry] = &[
     &RSX_PAPER,
@@ -246,7 +446,33 @@ pub const ALL_CITATIONS: &[&CitationEntry] = &[
     &KASS_RAFTERY_BAYES_PAPER,
     &LI_MINIMAP2_PAPER,
     &HOTELLING_PCA_PAPER,
+    &JACKSON_BROKEN_STICK_PAPER,
+    &WELCH_TTEST_PAPER,
+    &MANN_WHITNEY_PAPER,
+    &COCHRAN_1954_PAPER,
+    &MANTEL_HAENSZEL_PAPER,
+    &TARONE_HETEROGENEITY_PAPER,
+    &RAO_SCORE_PAPER,
+    &PRICE_PCA_GWAS_PAPER,
+    &DEMPSTER_EM_PAPER,
+    &LIU_XIE_ACAT_PAPER,
 ];
+
+/// Return `true` when universal Meerkat / `rsx` opt-out environment variables
+/// suppress runtime citation notices (`RSX_NO_CITE`, `NO_CITE`, `RG_NO_CITE`).
+pub fn citations_suppressed_by_env() -> bool {
+    for var in ["RSX_NO_CITE", "NO_CITE", "RG_NO_CITE"] {
+        if let Ok(val) = std::env::var(var)
+            && matches!(
+                val.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        {
+            return true;
+        }
+    }
+    false
+}
 
 fn push_unique(entries: &mut Vec<&'static CitationEntry>, entry: &'static CitationEntry) {
     if !entries.iter().any(|existing| existing.key == entry.key) {
@@ -346,7 +572,15 @@ pub fn for_methods(
     let cmd = command.to_ascii_lowercase();
     let is_radsex_workflow = matches!(
         cmd.as_str(),
-        "process" | "distrib" | "signif" | "triage" | "freq" | "depth" | "map" | "subset"
+        "process"
+            | "distrib"
+            | "signif"
+            | "triage"
+            | "freq"
+            | "depth"
+            | "map"
+            | "subset"
+            | "discover"
     );
     if is_radsex_workflow {
         push_unique(&mut entries, &RADSEX_PAPER);
@@ -358,14 +592,43 @@ pub fn for_methods(
     if let Some(corr) = correction {
         push_correction_citation(&mut entries, corr);
     }
-    if bayes || cmd == "triage" {
+    if bayes || matches!(cmd.as_str(), "triage" | "dosage" | "sexcheck" | "windows") {
         push_unique(&mut entries, &KASS_RAFTERY_BAYES_PAPER);
     }
-    if cmd == "map" {
-        push_unique(&mut entries, &LI_MINIMAP2_PAPER);
-    }
-    if cmd == "pca" {
-        push_unique(&mut entries, &HOTELLING_PCA_PAPER);
+    match cmd.as_str() {
+        "map" => push_unique(&mut entries, &LI_MINIMAP2_PAPER),
+        "pca" => {
+            push_unique(&mut entries, &HOTELLING_PCA_PAPER);
+            push_unique(&mut entries, &JACKSON_BROKEN_STICK_PAPER);
+        }
+        "dosage" => {
+            push_unique(&mut entries, &WELCH_TTEST_PAPER);
+            push_unique(&mut entries, &MANN_WHITNEY_PAPER);
+            push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
+        }
+        "cmh" => {
+            push_unique(&mut entries, &COCHRAN_1954_PAPER);
+            push_unique(&mut entries, &MANTEL_HAENSZEL_PAPER);
+            push_unique(&mut entries, &TARONE_HETEROGENEITY_PAPER);
+            push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
+        }
+        "assoc" => {
+            push_unique(&mut entries, &RAO_SCORE_PAPER);
+            push_unique(&mut entries, &HOTELLING_PCA_PAPER);
+            push_unique(&mut entries, &PRICE_PCA_GWAS_PAPER);
+            push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
+        }
+        "sexcheck" => {
+            push_unique(&mut entries, &DEMPSTER_EM_PAPER);
+        }
+        "windows" => {
+            push_unique(&mut entries, &LIU_XIE_ACAT_PAPER);
+        }
+        "alleles" => {
+            push_unique(&mut entries, &FISHER_EXACT_PAPER);
+            push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
+        }
+        _ => {}
     }
 
     let mut label = cmd;
@@ -418,7 +681,7 @@ impl CitationSet {
         out.push_str(
             "BibTeX: run `rsx cite --format bibtex` or pass `--write-citations run.bib`.\n",
         );
-        out.push_str("Suppress this notice with `--no-cite` or `RSX_NO_CITE=1`.\n");
+        out.push_str("Suppress this notice with `--no-cite` or `RSX_NO_CITE=1` (`NO_CITE=1`).\n");
         out.push_str("------------------------------------------------------------------------\n");
         out
     }
@@ -569,7 +832,14 @@ mod tests {
             components: None,
         }));
         let pca_keys: Vec<&str> = pca.entries.iter().map(|e| e.key).collect();
-        assert_eq!(pca_keys, vec![RSX_PAPER.key, HOTELLING_PCA_PAPER.key]);
+        assert_eq!(
+            pca_keys,
+            vec![
+                RSX_PAPER.key,
+                HOTELLING_PCA_PAPER.key,
+                JACKSON_BROKEN_STICK_PAPER.key,
+            ]
+        );
 
         let merge = for_command_profile(&CommandProfile::Merge(MergeProfile {
             input_files: vec!["a.tsv".into()],
@@ -589,5 +859,42 @@ mod tests {
             assert!(bib.contains(entry.key), "missing key {}", entry.key);
             assert!(bib.contains(entry.doi), "missing doi {}", entry.doi);
         }
+    }
+
+    #[test]
+    fn novel_commands_resolve_exact_method_citations() {
+        let dosage = for_methods("dosage", None, None, false);
+        let dosage_keys: Vec<&str> = dosage.entries.iter().map(|e| e.key).collect();
+        assert!(dosage_keys.contains(&WELCH_TTEST_PAPER.key));
+        assert!(dosage_keys.contains(&MANN_WHITNEY_PAPER.key));
+        assert!(dosage_keys.contains(&KASS_RAFTERY_BAYES_PAPER.key));
+        assert!(dosage_keys.contains(&BENJAMINI_HOCHBERG_PAPER.key));
+
+        let cmh = for_methods("cmh", None, None, false);
+        let cmh_keys: Vec<&str> = cmh.entries.iter().map(|e| e.key).collect();
+        assert!(cmh_keys.contains(&COCHRAN_1954_PAPER.key));
+        assert!(cmh_keys.contains(&MANTEL_HAENSZEL_PAPER.key));
+        assert!(cmh_keys.contains(&TARONE_HETEROGENEITY_PAPER.key));
+
+        let assoc = for_methods("assoc", None, None, false);
+        let assoc_keys: Vec<&str> = assoc.entries.iter().map(|e| e.key).collect();
+        assert!(assoc_keys.contains(&RAO_SCORE_PAPER.key));
+        assert!(assoc_keys.contains(&PRICE_PCA_GWAS_PAPER.key));
+        assert!(assoc_keys.contains(&HOTELLING_PCA_PAPER.key));
+
+        let sexcheck = for_methods("sexcheck", None, None, false);
+        let sx_keys: Vec<&str> = sexcheck.entries.iter().map(|e| e.key).collect();
+        assert!(sx_keys.contains(&DEMPSTER_EM_PAPER.key));
+        assert!(sx_keys.contains(&KASS_RAFTERY_BAYES_PAPER.key));
+
+        let windows = for_methods("windows", None, None, false);
+        let w_keys: Vec<&str> = windows.entries.iter().map(|e| e.key).collect();
+        assert!(w_keys.contains(&LIU_XIE_ACAT_PAPER.key));
+        assert!(w_keys.contains(&KASS_RAFTERY_BAYES_PAPER.key));
+
+        let alleles = for_methods("alleles", None, None, false);
+        let a_keys: Vec<&str> = alleles.entries.iter().map(|e| e.key).collect();
+        assert!(a_keys.contains(&FISHER_EXACT_PAPER.key));
+        assert!(a_keys.contains(&BENJAMINI_HOCHBERG_PAPER.key));
     }
 }

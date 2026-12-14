@@ -1,0 +1,410 @@
+# Method-aware scholarly citation registry for rsx-rs.
+# Single source of truth consumed by TurtleTech-ehf/meerkat (scholarly DOI
+# tracking with own=true, plus `meerkat check-cite`) and audited via OokCite.
+schema_version = 1
+
+[meta]
+software = "rsx"
+slug = "rsx"
+env_disable = "RSX_NO_CITE"
+bibtex_filename = "rsx_citations.bib"
+banner_header = "If these results are used in a publication, please cite:"
+
+[[entries]]
+key = "rsx_paper"
+label = "rsx toolkit"
+doi = "10.1186/s12859-026-06628-4"
+citation = "Goswami R & Goswami R (2026), BMC Bioinformatics"
+own = true
+always = true
+trigger = "All rsx runs"
+bibtex = """@article{goswamiRsxHighperformanceStreaming2026,
+  title         = {rsx: a high-performance streaming toolkit for {RAD-seq} sex determination},
+  author        = {Goswami, Rohit and Goswami, Ruhila},
+  year          = {2026},
+  month         = sep,
+  journal       = {BMC Bioinformatics},
+  publisher     = {BioMed Central},
+  doi           = {10.1186/s12859-026-06628-4},
+  url           = {https://doi.org/10.1186/s12859-026-06628-4},
+  eprint        = {2606.06434},
+  archivePrefix = {arXiv},
+  primaryClass  = {q-bio.GN}
+}"""
+
+[[entries]]
+key = "radsex_workflow"
+label = "RADSex workflow"
+doi = "10.1111/1755-0998.13360"
+citation = "Feron R et al. (2021), Mol. Ecol. Resour."
+own = false
+always = false
+trigger = "process, distrib, signif, triage, freq, depth, map, subset, discover"
+bibtex = """@article{Feron2021radsex,
+  title   = {{RADSex}: a computational workflow to study sex determination using restriction site-associated {DNA} sequencing data},
+  author  = {Feron, Romain and Pan, Qiaowei and Wen, Ming and Imarazene, Boudjema and Jouanno, Elodie and Anderson, Jennifer and Herpin, Amaury and Journot, Laurent and Parrinello, Hugues and Klopp, Christophe and Kottler, Verena A. and Roco, Alvaro S. and Du, Kang and Kneitz, Susanne and Adolfi, Mateus and Wilson, Catherine A. and McCluskey, Braedan and Amores, Angel and Desvignes, Thomas and Goetz, Frederick W. and Takanashi, Asako and Kawaguchi, Mari and Detrich, H. William and Oliveira, Marcos A. and N{\\'o}brega, Rafael H. and Sakamoto, Takashi and Nakamoto, Masatoshi and Wargelius, Anna and Karlsen, {\\O}rjan and Wang, Zhongwei and St{\\\"o}ck, Matthias and Waterhouse, Robert M. and Braasch, Ingo and Postlethwait, John H. and Schartl, Manfred and Guiguen, Yann},
+  journal = {Molecular Ecology Resources},
+  year    = {2021},
+  doi     = {10.1111/1755-0998.13360},
+  url     = {https://doi.org/10.1111/1755-0998.13360}
+}"""
+
+[[entries]]
+key = "yates_chisq"
+label = "Yates-corrected chi-squared test"
+doi = "10.2307/2983604"
+citation = "Yates F (1934), J. R. Stat. Soc. Ser. B 1(2):217-235"
+own = false
+always = false
+trigger = "--test chisq"
+bibtex = """@article{Yates1934chisq,
+  title   = {Contingency tables involving small numbers and the $\\chi^2$ test},
+  author  = {Yates, Frank},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume  = {1},
+  number  = {2},
+  pages   = {217--235},
+  year    = {1934},
+  doi     = {10.2307/2983604},
+  url     = {https://doi.org/10.2307/2983604}
+}"""
+
+[[entries]]
+key = "fisher_exact"
+label = "Fisher's exact test"
+doi = "10.2307/2340521"
+citation = "Fisher RA (1922), J. R. Stat. Soc. 85(1):87-94"
+own = false
+always = false
+trigger = "--test fisher, alleles"
+bibtex = """@article{Fisher1922exact,
+  title   = {On the interpretation of $\\chi^2$ from contingency tables, and the calculation of {P}},
+  author  = {Fisher, Ronald A.},
+  journal = {Journal of the Royal Statistical Society},
+  volume  = {85},
+  number  = {1},
+  pages   = {87--94},
+  year    = {1922},
+  doi     = {10.2307/2340521},
+  url     = {https://doi.org/10.2307/2340521}
+}"""
+
+[[entries]]
+key = "woolf_gtest"
+label = "Log-likelihood ratio G-test"
+doi = "10.1111/j.1469-1809.1972.tb00293.x"
+citation = "Woolf B (1957), Ann. Hum. Genet. 21(4):397-409"
+own = false
+always = false
+trigger = "--test gtest"
+bibtex = """@article{Woolf1957gtest,
+  title   = {The log likelihood ratio test (the {G}-test)},
+  author  = {Woolf, Barnet},
+  journal = {Annals of Human Genetics},
+  volume  = {21},
+  number  = {4},
+  pages   = {397--409},
+  year    = {1957},
+  doi     = {10.1111/j.1469-1809.1972.tb00293.x},
+  url     = {https://doi.org/10.1111/j.1469-1809.1972.tb00293.x}
+}"""
+
+[[entries]]
+key = "dunn_bonferroni"
+label = "Bonferroni correction"
+doi = "10.1080/01621459.1961.10482090"
+citation = "Dunn OJ (1961), J. Am. Stat. Assoc. 56(293):52-64"
+own = false
+always = false
+trigger = "--correction bonferroni"
+bibtex = """@article{Dunn1961bonferroni,
+  title   = {Multiple comparisons among means},
+  author  = {Dunn, Olive Jean},
+  journal = {Journal of the American Statistical Association},
+  volume  = {56},
+  number  = {293},
+  pages   = {52--64},
+  year    = {1961},
+  doi     = {10.1080/01621459.1961.10482090},
+  url     = {https://doi.org/10.1080/01621459.1961.10482090}
+}"""
+
+[[entries]]
+key = "benjamini_hochberg_fdr"
+label = "Benjamini-Hochberg FDR"
+doi = "10.1111/j.2517-6161.1995.tb02031.x"
+citation = "Benjamini Y & Hochberg Y (1995), J. R. Stat. Soc. Ser. B 57(1):289-300"
+own = false
+always = false
+trigger = "--correction fdr, dosage, cmh, assoc, alleles"
+bibtex = """@article{Benjamini1995fdr,
+  title   = {Controlling the false discovery rate: a practical and powerful approach to multiple testing},
+  author  = {Benjamini, Yoav and Hochberg, Yosef},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume  = {57},
+  number  = {1},
+  pages   = {289--300},
+  year    = {1995},
+  doi     = {10.1111/j.2517-6161.1995.tb02031.x},
+  url     = {https://doi.org/10.1111/j.2517-6161.1995.tb02031.x}
+}"""
+
+[[entries]]
+key = "kass_raftery_bayes"
+label = "Bayesian marker evidence (Bayes factors)"
+doi = "10.1080/01621459.1995.10476572"
+citation = "Kass RE & Raftery AE (1995), J. Am. Stat. Assoc. 90(430):773-795"
+own = false
+always = false
+trigger = "--bayes, triage, dosage, sexcheck, windows"
+bibtex = """@article{Kass1995bayes,
+  title   = {Bayes factors},
+  author  = {Kass, Robert E. and Raftery, Adrian E.},
+  journal = {Journal of the American Statistical Association},
+  volume  = {90},
+  number  = {430},
+  pages   = {773--795},
+  year    = {1995},
+  doi     = {10.1080/01621459.1995.10476572},
+  url     = {https://doi.org/10.1080/01621459.1995.10476572}
+}"""
+
+[[entries]]
+key = "li_minimap2"
+label = "minimap2 genome alignment"
+doi = "10.1093/bioinformatics/bty191"
+citation = "Li H (2018), Bioinformatics 34(18):3094-3100"
+own = false
+always = false
+trigger = "map"
+bibtex = """@article{Li2018minimap2,
+  title   = {Minimap2: pairwise alignment for nucleotide sequences},
+  author  = {Li, Heng},
+  journal = {Bioinformatics},
+  volume  = {34},
+  number  = {18},
+  pages   = {3094--3100},
+  year    = {2018},
+  doi     = {10.1093/bioinformatics/bty191},
+  url     = {https://doi.org/10.1093/bioinformatics/bty191}
+}"""
+
+[[entries]]
+key = "hotelling_pca"
+label = "Principal component analysis"
+doi = "10.1037/h0071325"
+citation = "Hotelling H (1933), J. Educ. Psychol. 24(6):417-441"
+own = false
+always = false
+trigger = "pca, assoc"
+bibtex = """@article{Hotelling1933pca,
+  title   = {Analysis of a complex of statistical variables into principal components},
+  author  = {Hotelling, Harold},
+  journal = {Journal of Educational Psychology},
+  volume  = {24},
+  number  = {6},
+  pages   = {417--441},
+  year    = {1933},
+  doi     = {10.1037/h0071325},
+  url     = {https://doi.org/10.1037/h0071325}
+}"""
+
+[[entries]]
+key = "jackson_broken_stick"
+label = "Broken-stick PCA dimensionality diagnostics"
+doi = "10.2307/1939574"
+citation = "Jackson DA (1993), Ecology 74(8):2204-2214"
+own = false
+always = false
+trigger = "pca"
+bibtex = """@article{Jackson1993brokenstick,
+  title   = {Stopping Rules in Principal Components Analysis: A Comparison of Heuristical and Statistical Approaches},
+  author  = {Jackson, Donald A.},
+  journal = {Ecology},
+  volume  = {74},
+  number  = {8},
+  pages   = {2204--2214},
+  year    = {1993},
+  doi     = {10.2307/1939574},
+  url     = {https://doi.org/10.2307/1939574}
+}"""
+
+[[entries]]
+key = "welch_ttest"
+label = "Welch two-sample t-test"
+doi = "10.1093/biomet/34.1-2.28"
+citation = "Welch BL (1947), Biometrika 34(1-2):28-35"
+own = false
+always = false
+trigger = "dosage"
+bibtex = """@article{Welch1947ttest,
+  title   = {The Generalization of 'Student's' Problem When Several Different Population Variances Are Involved},
+  author  = {Welch, B. L.},
+  journal = {Biometrika},
+  volume  = {34},
+  number  = {1-2},
+  pages   = {28--35},
+  year    = {1947},
+  doi     = {10.1093/biomet/34.1-2.28},
+  url     = {https://doi.org/10.1093/biomet/34.1-2.28}
+}"""
+
+[[entries]]
+key = "mann_whitney_u"
+label = "Mann-Whitney U test"
+doi = "10.1214/aoms/1177730491"
+citation = "Mann HB & Whitney DR (1947), Ann. Math. Stat. 18(1):50-60"
+own = false
+always = false
+trigger = "dosage"
+bibtex = """@article{Mann1947whitney,
+  title   = {On a Test of Whether one of Two Random Variables is Stochastically Larger than the Other},
+  author  = {Mann, H. B. and Whitney, D. R.},
+  journal = {The Annals of Mathematical Statistics},
+  volume  = {18},
+  number  = {1},
+  pages   = {50--60},
+  year    = {1947},
+  doi     = {10.1214/aoms/1177730491},
+  url     = {https://doi.org/10.1214/aoms/1177730491}
+}"""
+
+[[entries]]
+key = "cochran_1954"
+label = "Cochran stratified contingency test"
+doi = "10.2307/3001616"
+citation = "Cochran WG (1954), Biometrics 10(4):417-451"
+own = false
+always = false
+trigger = "cmh"
+bibtex = """@article{Cochran1954cmh,
+  title   = {Some Methods for Strengthening the Common $\\chi^2$ Tests},
+  author  = {Cochran, William G.},
+  journal = {Biometrics},
+  volume  = {10},
+  number  = {4},
+  pages   = {417--451},
+  year    = {1954},
+  doi     = {10.2307/3001616},
+  url     = {https://doi.org/10.2307/3001616}
+}"""
+
+[[entries]]
+key = "mantel_haenszel"
+label = "Mantel-Haenszel stratified test & common odds ratio"
+doi = "10.1093/jnci/22.4.719"
+citation = "Mantel N & Haenszel W (1959), JNCI 22(4):719-748"
+own = false
+always = false
+trigger = "cmh"
+bibtex = """@article{Mantel1959haenszel,
+  title   = {Statistical Aspects of the Analysis of Data From Retrospective Studies of Disease},
+  author  = {Mantel, Nathan and Haenszel, William},
+  journal = {JNCI: Journal of the National Cancer Institute},
+  volume  = {22},
+  number  = {4},
+  pages   = {719--748},
+  year    = {1959},
+  doi     = {10.1093/jnci/22.4.719},
+  url     = {https://doi.org/10.1093/jnci/22.4.719}
+}"""
+
+[[entries]]
+key = "tarone_heterogeneity"
+label = "Breslow-Day / Tarone odds-ratio homogeneity test"
+doi = "10.1093/biomet/72.1.91"
+citation = "Tarone RE (1985), Biometrika 72(1):91-95"
+own = false
+always = false
+trigger = "cmh"
+bibtex = """@article{Tarone1985heterogeneity,
+  title   = {On heterogeneity tests based on efficient scores},
+  author  = {Tarone, Robert E.},
+  journal = {Biometrika},
+  volume  = {72},
+  number  = {1},
+  pages   = {91--95},
+  year    = {1985},
+  doi     = {10.1093/biomet/72.1.91},
+  url     = {https://doi.org/10.1093/biomet/72.1.91}
+}"""
+
+[[entries]]
+key = "rao_score"
+label = "Rao efficient score test"
+doi = "10.1017/S0305004100023987"
+citation = "Rao CR (1948), Math. Proc. Camb. Philos. Soc. 44(1):50-57"
+own = false
+always = false
+trigger = "assoc"
+bibtex = """@article{Rao1948score,
+  title   = {Large sample tests of statistical hypotheses concerning several parameters with applications to problems of estimation},
+  author  = {Radhakrishna Rao, C.},
+  journal = {Mathematical Proceedings of the Cambridge Philosophical Society},
+  volume  = {44},
+  number  = {1},
+  pages   = {50--57},
+  year    = {1948},
+  doi     = {10.1017/S0305004100023987},
+  url     = {https://doi.org/10.1017/S0305004100023987}
+}"""
+
+[[entries]]
+key = "price_pca_gwas"
+label = "PCA stratification adjustment for association testing"
+doi = "10.1038/ng1847"
+citation = "Price AL et al. (2006), Nat. Genet. 38(8):904-909"
+own = false
+always = false
+trigger = "assoc"
+bibtex = """@article{Price2006eigenstrat,
+  title   = {Principal components analysis corrects for stratification in genome-wide association studies},
+  author  = {Price, Alkes L. and Patterson, Nick J. and Plenge, Robert M. and Weinblatt, Michael E. and Shadick, Nancy A. and Reich, David},
+  journal = {Nature Genetics},
+  volume  = {38},
+  number  = {8},
+  pages   = {904--909},
+  year    = {2006},
+  doi     = {10.1038/ng1847},
+  url     = {https://doi.org/10.1038/ng1847}
+}"""
+
+[[entries]]
+key = "dempster_em"
+label = "Expectation-Maximization (EM) algorithm"
+doi = "10.1111/j.2517-6161.1977.tb01600.x"
+citation = "Dempster AP, Laird NM & Rubin DB (1977), J. R. Stat. Soc. Ser. B 39(1):1-22"
+own = false
+always = false
+trigger = "sexcheck"
+bibtex = """@article{Dempster1977em,
+  title   = {Maximum Likelihood from Incomplete Data Via the {EM} Algorithm},
+  author  = {Dempster, A. P. and Laird, N. M. and Rubin, D. B.},
+  journal = {Journal of the Royal Statistical Society Series B: Statistical Methodology},
+  volume  = {39},
+  number  = {1},
+  pages   = {1--22},
+  year    = {1977},
+  doi     = {10.1111/j.2517-6161.1977.tb01600.x},
+  url     = {https://doi.org/10.1111/j.2517-6161.1977.tb01600.x}
+}"""
+
+[[entries]]
+key = "liu_xie_acat"
+label = "Cauchy Combination Test (ACAT)"
+doi = "10.1080/01621459.2018.1554485"
+citation = "Liu Y & Xie J (2020), J. Am. Stat. Assoc. 115(529):393-402"
+own = false
+always = false
+trigger = "windows"
+bibtex = """@article{Liu2020acat,
+  title   = {Cauchy Combination Test: A Powerful Test With Analytic p-Value Calculation Under Arbitrary Dependency Structures},
+  author  = {Liu, Yaowu and Xie, Jun},
+  journal = {Journal of the American Statistical Association},
+  volume  = {115},
+  number  = {529},
+  pages   = {393--402},
+  year    = {2020},
+  doi     = {10.1080/01621459.2018.1554485},
+  url     = {https://doi.org/10.1080/01621459.2018.1554485}
+}"""

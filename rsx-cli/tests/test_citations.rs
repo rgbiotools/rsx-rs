@@ -116,6 +116,69 @@ fn no_cite_flag_and_env_var_suppress_notice() {
     assert!(with_env.status.success());
     let stderr2 = String::from_utf8_lossy(&with_env.stderr);
     assert!(!stderr2.contains("rsx citation notice"), "{stderr2}");
+
+    let out3 = dir.path().join("freq3.tsv");
+    let with_universal_no_cite = rsx()
+        .env_remove("RSX_NO_CITE")
+        .env("NO_CITE", "1")
+        .args([
+            "freq",
+            "-t",
+            markers.to_str().unwrap(),
+            "-o",
+            out3.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(with_universal_no_cite.status.success());
+    let stderr3 = String::from_utf8_lossy(&with_universal_no_cite.stderr);
+    assert!(!stderr3.contains("rsx citation notice"), "{stderr3}");
+}
+
+#[test]
+fn novel_subcommands_emit_method_specific_citations_and_bib() {
+    let dir = tempfile::tempdir().unwrap();
+    let (markers, popmap) = write_panel(dir.path());
+    let out = dir.path().join("dosage.tsv");
+    let bib = dir.path().join("dosage.bib");
+
+    let output = rsx()
+        .env_remove("RSX_NO_CITE")
+        .env_remove("NO_CITE")
+        .env_remove("RG_NO_CITE")
+        .args([
+            "dosage",
+            "-t",
+            markers.to_str().unwrap(),
+            "-p",
+            popmap.to_str().unwrap(),
+            "-o",
+            out.to_str().unwrap(),
+            "-G",
+            "M,F",
+            "--all",
+            "--write-citations",
+            bib.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Welch two-sample t-test"), "{stderr}");
+    assert!(stderr.contains("10.1093/biomet/34.1-2.28"), "{stderr}");
+
+    let bib_text = fs::read_to_string(&bib).unwrap();
+    assert!(bib_text.contains("@article{Welch1947ttest"));
+    assert!(bib_text.contains("@article{Mann1947whitney"));
+    assert!(bib_text.contains("@article{Benjamini1995fdr"));
+
+    let windows_cite = rsx()
+        .args(["cite", "--command", "windows", "--format", "bibtex"])
+        .output()
+        .unwrap();
+    assert!(windows_cite.status.success());
+    let w_stdout = String::from_utf8_lossy(&windows_cite.stdout);
+    assert!(w_stdout.contains("@article{Liu2020acat"), "{w_stdout}");
 }
 
 #[test]

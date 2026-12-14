@@ -82,10 +82,17 @@ fn mcp_handshake_lists_tools_resources_and_prompts() {
     assert_eq!(responses[1]["result"], json!({}));
 
     let tools = responses[2]["result"]["tools"].as_array().unwrap();
-    assert!(tools.len() >= 10);
+    assert!(tools.len() >= 17);
     assert!(tools.iter().any(|t| t["name"] == "rsx_version"));
     assert!(tools.iter().any(|t| t["name"] == "rsx_run_triage"));
     assert!(tools.iter().any(|t| t["name"] == "rsx_run_pca"));
+    assert!(tools.iter().any(|t| t["name"] == "rsx_run_dosage"));
+    assert!(tools.iter().any(|t| t["name"] == "rsx_run_cmh"));
+    assert!(tools.iter().any(|t| t["name"] == "rsx_run_assoc"));
+    assert!(tools.iter().any(|t| t["name"] == "rsx_run_sexcheck"));
+    assert!(tools.iter().any(|t| t["name"] == "rsx_run_windows"));
+    assert!(tools.iter().any(|t| t["name"] == "rsx_run_alleles"));
+    assert!(tools.iter().any(|t| t["name"] == "rsx_run_discover"));
 
     let resources = responses[3]["result"]["resources"].as_array().unwrap();
     assert!(resources.iter().any(|r| r["uri"] == "rsx://docs/eessi-hpc"));

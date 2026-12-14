@@ -30,7 +30,8 @@ mod repro_archive;
 rsx builds a marker depth table from demultiplexed RAD-seq reads and tests \
 markers for association with two groups named in a population map. The \
 commands follow RADSex (process, distrib, signif, freq, depth, map, subset) \
-and add merge, pca, and triage.\n\
+and add merge, pca, triage, dosage, cmh, assoc, sexcheck, windows, alleles, \
+and discover.\n\
 \n\
 --profile loads a schema_version = 1 TOML file. Flags typed on the command \
 line override the profile. --write-hydrated-profile writes the values the \
@@ -59,7 +60,7 @@ struct Cli {
     /// Write a BibTeX (.bib) file for the exact methods used in this run
     #[arg(long, global = true, value_name = "FILE")]
     write_citations: Option<String>,
-    /// Suppress the method-specific citation notice printed to stderr (or set RSX_NO_CITE=1)
+    /// Suppress the method-specific citation notice printed to stderr (or set RSX_NO_CITE=1 / NO_CITE=1)
     #[arg(long, global = true)]
     no_cite: bool,
     #[command(subcommand)]
@@ -707,12 +708,337 @@ Creates OUTPUT_DIR and writes:
         backend: String,
     },
 
+    /// Detect X/Z 2:1 depth-ratio and hemizygous sex-linked markers.
+    #[command(after_help = "\
+Library-size normalizes read depths across autosomal-like markers and tests
+every shared marker for 2:1 vs 1:1 dosage differences using Welch's t-test,
+tie-corrected Mann-Whitney U, and an overdispersion-adjusted 2:1 dosage log-BF.")]
+    Dosage {
+        /// Marker depth table from `process`
+        #[arg(short = 't', long = "markers-table", value_name = "FILE")]
+        markers_table: String,
+        /// Population map (two tab-separated columns: individual, group)
+        #[arg(short = 'p', long = "popmap", value_name = "FILE")]
+        popmap: String,
+        /// Dosage results TSV to write
+        #[arg(short = 'o', long = "output-file", value_name = "FILE")]
+        output_file: String,
+        /// Depth at or above which an individual counts as carrying the marker
+        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        min_depth: u16,
+        /// Minimum fraction of individuals carrying a marker to test for dosage
+        #[arg(
+            short = 'f',
+            long = "min-frequency",
+            default_value = "0.25",
+            value_name = "F"
+        )]
+        min_frequency: f32,
+        /// BH FDR q-value threshold for calling significant dosage differences
+        #[arg(
+            short = 'q',
+            long = "q-threshold",
+            default_value = "0.05",
+            value_name = "Q"
+        )]
+        q_threshold: f64,
+        /// Minimum |log2FC| required for 2:1 hemizygous classification (default 0.65)
+        #[arg(long = "min-abs-log2fc", default_value = "0.65", value_name = "X")]
+        min_abs_log2fc: f64,
+        /// Emit every tested marker (default emits significant/non-autosomal rows)
+        #[arg(long = "all")]
+        emit_all: bool,
+        /// Exactly two group names, comma-separated, for example F,M
+        #[arg(
+            short = 'G',
+            long = "groups",
+            value_delimiter = ',',
+            value_name = "A,B"
+        )]
+        groups: Option<Vec<String>>,
+    },
+
+    /// Population-stratified Cochran-Mantel-Haenszel + Breslow-Day homogeneity test.
+    #[command(after_help = "\
+Eliminates Simpson's-paradox confounding across subpopulations while flagging
+population-specific sex-chromosome turnover via the Breslow-Day test.
+Accepts a 3-column popmap (individual, group, stratum) or a 2-column popmap
+paired with --strata <FILE>.")]
+    Cmh {
+        /// Marker depth table from `process`
+        #[arg(short = 't', long = "markers-table", value_name = "FILE")]
+        markers_table: String,
+        /// Population map (3-col individual,group,stratum or 2-col with --strata)
+        #[arg(short = 'p', long = "popmap", value_name = "FILE")]
+        popmap: String,
+        /// Optional separate 2-column TSV mapping individual -> stratum
+        #[arg(long = "strata", value_name = "FILE")]
+        strata: Option<String>,
+        /// CMH results TSV to write
+        #[arg(short = 'o', long = "output-file", value_name = "FILE")]
+        output_file: String,
+        /// Depth at or above which an individual counts as carrying the marker
+        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        min_depth: u16,
+        /// BH FDR q-value threshold for significant CMH markers
+        #[arg(
+            short = 'q',
+            long = "q-threshold",
+            default_value = "0.05",
+            value_name = "Q"
+        )]
+        q_threshold: f64,
+        /// Breslow-Day p-value threshold for flagging heterogeneous effects across strata
+        #[arg(
+            long = "heterogeneity-threshold",
+            default_value = "0.01",
+            value_name = "P"
+        )]
+        heterogeneity_threshold: f64,
+        /// Disable Yates continuity correction on the CMH statistic
+        #[arg(long = "no-continuity")]
+        no_continuity: bool,
+        /// Emit every tested marker
+        #[arg(long = "all")]
+        emit_all: bool,
+        /// Exactly two group names, comma-separated, for example M,F
+        #[arg(
+            short = 'G',
+            long = "groups",
+            value_delimiter = ',',
+            value_name = "A,B"
+        )]
+        groups: Option<Vec<String>>,
+    },
+
+    /// Population-structure-adjusted Rao score test using leading PCs or covariates.
+    #[command(after_help = "\
+Fits the null logistic model sex ~ 1 + PC1 + ... + PCk once via IRLS and tests
+every marker in O(nnz * p) bitset operations, removing continuous population
+structure confounding without discrete stratum labels.")]
+    Assoc {
+        /// Marker depth table from `process`
+        #[arg(short = 't', long = "markers-table", value_name = "FILE")]
+        markers_table: String,
+        /// Population map (two tab-separated columns: individual, group)
+        #[arg(short = 'p', long = "popmap", value_name = "FILE")]
+        popmap: String,
+        /// Association results TSV to write
+        #[arg(short = 'o', long = "output-file", value_name = "FILE")]
+        output_file: String,
+        /// Optional external numeric covariates TSV (individual<TAB>cov1<TAB>...)
+        #[arg(long = "covariates", value_name = "FILE")]
+        covariates: Option<String>,
+        /// Number of leading PCs computed via streaming PCA when --covariates is omitted
+        #[arg(long = "pcs", default_value = "3", value_name = "K")]
+        n_pcs: usize,
+        /// Depth at or above which an individual counts as carrying the marker
+        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        min_depth: u16,
+        /// Test continuous log1p(depth) instead of binary presence/absence
+        #[arg(long = "use-depth")]
+        use_depth: bool,
+        /// BH FDR q-value threshold
+        #[arg(
+            short = 'q',
+            long = "q-threshold",
+            default_value = "0.05",
+            value_name = "Q"
+        )]
+        q_threshold: f64,
+        /// Emit every tested marker
+        #[arg(long = "all")]
+        emit_all: bool,
+        /// Exactly two group names, comma-separated, for example M,F
+        #[arg(
+            short = 'G',
+            long = "groups",
+            value_delimiter = ',',
+            value_name = "A,B"
+        )]
+        groups: Option<Vec<String>>,
+    },
+
+    /// Infer XY/ZW/ESD sex-determination system via EM and flag sex-reversed samples.
+    #[command(after_help = "\
+Fits a 3-component Directional Empirical Bayes EM mixture to infer the sex
+system (XY, ZW, or undifferentiated/ESD), then computes per-individual
+log-likelihood ratios across high-posterior sex-linked markers to flag
+mislabelled or sex-reversed individuals (XX male / XY female / sample swaps).")]
+    Sexcheck {
+        /// Marker depth table from `process`
+        #[arg(short = 't', long = "markers-table", value_name = "FILE")]
+        markers_table: String,
+        /// Population map (two tab-separated columns: individual, group)
+        #[arg(short = 'p', long = "popmap", value_name = "FILE")]
+        popmap: String,
+        /// Per-individual sexcheck TSV to write
+        #[arg(short = 'o', long = "output-file", value_name = "FILE")]
+        output_file: String,
+        /// Depth at or above which an individual counts as carrying the marker
+        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        min_depth: u16,
+        /// Posterior threshold for selecting informative sex-linked markers
+        #[arg(long = "posterior-threshold", default_value = "0.9", value_name = "P")]
+        posterior_threshold: f64,
+        /// Expected prevalence of sex-linked markers in the heterogametic group
+        #[arg(long = "linked-probability", default_value = "0.9", value_name = "P")]
+        linked_prevalence: f64,
+        /// Minimum informative markers required for sex assignment calls
+        #[arg(long = "min-informative", default_value = "3", value_name = "N")]
+        min_informative_markers: u64,
+        /// Exactly two group names, comma-separated, for example M,F
+        #[arg(
+            short = 'G',
+            long = "groups",
+            value_delimiter = ',',
+            value_name = "A,B"
+        )]
+        groups: Option<Vec<String>>,
+    },
+
+    /// Genomic sliding-window SDR scanner (ACAT Cauchy, Fisher, log-BF, Kadane).
+    #[command(after_help = "\
+Scans mapped marker tables (`rsx map` output) in two-pointer sliding windows,
+combining correlated p-values with the LD-robust Cauchy Combination Test (ACAT)
+and Fisher's method, and pinpointing peak SDR boundaries via Kadane's algorithm.")]
+    Windows {
+        /// Mapped markers TSV from `rsx map`
+        #[arg(short = 'i', long = "mapped-table", value_name = "FILE")]
+        mapped_table: String,
+        /// Sliding-window results TSV to write
+        #[arg(short = 'o', long = "output-file", value_name = "FILE")]
+        output_file: String,
+        /// Window size in base pairs (default 500000)
+        #[arg(
+            short = 'w',
+            long = "window-size",
+            default_value = "500000",
+            value_name = "BP"
+        )]
+        window_size: u64,
+        /// Step size in base pairs (default 100000)
+        #[arg(
+            short = 's',
+            long = "step-size",
+            default_value = "100000",
+            value_name = "BP"
+        )]
+        step_size: u64,
+        /// Minimum markers inside a window to test it (default 3)
+        #[arg(
+            short = 'm',
+            long = "min-markers",
+            default_value = "3",
+            value_name = "N"
+        )]
+        min_markers: usize,
+        /// Baseline -log10(p) subtracted per marker during Kadane peak SDR detection
+        #[arg(long = "kadane-baseline", default_value = "2.0", value_name = "X")]
+        kadane_baseline: f64,
+        /// BH FDR q-value threshold on ACAT window p-values
+        #[arg(
+            short = 'q',
+            long = "q-threshold",
+            default_value = "0.05",
+            value_name = "Q"
+        )]
+        q_threshold: f64,
+    },
+
+    /// Exact Hamming-1 pigeonhole clustering for X/Y & Z/W gametolog SNP pairs.
+    #[command(after_help = "\
+Packs markers into 2-bit u64 DNA words, indexes half-keys via the pigeonhole
+principle (zero false negatives), verifies exact Hamming distance 1 via XOR +
+popcount, and tests differential heterozygosity between groups.")]
+    Alleles {
+        /// Marker depth table from `process`
+        #[arg(short = 't', long = "markers-table", value_name = "FILE")]
+        markers_table: String,
+        /// Population map (two tab-separated columns: individual, group)
+        #[arg(short = 'p', long = "popmap", value_name = "FILE")]
+        popmap: String,
+        /// Allelic SNP pair results TSV to write
+        #[arg(short = 'o', long = "output-file", value_name = "FILE")]
+        output_file: String,
+        /// Depth at or above which an individual counts as carrying an allele
+        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        min_depth: u16,
+        /// Minimum fraction of individuals carrying a marker to enter allele pairing
+        #[arg(
+            short = 'f',
+            long = "min-frequency",
+            default_value = "0.1",
+            value_name = "F"
+        )]
+        min_frequency: f32,
+        /// BH FDR q-value threshold on differential heterozygosity
+        #[arg(
+            short = 'q',
+            long = "q-threshold",
+            default_value = "0.05",
+            value_name = "Q"
+        )]
+        q_threshold: f64,
+        /// Maximum half-key bucket size (guards against low-complexity repeats)
+        #[arg(long = "max-bucket-size", default_value = "256", value_name = "N")]
+        max_bucket_size: usize,
+        /// Emit every Hamming-1 SNP pair
+        #[arg(long = "all")]
+        emit_all: bool,
+        /// Exactly two group names, comma-separated, for example M,F
+        #[arg(
+            short = 'G',
+            long = "groups",
+            value_delimiter = ',',
+            value_name = "A,B"
+        )]
+        groups: Option<Vec<String>>,
+    },
+
+    /// Unsupervised popmap-free sex-cluster discovery via bitset LD.
+    #[command(after_help = "\
+Requires NO population map or sex labels. Filters intermediate-frequency
+markers, computes parallel pairwise bitset Phi correlations (popcount(a & b)),
+extracts the dominant co-segregating haplotype module, and partitions samples
+de novo into GroupA / GroupB.")]
+    Discover {
+        /// Marker depth table from `process` (no popmap required)
+        #[arg(short = 't', long = "markers-table", value_name = "FILE")]
+        markers_table: String,
+        /// De novo inferred popmap TSV to write
+        #[arg(short = 'o', long = "output-file", value_name = "FILE")]
+        output_file: String,
+        /// Optional TSV file to write discovered co-segregating cluster markers
+        #[arg(long = "markers-out", value_name = "FILE")]
+        markers_out: Option<String>,
+        /// Depth at or above which an individual counts as carrying the marker
+        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        min_depth: u16,
+        /// Minimum individual presence fraction for candidate markers (default 0.25)
+        #[arg(long = "min-frequency", default_value = "0.25", value_name = "F")]
+        min_frequency: f32,
+        /// Maximum individual presence fraction for candidate markers (default 0.75)
+        #[arg(long = "max-frequency", default_value = "0.75", value_name = "F")]
+        max_frequency: f32,
+        /// Minimum absolute pairwise Phi correlation |phi| to link markers (default 0.70)
+        #[arg(long = "min-phi", default_value = "0.70", value_name = "R")]
+        min_phi: f64,
+        /// Minimum markers in the dominant module to emit group assignments (default 3)
+        #[arg(long = "min-cluster-size", default_value = "3", value_name = "N")]
+        min_cluster_size: usize,
+        /// Maximum intermediate-frequency candidates evaluated for pairwise LD
+        #[arg(long = "max-candidates", default_value = "5000", value_name = "N")]
+        max_candidates: usize,
+    },
+
     /// Run a stdio JSON-RPC 2.0 Model Context Protocol (MCP) server.
     #[command(after_help = "\
 Speaks newline-delimited JSON-RPC 2.0 over stdin/stdout (MCP 2025-11-25).
-Exposes inspection and analysis tools (popmap/header inspection, profile
-validation, freq, depth, distrib, signif, triage, pca), documentation
-resources, and guided RAD-seq analysis prompts.")]
+Exposes 17 inspection and analysis tools (popmap/header inspection, profile
+validation, freq, depth, distrib, signif, triage, pca, dosage, cmh, assoc,
+sexcheck, windows, alleles, discover), documentation resources, and guided
+RAD-seq analysis prompts.")]
     Mcp,
 
     /// Print scholarly citations for rsx and its statistical/algorithmic methods.
@@ -723,7 +1049,7 @@ Examples:
   rsx cite --command signif --test fisher --correction fdr --bayes --format bibtex
   rsx cite --command map --format text")]
     Cite {
-        /// Analysis command to resolve citations for (process, distrib, signif, triage, freq, depth, map, subset, merge, pca)
+        /// Analysis command to resolve citations for (process, distrib, signif, triage, freq, depth, map, subset, merge, pca, dosage, cmh, assoc, sexcheck, windows, alleles, discover)
         #[arg(short = 'c', long = "command", value_name = "CMD")]
         command: Option<String>,
         /// Association test: chisq, fisher, or gtest (for distrib/signif)
@@ -824,6 +1150,243 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let no_cite = cli.no_cite;
     let write_citations = cli.write_citations.clone();
+
+    // Dispatch extended analytical subcommands directly (outside schema_version=1
+    // run-profile hydration so existing strict TOML profile schemas stay untouched).
+    match cli.command {
+        Commands::Dosage {
+            markers_table,
+            popmap,
+            output_file,
+            min_depth,
+            min_frequency,
+            q_threshold,
+            min_abs_log2fc,
+            emit_all,
+            groups,
+        } => {
+            let (group1, group2) = extract_groups(&groups)?;
+            commands::dosage::run(&commands::dosage::DosageParams {
+                markers_table_path: markers_table,
+                popmap_file_path: popmap,
+                output_file_path: output_file,
+                min_depth,
+                min_frequency,
+                q_threshold,
+                min_abs_log2fc,
+                emit_all,
+                group1,
+                group2,
+            })?;
+            return emit_run_citations(
+                &rsx_core::citations::for_methods("dosage", None, None, false),
+                no_cite,
+                write_citations.as_deref(),
+            );
+        }
+        Commands::Cmh {
+            markers_table,
+            popmap,
+            strata,
+            output_file,
+            min_depth,
+            q_threshold,
+            heterogeneity_threshold,
+            no_continuity,
+            emit_all,
+            groups,
+        } => {
+            let (group1, group2) = extract_groups(&groups)?;
+            commands::cmh::run(&commands::cmh::CmhParams {
+                markers_table_path: markers_table,
+                popmap_file_path: popmap,
+                strata_file_path: strata,
+                output_file_path: output_file,
+                min_depth,
+                q_threshold,
+                heterogeneity_threshold,
+                continuity_correction: !no_continuity,
+                emit_all,
+                group1,
+                group2,
+            })?;
+            return emit_run_citations(
+                &rsx_core::citations::for_methods("cmh", None, None, false),
+                no_cite,
+                write_citations.as_deref(),
+            );
+        }
+        Commands::Assoc {
+            markers_table,
+            popmap,
+            output_file,
+            covariates,
+            n_pcs,
+            min_depth,
+            use_depth,
+            q_threshold,
+            emit_all,
+            groups,
+        } => {
+            let (group1, group2) = extract_groups(&groups)?;
+            commands::assoc::run(&commands::assoc::AssocParams {
+                markers_table_path: markers_table,
+                popmap_file_path: popmap,
+                output_file_path: output_file,
+                covariates_file_path: covariates,
+                n_pcs,
+                min_depth,
+                use_depth,
+                q_threshold,
+                emit_all,
+                group1,
+                group2,
+            })?;
+            return emit_run_citations(
+                &rsx_core::citations::for_methods("assoc", None, None, false),
+                no_cite,
+                write_citations.as_deref(),
+            );
+        }
+        Commands::Sexcheck {
+            markers_table,
+            popmap,
+            output_file,
+            min_depth,
+            posterior_threshold,
+            linked_prevalence,
+            min_informative_markers,
+            groups,
+        } => {
+            let (group1, group2) = extract_groups(&groups)?;
+            let summary = commands::sexcheck::run(&commands::sexcheck::SexCheckParams {
+                markers_table_path: markers_table,
+                popmap_file_path: popmap,
+                output_file_path: output_file,
+                min_depth,
+                posterior_threshold,
+                linked_prevalence,
+                min_informative_markers,
+                group1,
+                group2,
+            })?;
+            eprintln!(
+                "sexcheck: inferred system={} (g1_markers={}, g2_markers={}, pi_g1={:.4}, pi_g2={:.4})",
+                summary.system,
+                summary.n_g1_markers,
+                summary.n_g2_markers,
+                summary.pi_g1,
+                summary.pi_g2
+            );
+            return emit_run_citations(
+                &rsx_core::citations::for_methods("sexcheck", None, None, false),
+                no_cite,
+                write_citations.as_deref(),
+            );
+        }
+        Commands::Windows {
+            mapped_table,
+            output_file,
+            window_size,
+            step_size,
+            min_markers,
+            kadane_baseline,
+            q_threshold,
+        } => {
+            let peaks = commands::windows::run(&commands::windows::WindowsParams {
+                mapped_table_path: mapped_table,
+                output_file_path: output_file,
+                window_size,
+                step_size,
+                min_markers,
+                kadane_baseline,
+                q_threshold,
+            })?;
+            if let Some(top) = peaks.first() {
+                eprintln!(
+                    "windows: top SDR peak {}:{}-{} ({} markers, kadane={:.2}, acat_p={:.3e})",
+                    top.contig,
+                    top.start_bp,
+                    top.end_bp,
+                    top.n_markers,
+                    top.kadane_score,
+                    top.acat_p
+                );
+            }
+            return emit_run_citations(
+                &rsx_core::citations::for_methods("windows", None, None, false),
+                no_cite,
+                write_citations.as_deref(),
+            );
+        }
+        Commands::Alleles {
+            markers_table,
+            popmap,
+            output_file,
+            min_depth,
+            min_frequency,
+            q_threshold,
+            max_bucket_size,
+            emit_all,
+            groups,
+        } => {
+            let (group1, group2) = extract_groups(&groups)?;
+            commands::alleles::run(&commands::alleles::AllelesParams {
+                markers_table_path: markers_table,
+                popmap_file_path: popmap,
+                output_file_path: output_file,
+                min_depth,
+                min_frequency,
+                q_threshold,
+                max_bucket_size,
+                emit_all,
+                group1,
+                group2,
+            })?;
+            return emit_run_citations(
+                &rsx_core::citations::for_methods("alleles", None, None, false),
+                no_cite,
+                write_citations.as_deref(),
+            );
+        }
+        Commands::Discover {
+            markers_table,
+            output_file,
+            markers_out,
+            min_depth,
+            min_frequency,
+            max_frequency,
+            min_phi,
+            min_cluster_size,
+            max_candidates,
+        } => {
+            let summary = commands::discover::run(&commands::discover::DiscoverParams {
+                markers_table_path: markers_table,
+                output_file_path: output_file,
+                markers_output_path: markers_out,
+                min_depth,
+                min_frequency,
+                max_frequency,
+                min_phi,
+                min_cluster_size,
+                max_candidates,
+            })?;
+            eprintln!(
+                "discover: cluster_size={} (mean_|phi|={:.3}), GroupA={}, GroupB={}, mean_confidence={:.3}",
+                summary.cluster_size,
+                summary.mean_abs_phi,
+                summary.n_group_a,
+                summary.n_group_b,
+                summary.mean_confidence
+            );
+            return emit_run_citations(
+                &rsx_core::citations::for_methods("discover", None, None, false),
+                no_cite,
+                write_citations.as_deref(),
+            );
+        }
+        _ => {}
+    }
 
     let hydrated = resolved_run_profile(&cli)?;
     write_hydrated_profile(&hydrated)?;
@@ -1116,10 +1679,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             })
         }
 
-        Commands::Mcp | Commands::Cite { .. } => {
-            unreachable!(
-                "Commands::Mcp and Commands::Cite are dispatched before run profile hydration"
-            )
+        Commands::Mcp
+        | Commands::Cite { .. }
+        | Commands::Dosage { .. }
+        | Commands::Cmh { .. }
+        | Commands::Assoc { .. }
+        | Commands::Sexcheck { .. }
+        | Commands::Windows { .. }
+        | Commands::Alleles { .. }
+        | Commands::Discover { .. } => {
+            unreachable!("Non-profile commands are dispatched before run profile hydration")
         }
     };
 
@@ -1141,26 +1710,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     if result.is_ok() {
         let citations = rsx_core::citations::for_command_profile(&hydrated.run);
-        if let Some(path) = &write_citations {
-            fs::write(path, citations.format_bibtex())
-                .map_err(|error| format!("cannot write citations file {path}: {error}"))?;
-        }
-        if !no_cite && !env_suppresses_citations() {
-            eprint!("{}", citations.format_notice());
-        }
+        emit_run_citations(&citations, no_cite, write_citations.as_deref())?;
     }
 
     result
 }
 
-fn env_suppresses_citations() -> bool {
-    match std::env::var("RSX_NO_CITE") {
-        Ok(val) => matches!(
-            val.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        ),
-        Err(_) => false,
+fn emit_run_citations(
+    citations: &rsx_core::citations::CitationSet,
+    no_cite: bool,
+    write_citations: Option<&str>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(path) = write_citations {
+        fs::write(path, citations.format_bibtex())
+            .map_err(|error| format!("cannot write citations file {path}: {error}"))?;
     }
+    if !no_cite && !rsx_core::citations::citations_suppressed_by_env() {
+        eprint!("{}", citations.format_notice());
+    }
+    Ok(())
 }
 
 fn resolve_cite_command(
@@ -1481,11 +2049,16 @@ fn resolved_run_profile(cli: &Cli) -> Result<RunProfile, Box<dyn std::error::Err
             min_depth: *min_depth,
             components: *components,
         }),
-        Commands::Mcp | Commands::Cite { .. } => {
-            return Err(
-                "mcp/cite is not an analysis command and cannot be serialized as a run profile"
-                    .into(),
-            );
+        Commands::Mcp
+        | Commands::Cite { .. }
+        | Commands::Dosage { .. }
+        | Commands::Cmh { .. }
+        | Commands::Assoc { .. }
+        | Commands::Sexcheck { .. }
+        | Commands::Windows { .. }
+        | Commands::Alleles { .. }
+        | Commands::Discover { .. } => {
+            return Err("this command does not use schema_version = 1 run profiles".into());
         }
     };
     Ok(RunProfile {

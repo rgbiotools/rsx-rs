@@ -179,7 +179,7 @@ fn handle_initialize(id: Value, params: &Value) -> Value {
                 "version": env!("CARGO_PKG_VERSION"),
                 "websiteUrl": "https://rsx.rgoswami.me/"
             },
-            "instructions": "Use rsx tools to inspect RAD-seq popmaps and marker depth tables, validate TOML run profiles, and run bounded-memory frequency, depth, distribution, significance, Bayesian triage, and streaming PCA analyses. Always specify groups explicitly (e.g. [\"M\", \"F\"]) for byte-compatible RADSex comparisons."
+            "instructions": "Use rsx tools to inspect RAD-seq popmaps and marker depth tables, validate TOML run profiles, and run bounded-memory frequency, depth, distribution, significance, Bayesian triage, streaming PCA, X/Z dosage, stratified CMH, PC-adjusted Rao association, sex-system/swap detection (sexcheck), genomic SDR sliding-window scanning (windows), Hamming-1 gametolog SNP clustering (alleles), and popmap-free LD sex-cluster discovery (discover). Always specify groups explicitly (e.g. [\"M\", \"F\"]) for byte-compatible RADSex comparisons. Pair emitted BibTeX citations with OokCite MCP for DOI auditing and manuscript bibliography formatting."
         }),
     )
 }
@@ -363,6 +363,137 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["markers_table", "output_dir"]
             }
+        },
+        {
+            "name": "rsx_run_dosage",
+            "title": "Run X/Z 2:1 Dosage & Hemizygosity Detector",
+            "description": "Run `rsx dosage` to detect X/Z-linked 2:1 depth-ratio and hemizygous markers via library-size normalization, Welch t, Mann-Whitney U, and quasi-Poisson 2:1 Bayes factor.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "markers_table": { "type": "string" },
+                    "popmap": { "type": "string" },
+                    "output_file": { "type": "string" },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "min_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.5 },
+                    "q_threshold": { "type": "number", "default": 0.05 },
+                    "min_abs_log2fc": { "type": "number", "default": 0.5 },
+                    "emit_all": { "type": "boolean", "default": false },
+                    "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+                },
+                "required": ["markers_table", "popmap", "output_file"]
+            }
+        },
+        {
+            "name": "rsx_run_cmh",
+            "title": "Run Stratified Cochran-Mantel-Haenszel Test",
+            "description": "Run `rsx cmh` for population-stratified Cochran-Mantel-Haenszel association with common odds ratio and Breslow-Day/Tarone homogeneity test across 3-column popmaps or --strata.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "markers_table": { "type": "string" },
+                    "popmap": { "type": "string" },
+                    "strata": { "type": "string", "description": "Optional two-column individual<TAB>stratum TSV" },
+                    "output_file": { "type": "string" },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "q_threshold": { "type": "number", "default": 0.05 },
+                    "heterogeneity_threshold": { "type": "number", "default": 0.05 },
+                    "emit_all": { "type": "boolean", "default": false },
+                    "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+                },
+                "required": ["markers_table", "popmap", "output_file"]
+            }
+        },
+        {
+            "name": "rsx_run_assoc",
+            "title": "Run PC-Adjusted Rao Score Association Test",
+            "description": "Run `rsx assoc` to test markers for sex association while adjusting for population structure via leading PCA components or external covariates.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "markers_table": { "type": "string" },
+                    "popmap": { "type": "string" },
+                    "output_file": { "type": "string" },
+                    "covariates": { "type": "string", "description": "Optional external covariates TSV" },
+                    "n_pcs": { "type": "integer", "minimum": 0, "default": 3 },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "use_depth": { "type": "boolean", "default": false },
+                    "q_threshold": { "type": "number", "default": 0.05 },
+                    "emit_all": { "type": "boolean", "default": false },
+                    "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+                },
+                "required": ["markers_table", "popmap", "output_file"]
+            }
+        },
+        {
+            "name": "rsx_run_sexcheck",
+            "title": "Infer XY/ZW/ESD System & Flag Sex-Reversed Samples",
+            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer XY/ZW/undifferentiated sex determination and flag mislabelled or sex-reversed individuals.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "markers_table": { "type": "string" },
+                    "popmap": { "type": "string" },
+                    "output_file": { "type": "string" },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "posterior_threshold": { "type": "number", "default": 0.9 },
+                    "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+                },
+                "required": ["markers_table", "popmap", "output_file"]
+            }
+        },
+        {
+            "name": "rsx_run_windows",
+            "title": "Run Genomic Sliding-Window SDR Scanner",
+            "description": "Run `rsx windows` on an `rsx map` TSV to localize sex-determining regions (SDRs) via ACAT Cauchy Combination, Fisher combined p, summed log10(BF), and Kadane peak detection.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "mapped_table": { "type": "string", "description": "Input TSV from `rsx map`" },
+                    "output_file": { "type": "string" },
+                    "window_size": { "type": "integer", "minimum": 1, "default": 100000 },
+                    "step_size": { "type": "integer", "minimum": 1, "default": 25000 },
+                    "min_markers": { "type": "integer", "minimum": 1, "default": 3 },
+                    "q_threshold": { "type": "number", "default": 0.05 }
+                },
+                "required": ["mapped_table", "output_file"]
+            }
+        },
+        {
+            "name": "rsx_run_alleles",
+            "title": "Find X/Y & Z/W Gametolog SNP Pairs (Hamming-1)",
+            "description": "Run `rsx alleles` (2-bit packed pigeonhole half-key index + XOR/popcount Hamming-1 + Fisher differential heterozygosity) to detect gametolog SNP pairs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "markers_table": { "type": "string" },
+                    "popmap": { "type": "string" },
+                    "output_file": { "type": "string" },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "min_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.1 },
+                    "q_threshold": { "type": "number", "default": 0.05 },
+                    "emit_all": { "type": "boolean", "default": false },
+                    "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+                },
+                "required": ["markers_table", "popmap", "output_file"]
+            }
+        },
+        {
+            "name": "rsx_run_discover",
+            "title": "Unsupervised Popmap-Free Sex-Cluster Discovery",
+            "description": "Run `rsx discover` to find co-segregating sex-linked marker clusters via parallel bitset LD (popcount) and partition samples into putative GroupA/GroupB sexes without a popmap.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "markers_table": { "type": "string" },
+                    "output_file": { "type": "string" },
+                    "markers_out": { "type": "string", "description": "Optional output TSV for discovered cluster markers" },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "min_phi": { "type": "number", "default": 0.6 },
+                    "min_cluster_size": { "type": "integer", "minimum": 2, "default": 5 }
+                },
+                "required": ["markers_table", "output_file"]
+            }
         }
     ])
 }
@@ -455,6 +586,13 @@ fn handle_tool_call(id: Value, params: &Value) -> Value {
         "rsx_run_signif" => call_run_signif(&args),
         "rsx_run_triage" => call_run_triage(&args),
         "rsx_run_pca" => call_run_pca(&args),
+        "rsx_run_dosage" => call_run_dosage(&args),
+        "rsx_run_cmh" => call_run_cmh(&args),
+        "rsx_run_assoc" => call_run_assoc(&args),
+        "rsx_run_sexcheck" => call_run_sexcheck(&args),
+        "rsx_run_windows" => call_run_windows(&args),
+        "rsx_run_alleles" => call_run_alleles(&args),
+        "rsx_run_discover" => call_run_discover(&args),
         unknown => {
             return jsonrpc_error(
                 id,
@@ -828,6 +966,259 @@ fn call_run_pca(args: &Value) -> Result<String, String> {
     ))
 }
 
+fn opt_usize(args: &Value, key: &str, default: usize) -> Result<usize, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => v
+            .as_u64()
+            .map(|n| n as usize)
+            .ok_or_else(|| format!("'{key}' must be a non-negative integer")),
+    }
+}
+
+fn opt_u64(args: &Value, key: &str, default: u64) -> Result<u64, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => v
+            .as_u64()
+            .ok_or_else(|| format!("'{key}' must be a non-negative integer")),
+    }
+}
+
+fn opt_str_option(args: &Value, key: &str) -> Option<String> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn call_run_dosage(args: &Value) -> Result<String, String> {
+    let markers_table = req_str(args, "markers_table")?.to_string();
+    let popmap = req_str(args, "popmap")?.to_string();
+    let output_file = req_str(args, "output_file")?.to_string();
+    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let min_frequency = opt_f64(args, "min_frequency", 0.5)? as f32;
+    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
+    let min_abs_log2fc = opt_f64(args, "min_abs_log2fc", 0.5)?;
+    let emit_all = opt_bool(args, "emit_all", false)?;
+    let (group1, group2) = opt_groups(args)?;
+
+    commands::dosage::run(&commands::dosage::DosageParams {
+        markers_table_path: markers_table,
+        popmap_file_path: popmap,
+        output_file_path: output_file.clone(),
+        min_depth,
+        min_frequency,
+        q_threshold,
+        min_abs_log2fc,
+        emit_all,
+        group1,
+        group2,
+    })
+    .map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&output_file, 25)?;
+    let cite = rsx_core::citations::for_methods("dosage", None, None, false).format_notice();
+    Ok(format!(
+        "Wrote dosage analysis ({total} lines) to {output_file}.\n\n{preview}\n\n{cite}"
+    ))
+}
+
+fn call_run_cmh(args: &Value) -> Result<String, String> {
+    let markers_table = req_str(args, "markers_table")?.to_string();
+    let popmap = req_str(args, "popmap")?.to_string();
+    let strata = opt_str_option(args, "strata");
+    let output_file = req_str(args, "output_file")?.to_string();
+    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
+    let heterogeneity_threshold = opt_f64(args, "heterogeneity_threshold", 0.05)?;
+    let emit_all = opt_bool(args, "emit_all", false)?;
+    let (group1, group2) = opt_groups(args)?;
+
+    commands::cmh::run(&commands::cmh::CmhParams {
+        markers_table_path: markers_table,
+        popmap_file_path: popmap,
+        strata_file_path: strata,
+        output_file_path: output_file.clone(),
+        min_depth,
+        q_threshold,
+        heterogeneity_threshold,
+        continuity_correction: true,
+        emit_all,
+        group1,
+        group2,
+    })
+    .map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&output_file, 25)?;
+    let cite = rsx_core::citations::for_methods("cmh", None, None, false).format_notice();
+    Ok(format!(
+        "Wrote stratified CMH results ({total} lines) to {output_file}.\n\n{preview}\n\n{cite}"
+    ))
+}
+
+fn call_run_assoc(args: &Value) -> Result<String, String> {
+    let markers_table = req_str(args, "markers_table")?.to_string();
+    let popmap = req_str(args, "popmap")?.to_string();
+    let output_file = req_str(args, "output_file")?.to_string();
+    let covariates = opt_str_option(args, "covariates");
+    let n_pcs = opt_usize(args, "n_pcs", 3)?;
+    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let use_depth = opt_bool(args, "use_depth", false)?;
+    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
+    let emit_all = opt_bool(args, "emit_all", false)?;
+    let (group1, group2) = opt_groups(args)?;
+
+    commands::assoc::run(&commands::assoc::AssocParams {
+        markers_table_path: markers_table,
+        popmap_file_path: popmap,
+        output_file_path: output_file.clone(),
+        covariates_file_path: covariates,
+        n_pcs,
+        min_depth,
+        use_depth,
+        q_threshold,
+        emit_all,
+        group1,
+        group2,
+    })
+    .map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&output_file, 25)?;
+    let cite = rsx_core::citations::for_methods("assoc", None, None, false).format_notice();
+    Ok(format!(
+        "Wrote PC-adjusted Rao score results ({total} lines) to {output_file}.\n\n{preview}\n\n{cite}"
+    ))
+}
+
+fn call_run_sexcheck(args: &Value) -> Result<String, String> {
+    let markers_table = req_str(args, "markers_table")?.to_string();
+    let popmap = req_str(args, "popmap")?.to_string();
+    let output_file = req_str(args, "output_file")?.to_string();
+    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let posterior_threshold = opt_f64(args, "posterior_threshold", 0.9)?;
+    let (group1, group2) = opt_groups(args)?;
+
+    let summary = commands::sexcheck::run(&commands::sexcheck::SexCheckParams {
+        markers_table_path: markers_table,
+        popmap_file_path: popmap,
+        output_file_path: output_file.clone(),
+        min_depth,
+        posterior_threshold,
+        linked_prevalence: 0.9,
+        min_informative_markers: 5,
+        group1,
+        group2,
+    })
+    .map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&output_file, 30)?;
+    let cite = rsx_core::citations::for_methods("sexcheck", None, None, false).format_notice();
+    Ok(format!(
+        "Wrote sexcheck results ({total} lines) to {output_file}.\nInferred system: {} (g1_markers={}, g2_markers={}, pi_g1={:.4}, pi_g2={:.4}).\n\n{preview}\n\n{cite}",
+        summary.system, summary.n_g1_markers, summary.n_g2_markers, summary.pi_g1, summary.pi_g2
+    ))
+}
+
+fn call_run_windows(args: &Value) -> Result<String, String> {
+    let mapped_table = req_str(args, "mapped_table")?.to_string();
+    let output_file = req_str(args, "output_file")?.to_string();
+    let window_size = opt_u64(args, "window_size", 100_000)?;
+    let step_size = opt_u64(args, "step_size", 25_000)?;
+    let min_markers = opt_usize(args, "min_markers", 3)?;
+    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
+
+    let peaks = commands::windows::run(&commands::windows::WindowsParams {
+        mapped_table_path: mapped_table,
+        output_file_path: output_file.clone(),
+        window_size,
+        step_size,
+        min_markers,
+        kadane_baseline: 2.0,
+        q_threshold,
+    })
+    .map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&output_file, 25)?;
+    let cite = rsx_core::citations::for_methods("windows", None, None, false).format_notice();
+    let top_note = peaks
+        .first()
+        .map(|p| {
+            format!(
+                "Top peak: {}:{}-{} ({} markers, kadane={:.2}, acat_p={:.3e}).",
+                p.contig, p.start_bp, p.end_bp, p.n_markers, p.kadane_score, p.acat_p
+            )
+        })
+        .unwrap_or_else(|| "No significant Kadane SDR peaks detected.".to_string());
+    Ok(format!(
+        "Wrote sliding-window SDR scan ({total} lines) to {output_file}. {top_note}\n\n{preview}\n\n{cite}"
+    ))
+}
+
+fn call_run_alleles(args: &Value) -> Result<String, String> {
+    let markers_table = req_str(args, "markers_table")?.to_string();
+    let popmap = req_str(args, "popmap")?.to_string();
+    let output_file = req_str(args, "output_file")?.to_string();
+    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let min_frequency = opt_f64(args, "min_frequency", 0.1)? as f32;
+    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
+    let emit_all = opt_bool(args, "emit_all", false)?;
+    let (group1, group2) = opt_groups(args)?;
+
+    commands::alleles::run(&commands::alleles::AllelesParams {
+        markers_table_path: markers_table,
+        popmap_file_path: popmap,
+        output_file_path: output_file.clone(),
+        min_depth,
+        min_frequency,
+        q_threshold,
+        max_bucket_size: 64,
+        emit_all,
+        group1,
+        group2,
+    })
+    .map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&output_file, 25)?;
+    let cite = rsx_core::citations::for_methods("alleles", None, None, false).format_notice();
+    Ok(format!(
+        "Wrote Hamming-1 gametolog allele pairs ({total} lines) to {output_file}.\n\n{preview}\n\n{cite}"
+    ))
+}
+
+fn call_run_discover(args: &Value) -> Result<String, String> {
+    let markers_table = req_str(args, "markers_table")?.to_string();
+    let output_file = req_str(args, "output_file")?.to_string();
+    let markers_out = opt_str_option(args, "markers_out");
+    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let min_phi = opt_f64(args, "min_phi", 0.6)?;
+    let min_cluster_size = opt_usize(args, "min_cluster_size", 5)?;
+
+    let summary = commands::discover::run(&commands::discover::DiscoverParams {
+        markers_table_path: markers_table,
+        output_file_path: output_file.clone(),
+        markers_output_path: markers_out,
+        min_depth,
+        min_frequency: 0.25,
+        max_frequency: 0.75,
+        min_phi,
+        min_cluster_size,
+        max_candidates: 20_000,
+    })
+    .map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&output_file, 30)?;
+    let cite = rsx_core::citations::for_methods("discover", None, None, false).format_notice();
+    Ok(format!(
+        "Wrote popmap-free discovery partition ({total} lines) to {output_file}.\nCluster size: {} (mean_|phi|={:.3}), GroupA={}, GroupB={}, mean_confidence={:.3}.\n\n{preview}\n\n{cite}",
+        summary.cluster_size,
+        summary.mean_abs_phi,
+        summary.n_group_a,
+        summary.n_group_b,
+        summary.mean_confidence
+    ))
+}
+
 fn resource_definitions() -> Value {
     json!([
         {
@@ -871,7 +1262,8 @@ fn handle_resource_read(id: Value, params: &Value) -> Value {
             "# rsx-rs v{}\n\n\
 High-performance bounded-memory streaming Rust toolkit for RAD-seq sex determination.\n\n\
 - **RADSex-compatible commands**: `process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`.\n\
-- **Extensions**: Bayesian candidate `triage`, external-sort `merge`, streaming exact-Gram `pca` (with broken-stick dimensionality diagnostics), strict TOML `--profile` reproducibility archives, and stdio `mcp` server.\n\
+- **Extensions**: Bayesian candidate `triage`, external-sort `merge`, streaming exact-Gram `pca` (with broken-stick dimensionality diagnostics), X/Z 2:1 `dosage`, stratified `cmh`, PC-adjusted Rao `assoc`, EM sex-system & swap `sexcheck`, genomic SDR `windows` (ACAT/Fisher/Kadane), Hamming-1 gametolog `alleles`, popmap-free LD `discover`, strict TOML `--profile` reproducibility archives, and stdio `mcp` server.\n\
+- **Research Stack Integrations**: Method-aware `citations.toml` audited with **OokCite** (`ookcite-mcp`), zero-telemetry adoption metrics via **Meerkat**, and cookieless docs analytics via **Antics**.\n\
 - **Bindings**: Rust (`rsxcore`), Python (`pyrsx` on PyPI), R (`rsxr` in-process `.Call` over `rsx.h`), and C (`rsx.h`).\n\
 - **Docs**: https://rsx.rgoswami.me/\n\
 - **Repo**: https://github.com/rgbiotools/rsx-rs\n",
@@ -880,16 +1272,24 @@ High-performance bounded-memory streaming Rust toolkit for RAD-seq sex determina
         "rsx://docs/commands" => "\
 # rsx CLI Quick Reference\n\n\
 ```bash\n\
-rsx process -i reads/ -o markers.tsv -T 8 -d 5\n\
-rsx freq    -t markers.tsv -o freq.tsv -d 5\n\
-rsx depth   -t markers.tsv -p popmap.tsv -o depth.tsv\n\
-rsx distrib -t markers.tsv -p popmap.tsv -o distrib.tsv -G M,F --correction fdr --bayes\n\
-rsx signif  -t markers.tsv -p popmap.tsv -o signif.tsv -G M,F --test fisher --correction fdr --bayes\n\
-rsx triage  -t markers.tsv -p popmap.tsv -o triage.tsv -G M,F -d 10\n\
-rsx subset  -t markers.tsv -p popmap.tsv -o subset.tsv -G M,F -d 5 -m 3 -N 0\n\
-rsx map     -t markers.tsv -p popmap.tsv -g genome.fa -o map.tsv -G M,F -d 5\n\
-rsx pca     -t markers.tsv -o pca_out/ -d 5 -r 10\n\
-rsx merge   shard1.tsv shard2.tsv -o merged.tsv\n\
+rsx process  -i reads/ -o markers.tsv -T 8 -d 5\n\
+rsx freq     -t markers.tsv -o freq.tsv -d 5\n\
+rsx depth    -t markers.tsv -p popmap.tsv -o depth.tsv\n\
+rsx distrib  -t markers.tsv -p popmap.tsv -o distrib.tsv -G M,F --correction fdr --bayes\n\
+rsx signif   -t markers.tsv -p popmap.tsv -o signif.tsv -G M,F --test fisher --correction fdr --bayes\n\
+rsx triage   -t markers.tsv -p popmap.tsv -o triage.tsv -G M,F -d 10\n\
+rsx subset   -t markers.tsv -p popmap.tsv -o subset.tsv -G M,F -d 5 -m 3 -N 0\n\
+rsx map      -t markers.tsv -p popmap.tsv -g genome.fa -o map.tsv -G M,F -d 5\n\
+rsx pca      -t markers.tsv -o pca_out/ -d 5 -r 10\n\
+rsx merge    shard1.tsv shard2.tsv -o merged.tsv\n\
+rsx dosage   -t markers.tsv -p popmap.tsv -o dosage.tsv -G M,F -d 5\n\
+rsx cmh      -t markers.tsv -p popmap.tsv -o cmh.tsv -G M,F -d 5\n\
+rsx assoc    -t markers.tsv -p popmap.tsv -o assoc.tsv -G M,F --n-pcs 3 -d 5\n\
+rsx sexcheck -t markers.tsv -p popmap.tsv -o sexcheck.tsv -G M,F -d 5\n\
+rsx windows  -i map.tsv -o windows.tsv -w 100000 -s 25000\n\
+rsx alleles  -t markers.tsv -p popmap.tsv -o alleles.tsv -G M,F -d 5\n\
+rsx discover -t markers.tsv -o discover.tsv --markers-out cluster.tsv -d 5\n\
+rsx cite     --all --format bibtex\n\
 rsx mcp\n\
 ```\n\n\
 Always specify `-G M,F` explicitly when comparing byte-for-byte against C++ RADSex.\n"
