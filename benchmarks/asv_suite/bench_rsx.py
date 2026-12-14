@@ -1,22 +1,27 @@
 """ASV benchmarks for rsx-rs binary performance."""
 
+import os
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-BENCH_DATA = Path(__file__).parent / "data"
-RSX = shutil.which("rsx") or str(
-    Path(__file__).parent.parent / "target" / "release" / "rsx"
-)
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BENCH_DATA = REPO_ROOT / "benchmarks" / "data"
+_LOCAL_RSX = REPO_ROOT / "target" / "release" / "rsx"
+RSX = str(_LOCAL_RSX) if _LOCAL_RSX.exists() else (shutil.which("rsx") or str(_LOCAL_RSX))
 
 
 def _run(args, **kwargs):
-    """Run radsex with given arguments."""
+    """Run rsx with given arguments."""
+    env = kwargs.pop("env", None)
+    if env is None:
+        env = {**os.environ, "RSX_NO_CITE": "1"}
     return subprocess.run(
         [RSX] + args,
         capture_output=True,
         check=True,
+        env=env,
         **kwargs,
     )
 
