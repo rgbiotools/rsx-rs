@@ -590,11 +590,18 @@ fn read_tsv_to_pyarrow_table(py: Python<'_>, path: &str) -> PyResult<PyObject> {
     let file = std::fs::File::open(path)
         .map_err(|e| PyrsxError::new_err(format!("read TSV header: {e}")))?;
     let mut reader = std::io::BufReader::new(file);
-    let mut first_line = String::new();
-    reader
-        .read_line(&mut first_line)
-        .map_err(|e| PyrsxError::new_err(format!("read TSV header: {e}")))?;
-    let skip_rows = if first_line.starts_with('#') { 1 } else { 0 };
+    let mut line = String::new();
+    let mut skip_rows = 0usize;
+    loop {
+        line.clear();
+        let n = reader
+            .read_line(&mut line)
+            .map_err(|e| PyrsxError::new_err(format!("read TSV header: {e}")))?;
+        if n == 0 || !line.starts_with('#') {
+            break;
+        }
+        skip_rows += 1;
+    }
 
     let pa_csv = py.import("pyarrow.csv")?;
 
@@ -627,21 +634,11 @@ fn read_tsv_to_pyarrow_table(py: Python<'_>, path: &str) -> PyResult<PyObject> {
 fn batches_to_pyarrow_table(py: Python<'_>, batches: &[RecordBatch]) -> PyResult<PyObject> {
     if batches.is_empty() {
         let pyarrow = py.import("pyarrow")?;
-        return Ok(pyarrow
-            .getattr("Table")?
-            .call_method0("from_batches")?
-            .into());
+        let empty = pyo3::types::PyDict::new(py);
+        return Ok(pyarrow.call_method1("table", (empty,))?.into());
     }
     let bytes = batches_to_ipc_bytes(&batches.iter().collect::<Vec<_>>())?;
-    let mut tables = ipc_bytes_to_pyarrow_tables(py, &bytes)?;
-    if tables.is_empty() {
-        let pyarrow = py.import("pyarrow")?;
-        return Ok(pyarrow
-            .getattr("Table")?
-            .call_method0("from_batches")?
-            .into());
-    }
-    Ok(tables.remove(0))
+    ipc_bytes_to_pyarrow_table(py, &bytes)
 }
 
 fn batches_to_ipc_bytes(batches: &[&RecordBatch]) -> PyResult<Vec<u8>> {
@@ -664,22 +661,16 @@ fn batches_to_ipc_bytes(batches: &[&RecordBatch]) -> PyResult<Vec<u8>> {
     Ok(buf)
 }
 
-fn ipc_bytes_to_pyarrow_tables(py: Python<'_>, bytes: &[u8]) -> PyResult<Vec<PyObject>> {
+fn ipc_bytes_to_pyarrow_table(py: Python<'_>, bytes: &[u8]) -> PyResult<PyObject> {
+    let pyarrow = py.import("pyarrow")?;
     if bytes.is_empty() {
-        return Ok(vec![]);
+        let empty = pyo3::types::PyDict::new(py);
+        return Ok(pyarrow.call_method1("table", (empty,))?.into());
     }
     let py_bytes = pyo3::types::PyBytes::new(py, bytes);
-    let pyarrow = py.import("pyarrow")?;
     let ipc = pyarrow.getattr("ipc")?;
     let reader = ipc.call_method1("RecordBatchStreamReader", (py_bytes,))?;
-    let mut tables = Vec::new();
-    while let Ok(batch) = reader.call_method0("read_next_batch") {
-        let t = pyarrow
-            .getattr("Table")?
-            .call_method1("from_batches", (vec![batch],))?;
-        tables.push(t.into());
-    }
-    Ok(tables)
+    Ok(reader.call_method0("read_all")?.into())
 }
 
 // --------------------------------------------------------------------------- //

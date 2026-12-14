@@ -98,18 +98,18 @@ impl MarkersTableStream {
         let _ = mmap.advise(memmap2::Advice::Sequential);
 
         let mut data_start = 0;
-        loop {
-            if data_start >= mmap.len() {
-                break;
-            }
-            let line_end = memchr::memchr(b'\n', &mmap[data_start..])
+        // Skip arbitrary leading `#` comment lines.
+        while data_start < mmap.len() && mmap[data_start] == b'#' {
+            data_start = memchr::memchr(b'\n', &mmap[data_start..])
                 .map(|p| data_start + p + 1)
                 .unwrap_or(mmap.len());
-            if mmap[data_start] == b'#' || mmap[data_start..].starts_with(b"id\t") {
-                data_start = line_end;
-            } else {
-                break;
-            }
+        }
+        // Skip the single `id\tsequence\t...` header row (never skip a data row
+        // whose marker id happens to be `"id"`).
+        if data_start < mmap.len() && mmap[data_start..].starts_with(b"id\t") {
+            data_start = memchr::memchr(b'\n', &mmap[data_start..])
+                .map(|p| data_start + p + 1)
+                .unwrap_or(mmap.len());
         }
 
         let n_individuals = header.n_individuals;

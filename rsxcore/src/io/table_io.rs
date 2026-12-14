@@ -47,10 +47,12 @@ impl TableHeader {
         }
         let mut n_markers = 0u64;
 
-        if line.starts_with('#') {
+        while line.starts_with('#') {
             // Parse marker count from comment: "#Number of markers : 12345"
-            if let Some(count_str) = line.split(" : ").nth(1) {
-                n_markers = count_str.trim().parse().unwrap_or(0);
+            if let Some(count_str) = line.split(" : ").nth(1)
+                && let Ok(parsed) = count_str.trim().parse::<u64>()
+            {
+                n_markers = parsed;
             }
             line.clear();
             let header_len = reader.read_line(&mut line)?;
@@ -141,16 +143,19 @@ fn digit_u16(byte: u8) -> Option<u16> {
 #[inline]
 fn parse_u16_saturating(bytes: &[u8]) -> u16 {
     let mut value = 0u32;
+    let max_u16 = u32::from(u16::MAX);
     for &byte in bytes {
         let Some(digit) = digit_u16(byte) else {
             return 0;
         };
-        value = value.saturating_mul(10).saturating_add(u32::from(digit));
-        if value >= u32::from(u16::MAX) {
-            return u16::MAX;
+        if value < max_u16 {
+            value = value
+                .saturating_mul(10)
+                .saturating_add(u32::from(digit))
+                .min(max_u16);
         }
     }
-    u16::try_from(value).unwrap_or(u16::MAX)
+    value as u16
 }
 
 #[cfg(test)]

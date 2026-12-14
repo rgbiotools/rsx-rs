@@ -132,9 +132,9 @@ pub fn run(params: &WindowsParams) -> Result<Vec<SdrPeak>, Box<dyn std::error::E
             Some(v) => v,
             None => continue,
         };
-        let p: f64 = match cols.get(idx_p).and_then(|s| s.parse().ok()) {
-            Some(v) => v,
-            None => continue,
+        let p: f64 = match cols.get(idx_p).and_then(|s| s.parse::<f64>().ok()) {
+            Some(v) if v.is_finite() && (0.0..=1.0).contains(&v) => v,
+            _ => continue,
         };
         let length: u64 = idx_len
             .and_then(|i| cols.get(i))
@@ -142,12 +142,14 @@ pub fn run(params: &WindowsParams) -> Result<Vec<SdrPeak>, Box<dyn std::error::E
             .unwrap_or(0);
         let bias: f64 = idx_bias
             .and_then(|i| cols.get(i))
-            .and_then(|s| s.parse().ok())
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
             .unwrap_or(0.0);
         let log10_bf: f64 = idx_bf
             .and_then(|i| cols.get(i))
             .and_then(|s| s.parse::<f64>().ok())
-            .map_or(0.0, |bf| if bf > 0.0 { bf.log10() } else { 0.0 });
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map_or(0.0, f64::log10);
 
         let entry = contig_markers
             .entry(contig.to_string())
@@ -198,21 +200,21 @@ pub fn run(params: &WindowsParams) -> Result<Vec<SdrPeak>, Box<dyn std::error::E
             let count = right - left;
             if count >= params.min_markers {
                 p_buf.clear();
-                let mut sum_abs_bias = 0.0_f64;
+                let mut sum_abs_bias = crate::eft::Sum2::new();
                 let mut max_abs_bias = 0.0_f64;
                 let mut min_p = 1.0_f64;
-                let mut sum_log10_bf = 0.0_f64;
+                let mut sum_log10_bf = crate::eft::Sum2::new();
                 for m in &markers[left..right] {
                     p_buf.push(m.p);
                     let ab = m.bias.abs();
-                    sum_abs_bias += ab;
+                    sum_abs_bias.add(ab);
                     if ab > max_abs_bias {
                         max_abs_bias = ab;
                     }
                     if m.p < min_p {
                         min_p = m.p;
                     }
-                    sum_log10_bf += m.log10_bf;
+                    sum_log10_bf.add(m.log10_bf);
                 }
                 let acat_p = stats::cauchy_combination_p(&p_buf, None);
                 let (fisher_stat, fisher_p) = stats::fisher_combined_p(&p_buf);
@@ -221,13 +223,13 @@ pub fn run(params: &WindowsParams) -> Result<Vec<SdrPeak>, Box<dyn std::error::E
                     start,
                     end,
                     n_markers: count,
-                    mean_abs_bias: sum_abs_bias / count as f64,
+                    mean_abs_bias: sum_abs_bias.value() / count as f64,
                     max_abs_bias,
                     min_p,
                     acat_p,
                     fisher_stat,
                     fisher_p,
-                    sum_log10_bf,
+                    sum_log10_bf: sum_log10_bf.value(),
                 });
             }
             if end >= *contig_len {
@@ -331,19 +333,20 @@ fn kadane_peak_sdr(contig: &str, markers: &[MappedMarker], baseline: f64) -> Opt
     let mut best_sum = 0.0_f64;
     let mut best_l = 0usize;
     let mut best_r = 0usize;
-    let mut cur_sum = 0.0_f64;
+    let mut cur_sum = crate::eft::Sum2::new();
     let mut cur_l = 0usize;
 
     for (i, m) in markers.iter().enumerate() {
         let s = -m.p.clamp(1e-16, 1.0).log10() - baseline;
-        if cur_sum + s > s {
-            cur_sum += s;
+        if cur_sum.value() > 0.0 {
+            cur_sum.add(s);
         } else {
-            cur_sum = s;
+            cur_sum = crate::eft::Sum2::from_value(s);
             cur_l = i;
         }
-        if cur_sum > best_sum {
-            best_sum = cur_sum;
+        let cur_val = cur_sum.value();
+        if cur_val > best_sum {
+            best_sum = cur_val;
             best_l = cur_l;
             best_r = i;
         }

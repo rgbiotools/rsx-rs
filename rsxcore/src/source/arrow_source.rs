@@ -55,7 +55,8 @@ impl ArrowMarkerSource {
         }
 
         let columns: Vec<String> = schema.fields().iter().map(|f| f.name().clone()).collect();
-        let n_individuals = (columns.len() - 2) as u16;
+        let n_individuals = u16::try_from(columns.len() - 2)
+            .map_err(|_| ArrowSourceError::TooManyIndividuals(columns.len() - 2))?;
         let n_markers: u64 = batches.iter().map(|b| b.num_rows() as u64).sum();
 
         let header = TableHeader {
@@ -295,6 +296,8 @@ pub enum ArrowSourceError {
     HeterogeneousSchemas,
     /// The schema has fewer than the `id`, `sequence`, and one individual column.
     ShortSchema(usize),
+    /// The schema exceeds the 65535-individual limit.
+    TooManyIndividuals(usize),
     /// The Arrow IPC stream could not be decoded.
     IpcRead(String),
 }
@@ -309,6 +312,11 @@ impl std::fmt::Display for ArrowSourceError {
             Self::ShortSchema(n) => write!(
                 f,
                 "markers table needs id, sequence, and >=1 individual; got {n} columns"
+            ),
+            Self::TooManyIndividuals(n) => write!(
+                f,
+                "markers table has {n} individuals; the limit is {}",
+                u16::MAX
             ),
             Self::IpcRead(s) => write!(f, "Arrow IPC read failed: {s}"),
         }
@@ -391,20 +399,24 @@ fn array_value_as_u16(array: &dyn Array, row: usize) -> u16 {
                 v.round() as u16
             }
         }
-        DataType::Utf8 => array
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .unwrap()
-            .value(row)
-            .parse()
-            .unwrap_or(0),
-        DataType::LargeUtf8 => array
-            .as_any()
-            .downcast_ref::<LargeStringArray>()
-            .unwrap()
-            .value(row)
-            .parse()
-            .unwrap_or(0),
+        DataType::Utf8 => {
+            let s = array
+                .as_any()
+                .downcast_ref::<StringArray>()
+                .unwrap()
+                .value(row)
+                .trim();
+            crate::io::table_io::fast_parse_u16(s.as_bytes())
+        }
+        DataType::LargeUtf8 => {
+            let s = array
+                .as_any()
+                .downcast_ref::<LargeStringArray>()
+                .unwrap()
+                .value(row)
+                .trim();
+            crate::io::table_io::fast_parse_u16(s.as_bytes())
+        }
         _ => 0,
     }
 }

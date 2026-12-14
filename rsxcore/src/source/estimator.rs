@@ -64,7 +64,9 @@ pub fn estimate_working_set_bytes(
     overhead_factor: f64,
     command_specific_multiplier: f64,
 ) -> SizeEstimate {
-    let raw = (n_samples as u64) * (m_observed_or_predicted as u64) * bytes_per_cell;
+    let raw = (n_samples as u64)
+        .saturating_mul(m_observed_or_predicted as u64)
+        .saturating_mul(bytes_per_cell);
     let estimated = (raw as f64 * overhead_factor * command_specific_multiplier) as u64;
     SizeEstimate {
         n_samples,
@@ -189,6 +191,12 @@ impl MarkerStream for MarkerTableSource {
         match self {
             MarkerTableSource::InMemory(s) => s.count_markers(),
             MarkerTableSource::Spilled(s) => s.count_markers(),
+        }
+    }
+    fn freq_histogram_columnar(&self, min_depth: u16) -> Option<io::Result<Vec<u32>>> {
+        match self {
+            MarkerTableSource::InMemory(s) => s.freq_histogram_columnar(min_depth),
+            MarkerTableSource::Spilled(s) => s.freq_histogram_columnar(min_depth),
         }
     }
     fn for_each<F>(&self, f: F) -> io::Result<()>

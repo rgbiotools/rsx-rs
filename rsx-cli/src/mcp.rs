@@ -656,27 +656,31 @@ fn call_inspect_markers_header(args: &Value) -> Result<String, String> {
     let file = File::open(path).map_err(|e| format!("cannot open {path}: {e}"))?;
     let mut reader = BufReader::new(file);
 
-    let mut first = String::new();
+    let mut line = String::new();
     let mut header_line = String::new();
     let mut comment_markers: Option<u64> = None;
 
-    if reader
-        .read_line(&mut first)
-        .map_err(|e| format!("error reading {path}: {e}"))?
-        == 0
-    {
-        return Err(format!("markers table {path} is empty"));
-    }
-
-    if first.starts_with('#') {
-        if let Some((_, rhs)) = first.split_once(':') {
-            comment_markers = rhs.trim().parse::<u64>().ok();
+    loop {
+        line.clear();
+        let n = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("error reading {path}: {e}"))?;
+        if n == 0 {
+            if header_line.is_empty() {
+                return Err(format!("markers table {path} has no column header"));
+            }
+            break;
         }
-        reader
-            .read_line(&mut header_line)
-            .map_err(|e| format!("error reading header of {path}: {e}"))?;
-    } else {
-        header_line = first;
+        if line.starts_with('#') {
+            if comment_markers.is_none()
+                && let Some((_, rhs)) = line.split_once(':')
+            {
+                comment_markers = rhs.trim().parse::<u64>().ok();
+            }
+            continue;
+        }
+        header_line = line;
+        break;
     }
 
     let cols: Vec<&str> = header_line
@@ -1284,7 +1288,7 @@ rsx pca      -t markers.tsv -o pca_out/ -d 5 -r 10\n\
 rsx merge    shard1.tsv shard2.tsv -o merged.tsv\n\
 rsx dosage   -t markers.tsv -p popmap.tsv -o dosage.tsv -G M,F -d 5\n\
 rsx cmh      -t markers.tsv -p popmap.tsv -o cmh.tsv -G M,F -d 5\n\
-rsx assoc    -t markers.tsv -p popmap.tsv -o assoc.tsv -G M,F --n-pcs 3 -d 5\n\
+rsx assoc    -t markers.tsv -p popmap.tsv -o assoc.tsv -G M,F --pcs 3 -d 5\n\
 rsx sexcheck -t markers.tsv -p popmap.tsv -o sexcheck.tsv -G M,F -d 5\n\
 rsx windows  -i map.tsv -o windows.tsv -w 100000 -s 25000\n\
 rsx alleles  -t markers.tsv -p popmap.tsv -o alleles.tsv -G M,F -d 5\n\

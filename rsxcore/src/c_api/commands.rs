@@ -26,6 +26,17 @@ unsafe fn parse_test(ptr: *const c_char) -> Result<TestMethod, rsx_status_t> {
     })
 }
 
+/// Validate that a C-ABI `min_depth: u32` fits in `u16` without silent truncation.
+fn parse_min_depth(min_depth: u32) -> Result<u16, rsx_status_t> {
+    u16::try_from(min_depth).map_err(|_| {
+        set_last_error(&format!(
+            "min_depth must be <= {}, got {min_depth}",
+            u16::MAX
+        ));
+        rsx_status_t::RSX_INVALID_PARAMETER
+    })
+}
+
 /// Bayesian model inputs regrouped from the flat scalar list the C ABI carries.
 ///
 /// Named fields keep the three Beta priors distinguishable at each call site;
@@ -158,7 +169,10 @@ pub unsafe extern "C" fn rsx_process(
             input_dir_path: input_dir,
             output_file_path: output_path,
             n_threads,
-            min_depth: min_depth as u16,
+            min_depth: match parse_min_depth(min_depth) {
+                Ok(v) => v,
+                Err(e) => return e,
+            },
             kmer_dedup: None,
         };
 
@@ -195,7 +209,10 @@ pub unsafe extern "C" fn rsx_freq(
         let params = crate::commands::freq::FreqParams {
             markers_table_path: table_path,
             output_file_path: output_path,
-            min_depth: min_depth as u16,
+            min_depth: match parse_min_depth(min_depth) {
+                Ok(v) => v,
+                Err(e) => return e,
+            },
         };
 
         match crate::commands::freq::run(&params) {
@@ -320,7 +337,10 @@ pub unsafe extern "C" fn rsx_distrib(
             markers_table_path: table_path,
             popmap_file_path: popmap_path,
             output_file_path: output_path,
-            min_depth: min_depth as u16,
+            min_depth: match parse_min_depth(min_depth) {
+                Ok(v) => v,
+                Err(e) => return e,
+            },
             signif_threshold,
             correction,
             test_method,
@@ -453,7 +473,10 @@ pub unsafe extern "C" fn rsx_signif(
             markers_table_path: table_path,
             popmap_file_path: popmap_path,
             output_file_path: output_path,
-            min_depth: min_depth as u16,
+            min_depth: match parse_min_depth(min_depth) {
+                Ok(v) => v,
+                Err(e) => return e,
+            },
             signif_threshold,
             correction,
             test_method,
@@ -554,7 +577,10 @@ pub unsafe extern "C" fn rsx_triage(
             markers_table_path: table_path,
             popmap_file_path: popmap_path,
             output_file_path: output_path,
-            min_depth: min_depth as u16,
+            min_depth: match parse_min_depth(min_depth) {
+                Ok(v) => v,
+                Err(e) => return e,
+            },
             signif_threshold,
             posterior_threshold,
             bayes_factor_threshold,
@@ -721,7 +747,10 @@ pub unsafe extern "C" fn rsx_pca(
         let params = crate::commands::pca::PcaParams {
             markers_table_path: table_path,
             output_dir,
-            min_depth: min_depth as u16,
+            min_depth: match parse_min_depth(min_depth) {
+                Ok(v) => v,
+                Err(e) => return e,
+            },
             n_components: if n_components == 0 {
                 None
             } else {

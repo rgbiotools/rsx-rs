@@ -341,7 +341,7 @@ pub fn run_with_source<S: MarkerStream>(
     popmap: &Popmap,
     params: &TriageParams,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    params.bayes_model.bayes_factor.validate()?;
+    params.bayes_model.validate()?;
     let mut groups = GroupConfig {
         group1: params.group1.clone(),
         group2: params.group2.clone(),
@@ -613,7 +613,7 @@ pub fn run_to_arrow_with_source<S: MarkerStream>(
     use arrow::array::builder::{BooleanBuilder, Float64Builder, StringBuilder, UInt32Builder};
     use arrow::datatypes::{DataType, Field, Schema};
 
-    params.bayes_model.bayes_factor.validate()?;
+    params.bayes_model.validate()?;
 
     let schema = Schema::new(vec![
         Field::new("id", DataType::Utf8, false),

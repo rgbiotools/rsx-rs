@@ -28,7 +28,13 @@ pub unsafe extern "C" fn rsx_popmap_load(
             return rsx_status_t::RSX_INVALID_PARAMETER;
         }
 
-        let path_str = unsafe { CStr::from_ptr(path) }.to_str().unwrap_or("");
+        let path_str = match unsafe { CStr::from_ptr(path) }.to_str() {
+            Ok(s) => s,
+            Err(_) => {
+                set_last_error("Invalid UTF-8 in path passed to rsx_popmap_load");
+                return rsx_status_t::RSX_INVALID_PARAMETER;
+            }
+        };
         match crate::popmap::Popmap::from_file(std::path::Path::new(path_str)) {
             Ok(popmap) => {
                 let boxed = Box::new(rsx_popmap_t { inner: popmap });

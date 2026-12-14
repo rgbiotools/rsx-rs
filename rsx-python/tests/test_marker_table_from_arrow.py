@@ -261,3 +261,24 @@ def test_freq_min_depth_filters(fixture_frames):
         .sum()
     )
     assert arrow_strict <= arrow_total
+
+
+def test_arrow_popmap_path_preserves_first_individual(tmp_path):
+    """Regression: _arrow_bytes_from(popmap_path) must not eat row 0 as column headers."""
+    import io
+    import pyarrow as pa
+    from pyrsx.api.markers import _arrow_bytes_from, _core_tsv_skip_rows
+
+    popmap_path = tmp_path / "popmap.tsv"
+    popmap_path.write_text("ind1\tM\nind2\tF\nind3\tM\n", encoding="utf-8")
+
+    ipc_bytes = _arrow_bytes_from(popmap_path)
+    table = pa.ipc.open_stream(io.BytesIO(ipc_bytes)).read_all()
+    assert table.num_rows == 3
+    assert table.column(0).to_pylist() == ["ind1", "ind2", "ind3"]
+    assert table.column(1).to_pylist() == ["M", "F", "M"]
+
+    multi_comment = tmp_path / "multi_comment.tsv"
+    multi_comment.write_text("# line 1\n# line 2\nid\tsequence\ta\n0\tACGT\t5\n", encoding="utf-8")
+    assert _core_tsv_skip_rows(multi_comment) == 2
+

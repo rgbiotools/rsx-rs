@@ -198,19 +198,15 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
                     pos += 2;
                     continue;
                 }
-                let mut val: u16 = 0;
-                while pos < dlen {
-                    let b = depths_bytes[pos];
-                    pos += 1;
-                    if b == b'\t' {
-                        break;
-                    }
-                    let d = b.wrapping_sub(b'0');
-                    if d < 10 {
-                        val = val.saturating_mul(10).saturating_add(d as u16);
-                    }
-                }
-                depths.push(val);
+                let start = pos;
+                let end = match memchr::memchr(b'\t', &depths_bytes[start..]) {
+                    Some(rel) => start + rel,
+                    None => dlen,
+                };
+                depths.push(crate::io::table_io::fast_parse_u16(
+                    &depths_bytes[start..end],
+                ));
+                pos = end + 1;
             }
 
             buffer.push(MergeEntry {

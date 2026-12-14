@@ -28,6 +28,7 @@ pub mod c_api;
 pub mod citations;
 pub mod commands;
 pub mod compute_backend;
+pub mod eft;
 mod erfc_panels;
 pub mod io;
 pub mod kmer;

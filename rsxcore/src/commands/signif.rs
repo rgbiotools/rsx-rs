@@ -101,7 +101,7 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
     params: &SignifParams,
     backend: PValueBackend,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    params.bayes_model.bayes_factor.validate()?;
+    params.bayes_model.validate()?;
     // Reject invalid flag combinations *before* creating/truncating the output file.
     if matches!(params.correction, CorrectionMethod::Fdr) && params.output_fasta {
         return Err(
@@ -487,7 +487,7 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
     popmap: &Popmap,
     params: &SignifParams,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    params.bayes_model.bayes_factor.validate()?;
+    params.bayes_model.validate()?;
     if params.output_fasta {
         return Err(
             "signif: --output-fasta is not supported with --correction fdr \

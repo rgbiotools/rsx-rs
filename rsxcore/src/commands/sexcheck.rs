@@ -178,57 +178,62 @@ pub fn run_with_source<S: MarkerStream>(
         params.min_informative_markers,
     );
 
-    // Pass 2: accumulate per-individual marker hits and exact log-likelihood ratios.
+    // Pass 2: accumulate per-individual marker hits and exact log-likelihood ratios
+    // using compensated Sum2 accumulators (associative under parallel fold-reduce).
     // Note: for each informative marker `m`, we start from a baseline of
     // `sum_m llr_absent[m]` and add `delta = llr_present[m] - llr_absent[m]`
     // ONLY for individuals with bit set in `marker.presence` (`O(nnz)` per marker!).
     let init_acc = (
         vec![0u64; n_ind],
         vec![0u64; n_ind],
-        vec![0.0_f64; n_ind],
-        0.0_f64,
+        vec![crate::eft::Sum2::new(); n_ind],
+        crate::eft::Sum2::new(),
     );
 
-    let fold_fn =
-        |(g1_hits, g2_hits, llr_delta, base_absent): &mut (Vec<u64>, Vec<u64>, Vec<f64>, f64),
-         marker: &crate::marker::Marker| {
-            if marker.n_individuals == 0 {
-                return;
-            }
-            let g1 = marker.presence.count_masked(&mask_g1) as usize;
-            let g2 = marker.presence.count_masked(&mask_g2) as usize;
-            let info = cell_table[g1 * cols + g2];
-            if info.direction == 0 {
-                return;
-            }
-            *base_absent += info.llr_absent;
-            let delta = info.llr_present - info.llr_absent;
-            let hits_vec = if info.direction == 1 {
-                g1_hits
-            } else {
-                g2_hits
-            };
+    let fold_fn = |(g1_hits, g2_hits, llr_delta, base_absent): &mut (
+        Vec<u64>,
+        Vec<u64>,
+        Vec<crate::eft::Sum2>,
+        crate::eft::Sum2,
+    ),
+                   marker: &crate::marker::Marker| {
+        if marker.n_individuals == 0 {
+            return;
+        }
+        let g1 = marker.presence.count_masked(&mask_g1) as usize;
+        let g2 = marker.presence.count_masked(&mask_g2) as usize;
+        let info = cell_table[g1 * cols + g2];
+        if info.direction == 0 {
+            return;
+        }
+        base_absent.add(info.llr_absent);
+        let delta = info.llr_present - info.llr_absent;
+        let hits_vec = if info.direction == 1 {
+            g1_hits
+        } else {
+            g2_hits
+        };
 
-            for (w_idx, &word) in marker.presence.words().iter().enumerate() {
-                let mut w = word;
-                let base = w_idx * 64;
-                while w != 0 {
-                    let tz = w.trailing_zeros() as usize;
-                    w &= w - 1;
-                    let ind = base + tz;
-                    if ind < n_ind {
-                        hits_vec[ind] += 1;
-                        llr_delta[ind] += delta;
-                    }
+        for (w_idx, &word) in marker.presence.words().iter().enumerate() {
+            let mut w = word;
+            let base = w_idx * 64;
+            while w != 0 {
+                let tz = w.trailing_zeros() as usize;
+                w &= w - 1;
+                let ind = base + tz;
+                if ind < n_ind {
+                    hits_vec[ind] += 1;
+                    llr_delta[ind].add(delta);
                 }
             }
-        };
+        }
+    };
 
     #[cfg(feature = "parallel")]
     let (g1_hits, g2_hits, llr_delta, base_absent) = source.par_fold_reduce(
         init_acc,
         fold_fn,
-        |(mut h1a, mut h2a, mut la, ba), (h1b, h2b, lb, bb)| {
+        |(mut h1a, mut h2a, mut la, mut ba), (h1b, h2b, lb, bb)| {
             for (d, s) in h1a.iter_mut().zip(h1b) {
                 *d += s;
             }
@@ -236,9 +241,10 @@ pub fn run_with_source<S: MarkerStream>(
                 *d += s;
             }
             for (d, s) in la.iter_mut().zip(lb) {
-                *d += s;
+                d.merge(s);
             }
-            (h1a, h2a, la, ba + bb)
+            ba.merge(bb);
+            (h1a, h2a, la, ba)
         },
     )?;
 
@@ -277,7 +283,9 @@ pub fn run_with_source<S: MarkerStream>(
     for i in 0..n_ind {
         let sample = header_cols.get(i + 2).map_or("", String::as_str);
         let reported = popmap.get_group(sample).unwrap_or("unassigned");
-        let llr = base_absent + llr_delta[i];
+        let mut llr_acc = base_absent;
+        llr_acc.merge(llr_delta[i]);
+        let llr = llr_acc.value();
         let log_post_odds = llr + prior_log_odds;
         let post_g1 = if total_informative < params.min_informative_markers {
             0.5
@@ -365,7 +373,7 @@ fn fit_directional_em(
     let n1 = total_g1 as f64;
     let n2 = total_g2 as f64;
     let ln_p = p_linked.ln();
-    let ln_1mp = (1.0 - p_linked).ln();
+    let ln_1mp = (-p_linked).ln_1p();
 
     // Precompute component log-likelihoods for every occupied cell:
     // - Null: empirical pooled prevalence p0 = (g1 + g2) / (n1 + n2) (Beta-Binomial(1,1) marginal)
@@ -404,9 +412,9 @@ fn fit_directional_em(
         let lp0 = pi_0.max(1e-12).ln();
         let lp1 = pi_1.max(1e-12).ln();
         let lp2 = pi_2.max(1e-12).ln();
-        let mut s0 = 0.0_f64;
-        let mut s1 = 0.0_f64;
-        let mut s2 = 0.0_f64;
+        let mut s0 = crate::eft::Sum2::new();
+        let mut s1 = crate::eft::Sum2::new();
+        let mut s2 = crate::eft::Sum2::new();
         for &(_, _, _, count, ll0, ll1, ll2) in &occupied {
             let a0 = lp0 + ll0;
             let a1 = lp1 + ll1;
@@ -417,13 +425,13 @@ fn fit_directional_em(
             let e2 = (a2 - m).exp();
             let z = e0 + e1 + e2;
             let c = count as f64;
-            s0 += c * (e0 / z);
-            s1 += c * (e1 / z);
-            s2 += c * (e2 / z);
+            s0.add_prod(c, e0 / z);
+            s1.add_prod(c, e1 / z);
+            s2.add_prod(c, e2 / z);
         }
-        let n_pi0 = (s0 * inv_m).clamp(1e-9, 1.0 - 2e-9);
-        let n_pi1 = (s1 * inv_m).clamp(1e-9, 1.0 - 2e-9);
-        let n_pi2 = (s2 * inv_m).clamp(1e-9, 1.0 - 2e-9);
+        let n_pi0 = (s0.value() * inv_m).clamp(1e-9, 1.0 - 2e-9);
+        let n_pi1 = (s1.value() * inv_m).clamp(1e-9, 1.0 - 2e-9);
+        let n_pi2 = (s2.value() * inv_m).clamp(1e-9, 1.0 - 2e-9);
         let norm = n_pi0 + n_pi1 + n_pi2;
         let d = (n_pi1 / norm - pi_1).abs() + (n_pi2 / norm - pi_2).abs();
         pi_0 = n_pi0 / norm;
@@ -453,23 +461,28 @@ fn fit_directional_em(
         let post2 = e2 / z;
 
         if post1 >= posterior_threshold && g1 as f64 / n1.max(1.0) > g2 as f64 / n2.max(1.0) {
-            // Laplace-smoothed prevalence estimates (robust against 1-2 swapped samples!).
+            // Laplace-smoothed prevalence estimates (robust against 1-2 swapped samples!),
+            // using exact absent counts `a = total - g` for 1 - p without subtraction cancellation.
             let p1 = (g1 as f64 + 1.0) / (n1 + 2.0);
             let p2 = (g2 as f64 + 1.0) / (n2 + 2.0);
+            let q1 = ((total_g1 - g1) as f64 + 1.0) / (n1 + 2.0);
+            let q2 = ((total_g2 - g2) as f64 + 1.0) / (n2 + 2.0);
             cell_table[idx] = CellInfo {
                 direction: 1,
                 llr_present: (p1 / p2).ln(),
-                llr_absent: ((1.0 - p1) / (1.0 - p2)).ln(),
+                llr_absent: (q1 / q2).ln(),
             };
             n_g1_markers += count;
         } else if post2 >= posterior_threshold && g2 as f64 / n2.max(1.0) > g1 as f64 / n1.max(1.0)
         {
             let p1 = (g1 as f64 + 1.0) / (n1 + 2.0);
             let p2 = (g2 as f64 + 1.0) / (n2 + 2.0);
+            let q1 = ((total_g1 - g1) as f64 + 1.0) / (n1 + 2.0);
+            let q2 = ((total_g2 - g2) as f64 + 1.0) / (n2 + 2.0);
             cell_table[idx] = CellInfo {
                 direction: 2,
                 llr_present: (p1 / p2).ln(),
-                llr_absent: ((1.0 - p1) / (1.0 - p2)).ln(),
+                llr_absent: (q1 / q2).ln(),
             };
             n_g2_markers += count;
         }

@@ -187,9 +187,20 @@ pub fn run_mpi(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>>
             offset += sz as usize;
         }
 
+        // Count retained markers before emitting the header so `#Number of markers`
+        // matches the exact number of data rows written when `min_depth > 1`.
+        let retained_count: usize = if params.min_depth > 1 {
+            global
+                .values()
+                .filter(|depths| depths.iter().any(|&d| d >= params.min_depth))
+                .count()
+        } else {
+            global.len()
+        };
+
         // Write output
         let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
-        writeln!(output, "#Number of markers : {}", global.len())?;
+        writeln!(output, "#Number of markers : {}", retained_count)?;
         write!(output, "id\tsequence")?;
         for f in &all_files_sorted {
             write!(output, "\t{}", f.individual_name)?;
@@ -197,11 +208,13 @@ pub fn run_mpi(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>>
         writeln!(output)?;
 
         let mut id: u64 = 0;
+        let mut unpacked = Vec::new();
         for (seq, depths) in &global {
             if params.min_depth > 1 && !depths.iter().any(|&d| d >= params.min_depth) {
                 continue;
             }
-            let seq_str = std::str::from_utf8(seq).unwrap_or("?");
+            crate::io::seq_reader::unpack_2bit_into(seq, &mut unpacked);
+            let seq_str = std::str::from_utf8(&unpacked).unwrap_or("?");
             write!(output, "{}\t{}", id, seq_str)?;
             for &d in depths {
                 write!(output, "\t{d}")?;

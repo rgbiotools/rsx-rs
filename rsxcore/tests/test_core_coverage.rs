@@ -506,10 +506,7 @@ fn subset_fasta_writes_sorted_group_counts() {
 }
 
 #[test]
-#[ignore = "bug: resolve_groups accepts unknown names when the popmap has exactly two groups"]
 fn resolve_groups_rejects_unknown_names_for_a_two_group_popmap() {
-    // Bug: with exactly two groups, resolve_groups only fills empty names.
-    // A typo such as --groups X,Y is accepted, and later masks are empty.
     let path = temp_path("two_groups.tsv");
     write_file(&path, "ind1\tM\nind2\tF\n");
     let popmap = Popmap::from_file(&path).unwrap();
@@ -524,28 +521,17 @@ fn resolve_groups_rejects_unknown_names_for_a_two_group_popmap() {
 }
 
 #[test]
-#[ignore = "bug: duplicate popmap rows inflate n_individuals and group counts"]
-fn duplicate_popmap_rows_do_not_inflate_group_counts() {
-    // Bug: a repeated individual increments n_individuals and the group
-    // count again, while individual_groups keeps a single key. Contingency
-    // totals then disagree with the marker-table columns.
+fn duplicate_popmap_rows_are_rejected() {
     let path = temp_path("duplicate_popmap.tsv");
     write_file(&path, "ind1\tM\nind1\tM\n");
-    let popmap = Popmap::from_file(&path).unwrap();
-    assert_eq!(
-        popmap.n_individuals as usize,
-        popmap.individual_groups.len(),
-        "duplicate rows must not inflate n_individuals"
+    assert!(
+        Popmap::from_file(&path).is_err(),
+        "duplicate individuals in popmap must return an error"
     );
-    assert_eq!(popmap.get_count("M"), 1);
 }
 
 #[test]
-#[ignore = "bug: presence fast path counts zero-padded depth 00 as present"]
 fn zero_padded_depth_is_absent_on_the_presence_fast_path() {
-    // Bug: the presence-only fast path treats every non-empty field other
-    // than the single byte `0` as present, so `00` is counted. The depth
-    // parser reads that field as 0.
     let path = temp_path("padded_zero.tsv");
     write_file(
         &path,
@@ -576,12 +562,7 @@ fn zero_padded_depth_is_absent_on_the_presence_fast_path() {
 }
 
 #[test]
-#[ignore = "bug: canonical k-mer hashes are not revcomp-symmetric for k > 32"]
 fn canonical_kmer_hash_matches_revcomp_for_k_above_32() {
-    // Bug: kmer_to_u64 keeps 32 bases in a u64. For k > 32 the extra bases
-    // are shifted away, so a sequence and its reverse complement no longer
-    // share a canonical hash. A periodic ACGT fixture still collides; this
-    // sequence does not.
     let seq = b"TTAGTTGTGCCGCAGCGAAGTAGTGCTTGAAATATG";
     assert_eq!(seq.len(), 36);
     let reverse = seq
@@ -625,10 +606,7 @@ fn merge_parses_crlf_depth_tables() {
 }
 
 #[test]
-#[ignore = "bug: SubsetParams::output_bayes does not change the table"]
 fn subset_bayes_flag_changes_output() {
-    // Bug: SubsetParams::output_bayes is stored and never read, so requesting
-    // Bayes columns does not change the table.
     let plain = subset_output(false);
     let bayes = subset_output(true);
     assert_ne!(plain, bayes);
@@ -640,10 +618,7 @@ fn subset_bayes_flag_changes_output() {
 
 #[cfg(feature = "map")]
 #[test]
-#[ignore = "bug: MapParams::output_bayes does not change the alignment table"]
 fn map_bayes_flag_changes_output() {
-    // Bug: MapParams::output_bayes is never read, so the flag cannot add
-    // Bayes columns to the alignment table.
     use rsx_core::commands::map::{self, MapParams};
 
     let dir = tempfile::tempdir().unwrap();
@@ -685,4 +660,299 @@ fn map_bayes_flag_changes_output() {
         bayes.contains("Bayes") || bayes.contains("Posterior"),
         "{bayes}"
     );
+}
+
+#[test]
+fn cauchy_combination_p_handles_p_equals_one_without_drowning_signal() {
+    use rsx_core::stats::cauchy_combination_p;
+
+    let p = cauchy_combination_p(&[1e-6, 1.0, 1.0, 1.0, 1.0], None);
+    assert!(
+        p < 1e-4,
+        "a strong marker (p=1e-6) alongside p=1.0 markers must remain highly significant; got {p}"
+    );
+    assert_eq!(cauchy_combination_p(&[1.0, 1.0, 1.0], None), 1.0);
+    assert!((cauchy_combination_p(&[0.05], None) - 0.05).abs() < 1e-12);
+
+    // Cancellation-free 1 - P tail: identical p = 1e-13 across 2 markers must stay
+    // accurate to relative error < 1e-10 (0.5 - atan(t)/pi loses 13+ digits here!).
+    let p_tail = cauchy_combination_p(&[1e-13, 1e-13], None);
+    let rel_err = (p_tail - 1e-13).abs() / 1e-13;
+    assert!(
+        rel_err < 1e-9,
+        "ACAT tail at p=1e-13 lost precision to 1-P cancellation: got {p_tail} (rel_err={rel_err})"
+    );
+}
+
+#[test]
+fn mann_whitney_sparse_ties_avoid_one_minus_p_cancellation() {
+    use rsx_core::stats::mann_whitney_u_test;
+
+    // 5000 samples in each group, 4999 zeros in group2, 4995 zeros + 5 nonzero in group1.
+    let mut g1 = vec![0.0; 5000];
+    for slot in g1.iter_mut().take(5) {
+        *slot = 10.0;
+    }
+    let g2 = vec![0.0; 5000];
+    let (_u, p) = mann_whitney_u_test(&g1, &g2);
+    assert!(p.is_finite() && p > 0.0 && p < 0.1, "got p={p}");
+}
+
+#[test]
+fn student_t_two_sided_p_handles_tiny_and_large_t_without_cancellation() {
+    use rsx_core::stats::student_t_two_sided_p;
+
+    let p_tiny = student_t_two_sided_p(1e-9, 100.0);
+    assert!(
+        p_tiny.is_finite() && (p_tiny - 1.0).abs() < 1e-8,
+        "got {p_tiny}"
+    );
+
+    let p_big = student_t_two_sided_p(10.0, 100.0);
+    assert!(
+        p_big.is_finite() && p_big > 0.0 && p_big < 1e-14,
+        "got {p_big}"
+    );
+}
+
+#[test]
+fn fast_parse_u16_rejects_trailing_garbage_even_after_overflow() {
+    use rsx_core::io::table_io::fast_parse_u16;
+
+    assert_eq!(fast_parse_u16(b"99999"), u16::MAX);
+    assert_eq!(fast_parse_u16(b"99999abc"), 0);
+    assert_eq!(fast_parse_u16(b"10a"), 0);
+    assert_eq!(fast_parse_u16(b"-5"), 0);
+}
+
+#[test]
+fn markers_table_stream_handles_multi_comment_and_id_named_id() {
+    use rsx_core::io::table_io::TableHeader;
+
+    let path = temp_path("multi_comment_id.tsv");
+    write_file(
+        &path,
+        "#Produced by rsx\n#Number of markers : 2\nid\tsequence\ta\tb\nid\tAAAA\t5\t0\n1\tCCCC\t0\t5\n",
+    );
+    let header = TableHeader::from_file(&path).unwrap();
+    assert_eq!(header.n_individuals, 2);
+    assert_eq!(header.columns, vec!["id", "sequence", "a", "b"]);
+
+    let markers = MarkersTableStream::open(
+        &path,
+        None,
+        ParserConfig {
+            store_sequence: true,
+            store_depths: true,
+            compute_groups: false,
+            min_depth: 1,
+        },
+    )
+    .unwrap()
+    .collect()
+    .unwrap();
+    assert_eq!(markers.len(), 2);
+    assert_eq!(markers[0].id, "id");
+    assert_eq!(markers[1].id, "1");
+}
+
+#[test]
+fn merge_rejects_malformed_non_digit_depths() {
+    let path = temp_path("malformed_merge.tsv");
+    let output = temp_path("malformed_merge_out.tsv");
+    write_file(
+        &path,
+        "#Number of markers : 1\nid\tsequence\ta1\ta2\ta3\n0\tAAAA\t10a\t-5\t99999\n",
+    );
+    merge::run(&MergeParams {
+        input_files: vec![path.to_str().unwrap().to_string()],
+        output_file_path: output.to_str().unwrap().to_string(),
+        buffer_size: Some(8),
+        output_parquet: false,
+    })
+    .unwrap();
+    let body = std::fs::read_to_string(output).unwrap();
+    let rows = parse_depth_rows(&body);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][2], "0");
+    assert_eq!(rows[0][3], "0");
+    assert_eq!(rows[0][4], "65535");
+}
+
+#[test]
+fn assoc_covariates_handles_leading_comments_and_rejects_nan() {
+    use rsx_core::commands::assoc::{self, AssocParams};
+
+    let dir = tempfile::tempdir().unwrap();
+    let table = dir.path().join("markers.tsv");
+    let popmap = dir.path().join("popmap.tsv");
+    let cov_ok = dir.path().join("cov_ok.tsv");
+    let cov_nan = dir.path().join("cov_nan.tsv");
+    let out = dir.path().join("assoc.tsv");
+
+    write_file(
+        &table,
+        "#Number of markers : 1\nid\tsequence\tm1\tm2\tm3\tf1\tf2\tf3\n0\tACGT\t5\t5\t5\t0\t0\t0\n",
+    );
+    write_file(&popmap, "m1\tM\nm2\tM\nm3\tM\nf1\tF\nf2\tF\nf3\tF\n");
+    write_file(
+        &cov_ok,
+        "# covariate metadata\nindividual\tbatch\nm1\t0.0\nm2\t1.0\nm3\t0.0\nf1\t1.0\nf2\t0.0\nf3\t1.0\n",
+    );
+    write_file(
+        &cov_nan,
+        "individual\tbatch\nm1\tNaN\nm2\t1.0\nm3\t0.0\nf1\t1.0\nf2\t0.0\nf3\t1.0\n",
+    );
+
+    assoc::run(&AssocParams {
+        markers_table_path: table.to_str().unwrap().into(),
+        popmap_file_path: popmap.to_str().unwrap().into(),
+        output_file_path: out.to_str().unwrap().into(),
+        covariates_file_path: Some(cov_ok.to_str().unwrap().into()),
+        n_pcs: 0,
+        min_depth: 1,
+        use_depth: false,
+        q_threshold: 0.05,
+        emit_all: true,
+        group1: "M".into(),
+        group2: "F".into(),
+    })
+    .unwrap();
+
+    let err = assoc::run(&AssocParams {
+        markers_table_path: table.to_str().unwrap().into(),
+        popmap_file_path: popmap.to_str().unwrap().into(),
+        output_file_path: out.to_str().unwrap().into(),
+        covariates_file_path: Some(cov_nan.to_str().unwrap().into()),
+        n_pcs: 0,
+        min_depth: 1,
+        use_depth: false,
+        q_threshold: 0.05,
+        emit_all: true,
+        group1: "M".into(),
+        group2: "F".into(),
+    });
+    assert!(err.is_err(), "NaN covariates must be rejected");
+}
+
+#[test]
+fn windows_rejects_invalid_p_and_handles_p_equals_one() {
+    use rsx_core::commands::windows::{self, WindowsParams};
+
+    let dir = tempfile::tempdir().unwrap();
+    let good = dir.path().join("map_good.tsv");
+    let bad = dir.path().join("map_bad.tsv");
+    let out = dir.path().join("windows.tsv");
+
+    write_file(
+        &good,
+        "Contig\tPosition\tLength\tMarker_ID\tBias\tP\tSignif\n\
+         chr1\t100\t100\tm1\t0.9\t1e-6\tTrue\n\
+         chr1\t200\t100\tm2\t0.0\t1.0\tFalse\n\
+         chr1\t300\t100\tm3\t0.0\t1.0\tFalse\n",
+    );
+    let peaks = windows::run(&WindowsParams {
+        mapped_table_path: good.to_str().unwrap().into(),
+        output_file_path: out.to_str().unwrap().into(),
+        window_size: 1000,
+        step_size: 500,
+        min_markers: 3,
+        kadane_baseline: 0.0,
+        q_threshold: 0.05,
+    })
+    .unwrap();
+    assert!(!peaks.is_empty());
+    assert!(
+        peaks[0].acat_p < 1e-4,
+        "window containing p=1e-6 and two p=1.0 markers must remain significant, got {}",
+        peaks[0].acat_p
+    );
+
+    write_file(
+        &bad,
+        "Contig\tPosition\tLength\tMarker_ID\tBias\tP\tSignif\n\
+         chr1\t100\t100\tm1\t0.9\tNaN\tTrue\n\
+         chr1\t200\t100\tm2\t0.9\t-0.1\tTrue\n\
+         chr1\t300\t100\tm3\t0.9\t1.5\tTrue\n",
+    );
+    let bad_peaks = windows::run(&WindowsParams {
+        mapped_table_path: bad.to_str().unwrap().into(),
+        output_file_path: out.to_str().unwrap().into(),
+        window_size: 1000,
+        step_size: 500,
+        min_markers: 1,
+        kadane_baseline: 0.0,
+        q_threshold: 0.05,
+    })
+    .unwrap();
+    assert!(
+        bad_peaks.is_empty(),
+        "NaN / out-of-range P rows must be excluded from windowing, got {bad_peaks:?}"
+    );
+}
+
+#[test]
+fn directional_model_validate_rejects_invalid_priors() {
+    use rsx_core::stats::DirectionalModel;
+
+    let mut bad = DirectionalModel::directional_screening_v1();
+    bad.linkage_prior = 1.5;
+    assert!(bad.validate().is_err());
+
+    let mut bad_w = DirectionalModel::directional_screening_v1();
+    bad_w.group1_linked_weight = f64::NAN;
+    assert!(bad_w.validate().is_err());
+}
+
+#[test]
+fn c_api_rejects_min_depth_overflow_and_invalid_utf8_popmap() {
+    use rsx_core::c_api::commands::rsx_freq;
+    use rsx_core::c_api::types::{rsx_popmap_load, rsx_popmap_t};
+    use rsx_core::status::rsx_status_t;
+    use std::ffi::CString;
+
+    let table = CString::new("/nonexistent/table.tsv").unwrap();
+    let out = CString::new("/nonexistent/out.tsv").unwrap();
+    let status = unsafe { rsx_freq(table.as_ptr(), out.as_ptr(), 70_000) };
+    assert_eq!(status, rsx_status_t::RSX_INVALID_PARAMETER);
+
+    let bad_utf8: [u8; 3] = [0xff, 0xfe, 0x00];
+    let mut handle: *mut rsx_popmap_t = std::ptr::null_mut();
+    let st = unsafe { rsx_popmap_load(bad_utf8.as_ptr().cast(), &mut handle) };
+    assert_eq!(st, rsx_status_t::RSX_INVALID_PARAMETER);
+    assert!(handle.is_null());
+}
+
+#[cfg(feature = "arrow-input")]
+#[test]
+fn arrow_source_utf8_depth_saturates_above_u16_max() {
+    use arrow::array::StringArray;
+    use arrow::datatypes::{DataType, Field, Schema};
+    use arrow::record_batch::RecordBatch;
+    use rsx_core::source::{ArrowMarkerSource, MarkerStream};
+    use std::sync::Arc;
+
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Utf8, false),
+        Field::new("sequence", DataType::Utf8, false),
+        Field::new("ind1", DataType::Utf8, false),
+        Field::new("ind2", DataType::Utf8, false),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema,
+        vec![
+            Arc::new(StringArray::from(vec!["0"])),
+            Arc::new(StringArray::from(vec!["ACGT"])),
+            Arc::new(StringArray::from(vec!["70000"])),
+            Arc::new(StringArray::from(vec!["12"])),
+        ],
+    )
+    .unwrap();
+    let src = ArrowMarkerSource::from_batches(vec![batch], None, 1).unwrap();
+    let mut seen = Vec::new();
+    src.for_each(|m| {
+        seen.push(m.individual_depths.clone());
+    })
+    .unwrap();
+    assert_eq!(seen, vec![vec![u16::MAX, 12]]);
 }

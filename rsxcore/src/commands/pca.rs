@@ -334,6 +334,7 @@ impl ExactGram {
         }
     }
 
+    #[cfg(feature = "parallel")]
     fn reduce(mut left: Self, mut right: Self) -> Self {
         left.flush_tile();
         right.flush_tile();
@@ -502,7 +503,25 @@ fn write_pca_outputs(c: &ComputedPca, output_dir: &str) -> Result<(), Box<dyn st
     Ok(())
 }
 
+/// Drmac & Veselic overflow-safe Jacobi tangent (`rgmin::hvp::jacobi_tangent`).
+/// Above `JACOBI_BIG_THETA`, `theta^2` would overflow binary64; `0.5 / theta`
+/// matches the exact limit to full machine precision.
+#[inline]
+fn jacobi_tangent(theta: f64) -> f64 {
+    const JACOBI_BIG_THETA: f64 = 1e150;
+    if theta.abs() > JACOBI_BIG_THETA {
+        return 0.5 / theta;
+    }
+    let sign = if theta >= 0.0 { 1.0 } else { -1.0 };
+    sign / (theta.abs() + (1.0 + theta * theta).sqrt())
+}
+
 /// Jacobi eigendecomposition for a symmetric matrix.
+///
+/// Uses Drmac–Veselic overflow-safe tangent computation and a scale-relative
+/// off-diagonal stopping tolerance (`1e-15 * scale`) so both large-norm Gram
+/// matrices (`||A|| ~ 1e10`) and tiny-coupling matrices converge accurately
+/// without wasting sweeps or skipping rotations.
 ///
 /// Stores eigenvectors transposed (`vt[i * n + k] = V[k, i]`) so both the
 /// matrix-row and eigenvector rotations stream through contiguous cache lines
@@ -514,39 +533,35 @@ fn jacobi_eigen(a: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
     }
 
     let max_sweeps = 100;
-    let tol = 1e-15;
+    let rel_tol = 1e-15;
 
     for _sweep in 0..max_sweeps {
         let mut max_off = 0.0f64;
+        let mut max_diag = 0.0f64;
         for i in 0..n {
             let row = &a[i * n..i * n + n];
+            max_diag = max_diag.max(row[i].abs());
             for &val in &row[(i + 1)..] {
                 max_off = max_off.max(val.abs());
             }
         }
-        if max_off < tol {
+        let scale = max_diag.max(max_off);
+        if scale == 0.0 || max_off <= rel_tol * scale {
             break;
         }
+        let pivot_floor = (rel_tol * 0.01 * scale).max(1e-300);
 
         for i in 0..n {
             for j in (i + 1)..n {
                 let aij = a[i * n + j];
-                if aij.abs() < tol * 0.01 {
+                if aij.abs() <= pivot_floor {
                     continue;
                 }
 
                 let aii = a[i * n + i];
                 let ajj = a[j * n + j];
-                let diff = ajj - aii;
-
-                let t = if diff.abs() < tol {
-                    1.0
-                } else {
-                    let tau = diff / (2.0 * aij);
-                    let sign = if tau >= 0.0 { 1.0 } else { -1.0 };
-                    sign / (tau.abs() + (1.0 + tau * tau).sqrt())
-                };
-
+                let tau = (ajj - aii) / (2.0 * aij);
+                let t = jacobi_tangent(tau);
                 let c = 1.0 / (1.0 + t * t).sqrt();
                 let s = t * c;
 
@@ -869,5 +884,35 @@ mod gram_tests {
         assert_eq!(acc.markers, 3);
         assert_eq!(acc.mean, ref_mean);
         assert_eq!(acc.gram, ref_gram);
+    }
+
+    #[test]
+    fn jacobi_eigen_handles_large_and_tiny_scales_without_overflow() {
+        // Large-scale 2x2 symmetric matrix: [[3e10, 1e10], [1e10, 3e10]] -> evals 4e10, 2e10.
+        let mut big = vec![3e10, 1e10, 1e10, 3e10];
+        let (mut evals, _v) = super::jacobi_eigen(&mut big, 2);
+        evals.sort_by(f64::total_cmp);
+        assert!((evals[0] - 2e10).abs() < 1e-4, "got {:?}", evals);
+        assert!((evals[1] - 4e10).abs() < 1e-4, "got {:?}", evals);
+
+        // Tiny-scale 2x2 symmetric matrix: [[3e-20, 1e-20], [1e-20, 3e-20]] -> evals 2e-20, 4e-20.
+        // Previously exited immediately without rotating because 1e-20 < absolute tol 1e-15.
+        let mut tiny = vec![3e-20, 1e-20, 1e-20, 3e-20];
+        let (mut evals_tiny, _vt) = super::jacobi_eigen(&mut tiny, 2);
+        evals_tiny.sort_by(f64::total_cmp);
+        assert!(
+            (evals_tiny[0] - 2e-20).abs() < 1e-34,
+            "tiny-scale matrix was not diagonalized: {:?}",
+            evals_tiny
+        );
+        assert!(
+            (evals_tiny[1] - 4e-20).abs() < 1e-34,
+            "tiny-scale matrix was not diagonalized: {:?}",
+            evals_tiny
+        );
+
+        // Extreme tau overflow guard: jacobi_tangent(1e200) must equal 0.5e-200, not 0.0 / NaN.
+        let t = super::jacobi_tangent(1e200);
+        assert_eq!(t, 0.5e-200);
     }
 }

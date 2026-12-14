@@ -249,10 +249,10 @@ pub fn run(params: &SubsetParams) -> Result<(), Box<dyn std::error::Error>> {
             if write_err.is_some() {
                 return;
             }
-            if let Some(marker) = filter_marker(marker) {
-                if let Err(e) = write_marker(&marker) {
-                    write_err = Some(e);
-                }
+            if let Some(marker) = filter_marker(marker)
+                && let Err(e) = write_marker(&marker)
+            {
+                write_err = Some(e);
             }
         })?;
         if let Some(e) = write_err {

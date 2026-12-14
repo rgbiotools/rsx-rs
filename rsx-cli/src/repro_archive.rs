@@ -240,21 +240,27 @@ fn write_zip_atomic(
         .write(true)
         .create_new(true)
         .open(&temporary)?;
-    let mut archive = ZipWriter::new(file);
-    let options = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Deflated)
-        .compression_level(Some(1))
-        .last_modified_time(DateTime::default())
-        .unix_permissions(0o644);
-    for (name, contents) in members {
-        archive.start_file(name, options)?;
-        archive.write_all(contents)?;
+    let write_result: Result<(), Box<dyn Error>> = (|| {
+        let mut archive = ZipWriter::new(file);
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .compression_level(Some(1))
+            .last_modified_time(DateTime::default())
+            .unix_permissions(0o644);
+        for (name, contents) in members {
+            archive.start_file(name, options)?;
+            archive.write_all(contents)?;
+        }
+        let file = archive.finish()?;
+        file.sync_all()?;
+        verify_zip(&temporary, members.len())?;
+        fs::rename(&temporary, destination)?;
+        Ok(())
+    })();
+    if write_result.is_err() {
+        let _ = fs::remove_file(&temporary);
     }
-    let file = archive.finish()?;
-    file.sync_all()?;
-    verify_zip(&temporary, members.len())?;
-    fs::rename(temporary, destination)?;
-    Ok(())
+    write_result
 }
 
 fn verify_zip(path: &Path, expected_members: usize) -> Result<(), Box<dyn Error>> {

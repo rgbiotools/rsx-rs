@@ -101,6 +101,7 @@ impl FlatDepthAccumulator {
         }
     }
 
+    #[cfg(feature = "parallel")]
     fn merge_from(&mut self, other: &Self) {
         for (a, &b) in self.reads.iter_mut().zip(other.reads.iter()) {
             *a += b;

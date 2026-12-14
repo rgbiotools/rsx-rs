@@ -40,6 +40,19 @@ fn main() {
     println!("cargo:rerun-if-changed=../.git/HEAD");
     println!("cargo:rerun-if-changed=../.git/index");
 
+    // Windows defaults to a 1 MB main-thread stack, whereas Linux/macOS provide
+    // 8 MB. Debug builds of the 20-subcommand clap parser + dispatch exceed 1 MB
+    // and abort with STATUS_STACK_OVERFLOW (0xc00000fd) unless we match 8 MB.
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
+    if target_os == "windows" {
+        if target_env == "msvc" {
+            println!("cargo:rustc-link-arg=/STACK:8388608");
+        } else if target_env == "gnu" {
+            println!("cargo:rustc-link-arg=-Wl,--stack,8388608");
+        }
+    }
+
     let manifest_dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let workspace_root = manifest_dir.parent();

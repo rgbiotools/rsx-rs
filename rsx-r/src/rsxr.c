@@ -28,12 +28,24 @@ static const char *rsxr_str(SEXP x, const char *name) {
   return CHAR(STRING_ELT(x, 0));
 }
 
+static uint32_t rsxr_nonneg_u32(SEXP x, const char *name) {
+  int v = Rf_asInteger(x);
+  if (v == NA_INTEGER || v < 0) {
+    Rf_error("rsx: argument '%s' must be a non-negative integer", name);
+  }
+  return (uint32_t) v;
+}
+
+static size_t rsxr_nonneg_size(SEXP x, const char *name) {
+  return (size_t) rsxr_nonneg_u32(x, name);
+}
+
 SEXP C_rsx_process(SEXP input_dir, SEXP output_file, SEXP threads, SEXP min_depth) {
   rsx_status_t st = rsx_process(
       rsxr_str(input_dir, "input_dir"),
       rsxr_str(output_file, "output_file"),
-      (uint32_t) Rf_asInteger(threads),
-      (uint32_t) Rf_asInteger(min_depth));
+      rsxr_nonneg_u32(threads, "threads"),
+      rsxr_nonneg_u32(min_depth, "min_depth"));
   rsxr_check(st);
   return R_NilValue;
 }
@@ -42,7 +54,7 @@ SEXP C_rsx_freq(SEXP table_path, SEXP output_file, SEXP min_depth) {
   rsx_status_t st = rsx_freq(
       rsxr_str(table_path, "table_path"),
       rsxr_str(output_file, "output_file"),
-      (uint32_t) Rf_asInteger(min_depth));
+      rsxr_nonneg_u32(min_depth, "min_depth"));
   rsxr_check(st);
   return R_NilValue;
 }
@@ -63,7 +75,7 @@ SEXP C_rsx_distrib(SEXP table_path, SEXP popmap_path, SEXP output_file,
       rsxr_str(table_path, "table_path"),
       rsxr_str(popmap_path, "popmap_path"),
       rsxr_str(output_file, "output_file"),
-      (uint32_t) Rf_asInteger(min_depth),
+      rsxr_nonneg_u32(min_depth, "min_depth"),
       (float) Rf_asReal(signif_threshold),
       rsxr_str(group1, "group1"),
       rsxr_str(group2, "group2"),
@@ -109,7 +121,7 @@ SEXP C_rsx_signif(SEXP table_path, SEXP popmap_path, SEXP output_file,
       rsxr_str(table_path, "table_path"),
       rsxr_str(popmap_path, "popmap_path"),
       rsxr_str(output_file, "output_file"),
-      (uint32_t) Rf_asInteger(min_depth),
+      rsxr_nonneg_u32(min_depth, "min_depth"),
       (float) Rf_asReal(signif_threshold),
       rsxr_str(group1, "group1"),
       rsxr_str(group2, "group2"),
@@ -155,7 +167,7 @@ SEXP C_rsx_triage(SEXP table_path, SEXP popmap_path, SEXP output_file,
       rsxr_str(table_path, "table_path"),
       rsxr_str(popmap_path, "popmap_path"),
       rsxr_str(output_file, "output_file"),
-      (uint32_t) Rf_asInteger(min_depth),
+      rsxr_nonneg_u32(min_depth, "min_depth"),
       (float) Rf_asReal(signif_threshold),
       (double) Rf_asReal(posterior_threshold),
       (double) Rf_asReal(bayes_factor_threshold),
@@ -211,7 +223,7 @@ SEXP C_rsx_merge(SEXP input_files, SEXP output_file, SEXP buffer_size,
   rsx_status_t st = rsx_merge(
       arr, (size_t) n,
       rsxr_str(output_file, "output_file"),
-      (size_t) Rf_asInteger(buffer_size),
+      rsxr_nonneg_size(buffer_size, "buffer_size"),
       (bool) (Rf_asLogical(output_parquet) == TRUE));
   rsxr_check(st);
   return R_NilValue;
@@ -222,8 +234,8 @@ SEXP C_rsx_pca(SEXP table_path, SEXP output_dir, SEXP min_depth,
   rsx_status_t st = rsx_pca(
       rsxr_str(table_path, "table_path"),
       rsxr_str(output_dir, "output_dir"),
-      (uint32_t) Rf_asInteger(min_depth),
-      (size_t) Rf_asInteger(n_components));
+      rsxr_nonneg_u32(min_depth, "min_depth"),
+      rsxr_nonneg_size(n_components, "n_components"));
   rsxr_check(st);
   return R_NilValue;
 }

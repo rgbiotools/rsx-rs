@@ -60,7 +60,7 @@ pub fn run_with_source<S: MarkerStream>(
     popmap: &Popmap,
     params: &DistribParams,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    params.bayes_model.bayes_factor.validate()?;
+    params.bayes_model.validate()?;
     let mut groups = GroupConfig {
         group1: params.group1.clone(),
         group2: params.group2.clone(),

@@ -1097,13 +1097,11 @@ fn extract_groups(
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::init();
 
-    // Handle --version / -V early so it works even with required subcommands
-    // (the derive version attr adds the flag; we short-circuit here for robustness).
+    // Handle top-level --version / -V / -v early so it works even with required subcommands,
+    // without hijacking option values like `-o -v` passed to subcommands.
     let raw_arguments: Vec<OsString> = std::env::args_os().collect();
-    if raw_arguments
-        .iter()
-        .map(|argument| argument.to_string_lossy())
-        .any(|argument| argument == "--version" || argument == "-V" || argument == "-v")
+    if raw_arguments.len() == 2
+        && matches!(raw_arguments[1].to_str(), Some("--version" | "-V" | "-v"))
     {
         println!("rsx {}", env!("CARGO_PKG_VERSION"));
         std::process::exit(0);

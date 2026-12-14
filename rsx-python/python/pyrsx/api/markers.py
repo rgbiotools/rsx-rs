@@ -30,9 +30,14 @@ def _table_to_ipc_bytes(table: Any) -> bytes:
 
 
 def _core_tsv_skip_rows(path: str | Path) -> int:
+    skip = 0
     with open(path, encoding="utf-8") as f:
-        first = f.readline()
-    return 1 if first.startswith("#") else 0
+        for line in f:
+            if line.startswith("#"):
+                skip += 1
+            else:
+                break
+    return skip
 
 
 def _read_core_tsv(path: str | Path) -> "nw.DataFrame":
@@ -110,7 +115,13 @@ def _arrow_bytes_from(obj: Any) -> bytes:
         return _table_to_ipc_bytes(table)
 
     if isinstance(obj, (str, Path)):
-        read_options = pa_csv.ReadOptions(use_threads=False)
+        # Popmap TSVs are headerless (`individual\tgroup`); autogenerating column
+        # names prevents pyarrow.csv from consuming the first individual as a header.
+        read_options = pa_csv.ReadOptions(
+            skip_rows=_core_tsv_skip_rows(obj),
+            autogenerate_column_names=True,
+            use_threads=False,
+        )
         parse_options = pa_csv.ParseOptions(delimiter="\t")
         table = pa_csv.read_csv(
             str(obj),

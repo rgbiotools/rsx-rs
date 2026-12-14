@@ -127,6 +127,7 @@ fn load_covariates_tsv(
     let mut by_sample: HashMap<String, Vec<f64>> = HashMap::new();
     let mut expected_cols: Option<usize> = None;
 
+    let mut seen_non_comment = false;
     for (line_num, line) in reader.lines().enumerate() {
         let line = line?;
         let line = line.trim_end_matches('\r');
@@ -137,9 +138,12 @@ fn load_covariates_tsv(
         if parts.len() < 2 {
             continue;
         }
-        // Skip header line if second column is not numeric.
-        if line_num == 0 && parts[1].parse::<f64>().is_err() {
-            continue;
+        // Skip header line if the first non-comment row has a non-numeric 2nd column.
+        if !seen_non_comment {
+            seen_non_comment = true;
+            if parts[1].parse::<f64>().is_err() {
+                continue;
+            }
         }
         let mut vals = Vec::with_capacity(parts.len() - 1);
         for &tok in &parts[1..] {
@@ -150,6 +154,14 @@ fn load_covariates_tsv(
                     line_num + 1
                 )
             })?;
+            if !v.is_finite() {
+                return Err(format!(
+                    "covariates file {} line {}: non-finite value {tok:?}",
+                    path.display(),
+                    line_num + 1
+                )
+                .into());
+            }
             vals.push(v);
         }
         if let Some(exp) = expected_cols {

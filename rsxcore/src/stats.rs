@@ -326,12 +326,13 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     let min_a = col1.saturating_sub(row2);
     let max_a = row1.min(col1);
 
-    // Online log-sum-exp over the density tail (tables as or more extreme).
+    // Online log-sum-exp over the density tail (tables as or more extreme)
+    // using compensated summation (`Sum2`) for accumulation stability.
     // Same math as collecting a Vec then logsumexp, without per-call heap alloc
     // (signif --test fisher invokes this once per marker).
     // Include if log_p <= observed (within tiny fp tolerance for lgamma error).
     let mut max_log = f64::NEG_INFINITY;
-    let mut sum_rel = 0.0f64;
+    let mut sum_rel = crate::eft::Sum2::new();
     let mut any = false;
     for a_i in min_a..=max_a {
         let b_i = col1 - a_i;
@@ -342,13 +343,15 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
             // Standard online logsumexp update (Goldberg / Press et al.)
             if !any {
                 max_log = log_p;
-                sum_rel = 1.0;
+                sum_rel = crate::eft::Sum2::from_value(1.0);
                 any = true;
             } else if log_p > max_log {
-                sum_rel = sum_rel * (max_log - log_p).exp() + 1.0;
+                let scaled = sum_rel.value() * (max_log - log_p).exp();
+                sum_rel = crate::eft::Sum2::from_value(scaled);
+                sum_rel.add(1.0);
                 max_log = log_p;
             } else {
-                sum_rel += (log_p - max_log).exp();
+                sum_rel.add((log_p - max_log).exp());
             }
         }
     }
@@ -356,7 +359,7 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     let p_sum = if !any {
         0.0
     } else {
-        (max_log + sum_rel.ln()).exp()
+        (max_log + sum_rel.value().ln()).exp()
     };
 
     p_sum.clamp(1e-16, 1.0)
@@ -708,6 +711,15 @@ impl DirectionalModel {
             bayes_factor: BayesFactorModel::uniform_v1(),
         }
     }
+
+    /// Validate all prior probabilities, mixture weights, and Beta shape parameters.
+    pub fn validate(&self) -> Result<(), BayesianModelError> {
+        validate_probability("linkage_prior", self.linkage_prior)?;
+        validate_probability("group1_linked_weight", self.group1_linked_weight)?;
+        self.posterior.validate()?;
+        self.bayes_factor.validate()?;
+        Ok(())
+    }
 }
 
 /// Posterior probability under the compatibility parameter surface.
@@ -790,7 +802,7 @@ pub fn posterior_sex_linked_with_model(
 fn log_prevalence_marginal(k: u64, n: u64, prior: PrevalencePrior) -> f64 {
     match prior {
         PrevalencePrior::Fixed { probability } => {
-            k as f64 * probability.ln() + (n - k) as f64 * (1.0 - probability).ln()
+            k as f64 * probability.ln() + (n - k) as f64 * (-probability).ln_1p()
         }
         PrevalencePrior::Beta(prior) => log_beta_binom_with_prior(k, n, prior),
     }
@@ -885,11 +897,11 @@ pub fn empirical_bayes_em(
 
     for _iter in 0..max_iter {
         let log_prior_odds = (pi / (1.0 - pi)).ln();
-        let mut weighted_sum = 0.0f64;
+        let mut weighted_sum = crate::eft::Sum2::new();
         for &(_, count, delta_ll) in &cells {
-            weighted_sum += count as f64 * eval_cell_posterior(delta_ll, log_prior_odds);
+            weighted_sum.add_prod(count as f64, eval_cell_posterior(delta_ll, log_prior_odds));
         }
-        let new_pi = weighted_sum * inv_m;
+        let new_pi = weighted_sum.value() * inv_m;
         if (new_pi - pi).abs() < 1e-8 {
             pi = new_pi;
             break;
@@ -914,46 +926,73 @@ pub fn empirical_bayes_em(
 // Logistic regression (population-aware, Newton-Raphson)
 // ========================================================================
 
+/// Cancellation-free `(sigmoid(eta), 1 - sigmoid(eta))` clamped to `[eps, 1 - eps]`.
+///
+/// Computes both `mu` and `1 - mu` directly from `exp(-|eta|)` so `w = mu * (1 - mu)`
+/// never loses precision to `1.0 - mu` cancellation for large positive `eta`.
+#[inline]
+fn sigmoid_pair(eta: f64, eps: f64) -> (f64, f64) {
+    let (raw_mu, raw_one_minus_mu) = if eta >= 0.0 {
+        let e = (-eta).exp();
+        let inv = 1.0 / (1.0 + e);
+        (inv, e * inv)
+    } else {
+        let e = eta.exp();
+        let inv = 1.0 / (1.0 + e);
+        (e * inv, inv)
+    };
+    if raw_mu < eps {
+        (eps, 1.0 - eps)
+    } else if raw_one_minus_mu < eps {
+        (1.0 - eps, eps)
+    } else {
+        (raw_mu, raw_one_minus_mu)
+    }
+}
+
 /// Logistic regression: fit y ~ X using IRLS (Newton-Raphson).
 /// X: n x p design matrix (row-major), y: n binary outcomes (0/1).
 /// Returns coefficient vector beta (length p).
 pub fn logistic_regression(x: &[f64], y: &[f64], n: usize, p: usize, max_iter: usize) -> Vec<f64> {
     let mut beta = vec![0.0f64; p];
     let mut mu = vec![0.0f64; n];
-    let mut grad = vec![0.0f64; p];
-    let mut hessian = vec![0.0f64; p * p];
+    let mut one_minus_mu = vec![0.0f64; n];
+    let mut grad = vec![crate::eft::Sum2::new(); p];
+    let mut hessian = vec![crate::eft::Sum2::new(); p * p];
 
     for _iter in 0..max_iter {
-        // Compute predictions: mu = sigmoid(X @ beta)
+        // Compute predictions: (mu, 1 - mu) via cancellation-free sigmoid_pair
         for i in 0..n {
-            let mut eta = 0.0;
             let row = &x[i * p..(i + 1) * p];
-            for j in 0..p {
-                eta += row[j] * beta[j];
-            }
-            mu[i] = (1.0 / (1.0 + (-eta).exp())).clamp(1e-10, 1.0 - 1e-10);
+            let eta = crate::eft::dot2(row, &beta);
+            let (m, om) = sigmoid_pair(eta, 1e-10);
+            mu[i] = m;
+            one_minus_mu[i] = om;
         }
 
-        // Gradient: X^T @ (y - mu)
-        grad.fill(0.0);
-        hessian.fill(0.0);
+        // Gradient: X^T @ (y - mu), Hessian: -X^T W X using compensated Sum2
+        grad.fill(crate::eft::Sum2::new());
+        hessian.fill(crate::eft::Sum2::new());
         for i in 0..n {
             let r = y[i] - mu[i];
-            let w = mu[i] * (1.0 - mu[i]);
+            let w = mu[i] * one_minus_mu[i];
             let row = &x[i * p..(i + 1) * p];
             for j1 in 0..p {
                 let x1 = row[j1];
-                grad[j1] += x1 * r;
+                grad[j1].add_prod(x1, r);
                 let wx1 = x1 * w;
                 let h_row = &mut hessian[j1 * p..(j1 + 1) * p];
                 for j2 in 0..p {
-                    h_row[j2] -= wx1 * row[j2];
+                    h_row[j2].add_prod(-wx1, row[j2]);
                 }
             }
         }
 
+        let grad_vals: Vec<f64> = grad.iter().map(crate::eft::Sum2::value).collect();
+        let hess_vals: Vec<f64> = hessian.iter().map(crate::eft::Sum2::value).collect();
+
         // Solve: delta = -H^{-1} @ grad (using Gaussian elimination for small p)
-        let delta = solve_linear(&hessian, &grad, p);
+        let delta = solve_linear(&hess_vals, &grad_vals, p);
 
         // Update beta
         let mut max_delta = 0.0f64;
@@ -1008,18 +1047,18 @@ fn solve_linear(a: &[f64], b: &[f64], n: usize) -> Vec<f64> {
         }
     }
 
-    // Back substitution
+    // Back substitution (compensated Sum2)
     let mut x = vec![0.0f64; n];
     for i in (0..n).rev() {
         let pivot = aug[i * (n + 1) + i];
         if pivot.abs() < 1e-15 {
             continue;
         }
-        x[i] = aug[i * (n + 1) + n];
+        let mut rhs = crate::eft::Sum2::from_value(aug[i * (n + 1) + n]);
         for j in (i + 1)..n {
-            x[i] -= aug[i * (n + 1) + j] * x[j];
+            rhs.add_prod(-aug[i * (n + 1) + j], x[j]);
         }
-        x[i] /= pivot;
+        x[i] = rhs.value() / pivot;
     }
     x
 }
@@ -1102,20 +1141,21 @@ fn gamma_q(a: f64, x: f64) -> f64 {
         return 1.0;
     }
     if x < a + 1.0 {
-        // Series representation for P(a, x), then Q = 1 - P.
+        // Series representation for P(a, x), accumulated with compensated Sum2, then Q = 1 - P.
+        // Because x < a + 1, P(a, x) <= 0.632 (for a >= 1), so 1 - P avoids tail cancellation.
         let mut ap = a;
         let mut term = 1.0 / a;
-        let mut sum = term;
+        let mut sum = crate::eft::Sum2::from_value(term);
         for _ in 0..400 {
             ap += 1.0;
             term *= x / ap;
-            sum += term;
-            if term.abs() < sum.abs() * 1e-15 {
+            sum.add(term);
+            if term.abs() < sum.value().abs() * 1e-15 {
                 break;
             }
         }
         let log_pref = a * x.ln() - x - libm::lgamma(a);
-        let p = sum * log_pref.exp();
+        let p = sum.value() * log_pref.exp();
         (1.0 - p).clamp(0.0, 1.0)
     } else {
         // Modified Lentz continued fraction for Q(a, x).
@@ -1147,21 +1187,29 @@ fn gamma_q(a: f64, x: f64) -> f64 {
     }
 }
 
-/// Regularized incomplete beta function \(I_x(a, b)\) via Lentz continued fraction.
-fn betai(x: f64, a: f64, b: f64) -> f64 {
+/// Regularized incomplete beta function \(I_x(a, b)\) with explicit complement
+/// `one_minus_x = 1 - x` so callers with exact algebraic complements (such as
+/// `student_t_two_sided_p` where `x = df / (df + t^2)` and `1 - x = t^2 / (df + t^2)`)
+/// avoid `1 - x` catastrophic cancellation.
+fn betai_pair(x: f64, one_minus_x: f64, a: f64, b: f64) -> f64 {
     if x <= 0.0 {
         return 0.0;
     }
-    if x >= 1.0 {
+    if one_minus_x <= 0.0 || x >= 1.0 {
         return 1.0;
     }
+    let log_one_minus_x = if x < 0.5 {
+        (-x).ln_1p()
+    } else {
+        one_minus_x.ln()
+    };
     let log_bt =
-        libm::lgamma(a + b) - libm::lgamma(a) - libm::lgamma(b) + a * x.ln() + b * (1.0 - x).ln();
+        libm::lgamma(a + b) - libm::lgamma(a) - libm::lgamma(b) + a * x.ln() + b * log_one_minus_x;
     let bt = log_bt.exp();
     if x < (a + 1.0) / (a + b + 2.0) {
         (bt * betacf(x, a, b) / a).clamp(0.0, 1.0)
     } else {
-        (1.0 - bt * betacf(1.0 - x, b, a) / b).clamp(0.0, 1.0)
+        (1.0 - bt * betacf(one_minus_x, b, a) / b).clamp(0.0, 1.0)
     }
 }
 
@@ -1220,8 +1268,10 @@ pub fn student_t_two_sided_p(t: f64, df: f64) -> f64 {
     if t2 == 0.0 {
         return 1.0;
     }
-    let x = df / (df + t2);
-    betai(x, 0.5 * df, 0.5).clamp(1e-16, 1.0)
+    let denom = df + t2;
+    let x = df / denom;
+    let one_minus_x = t2 / denom;
+    betai_pair(x, one_minus_x, 0.5 * df, 0.5).clamp(1e-16, 1.0)
 }
 
 /// Two-sample Welch's *t*-test (unequal variances) via Welford one-pass moments.
@@ -1299,8 +1349,9 @@ pub fn mann_whitney_u_test(x: &[f64], y: &[f64]) -> (f64, f64) {
     }
     combined.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-    let mut rank_sum_1 = 0.0_f64;
-    let mut tie_term = 0.0_f64;
+    let mut rank_sum_1 = crate::eft::Sum2::new();
+    let mut max_tie_size: usize = 0;
+    let mut other_tie_cubes = crate::eft::Sum2::new();
     let mut i = 0usize;
     while i < n {
         let mut j = i + 1;
@@ -1309,13 +1360,20 @@ pub fn mann_whitney_u_test(x: &[f64], y: &[f64]) -> (f64, f64) {
         }
         // Average 1-based rank for indices i..j
         let avg_rank = 0.5 * ((i + 1) as f64 + j as f64);
-        let t = (j - i) as f64;
-        if t > 1.0 {
-            tie_term += t * t * t - t;
+        let t_sz = j - i;
+        if t_sz > max_tie_size {
+            if max_tie_size > 0 {
+                let prev = max_tie_size as f64;
+                other_tie_cubes.add(prev * prev * prev);
+            }
+            max_tie_size = t_sz;
+        } else {
+            let tf = t_sz as f64;
+            other_tie_cubes.add(tf * tf * tf);
         }
         for item in &combined[i..j] {
             if item.1 {
-                rank_sum_1 += avg_rank;
+                rank_sum_1.add(avg_rank);
             }
         }
         i = j;
@@ -1324,10 +1382,21 @@ pub fn mann_whitney_u_test(x: &[f64], y: &[f64]) -> (f64, f64) {
     let n1f = n1 as f64;
     let n2f = n2 as f64;
     let nf = n as f64;
-    let u1 = rank_sum_1 - n1f * (n1f + 1.0) * 0.5;
+    let u1 = rank_sum_1.value() - n1f * (n1f + 1.0) * 0.5;
     let mean_u = 0.5 * n1f * n2f;
+    // Cancellation-free complement for `1 - sum(t_k^3 - t_k) / (n*(n^2 - 1))`:
+    // Because sum(t_k) = n, n*(n^2 - 1) - sum(t_k^3 - t_k) = n^3 - sum(t_k^3).
+    // Factoring out the largest tie group `t_max` with remainder `r = n - t_max`:
+    //   n^3 - sum(t_k^3) = 3*t_max^2*r + 3*t_max*r^2 + (r^3 - sum_{k != max} t_k^3)
+    // Every term is non-negative, avoiding 1 - P cancellation on sparse depth vectors.
     let tie_corr = if nf > 1.0 {
-        1.0 - tie_term / (nf * (nf * nf - 1.0))
+        let t_max = max_tie_size as f64;
+        let r = (n - max_tie_size) as f64;
+        let mut num = crate::eft::Sum2::new();
+        num.add(3.0 * t_max * t_max * r);
+        num.add(3.0 * t_max * r * r);
+        num.add((r * r * r - other_tie_cubes.value()).max(0.0));
+        (num.value() / (nf * (nf * nf - 1.0))).clamp(0.0, 1.0)
     } else {
         1.0
     };
@@ -1346,40 +1415,97 @@ pub fn mann_whitney_u_test(x: &[f64], y: &[f64]) -> (f64, f64) {
 /// Uses the exact Cauchy transform \(\tan((\tfrac{1}{2} - p)\pi)\) for moderate
 /// `p` and the asymptotic identity \(1 / (\pi p)\) when \(p < 10^{-15}\) to
 /// preserve tail precision without overflow.
+///
+/// Following Liu & Xie (2020) / `ACAT::ACAT`, exact `p == 1.0` entries (which
+/// occur frequently in discrete contingency tables when \(\chi^2 = 0\)) are
+/// replaced by \(1 - 1/k\) (for \(k \ge 2\) valid p-values) rather than
+/// \(1 - 10^{-15}\), avoiding a spurious \(-3.18 \times 10^{14}\) pole that
+/// would otherwise overwhelm genuine small p-values in the same window.
 pub fn cauchy_combination_p(p_values: &[f64], weights: Option<&[f64]>) -> f64 {
     if p_values.is_empty() {
         return 1.0;
     }
-    let k = p_values.len();
-    let mut w_sum = 0.0_f64;
-    let mut t_stat = 0.0_f64;
+
+    let mut valid_count = 0usize;
+    let mut single_p = 1.0_f64;
+    let mut any_below_one = false;
     for (idx, &raw_p) in p_values.iter().enumerate() {
         let w = match weights {
-            Some(ws) if idx < ws.len() && ws[idx] > 0.0 => ws[idx],
+            Some(ws) if idx < ws.len() && ws[idx] > 0.0 && ws[idx].is_finite() => ws[idx],
             Some(_) => 0.0,
             None => 1.0,
         };
         if w <= 0.0 || !raw_p.is_finite() {
             continue;
         }
-        let p = raw_p.clamp(1e-300, 1.0 - 1e-15);
-        w_sum += w;
-        if p < 1e-15 {
-            t_stat += w / (std::f64::consts::PI * p);
-        } else {
-            t_stat += w * ((0.5 - p) * std::f64::consts::PI).tan();
+        let clamped = raw_p.clamp(0.0, 1.0);
+        valid_count += 1;
+        single_p = clamped;
+        if clamped < 1.0 - 1e-12 {
+            any_below_one = true;
         }
     }
-    if w_sum <= 0.0 {
+
+    if valid_count == 0 || !any_below_one {
         return 1.0;
     }
-    let t_norm = t_stat / w_sum;
-    let p_combined = if t_norm > 1e15 {
-        1.0 / (std::f64::consts::PI * t_norm)
+    if valid_count == 1 {
+        return single_p.clamp(1e-16, 1.0);
+    }
+
+    // Liu & Xie (2020) upper cap for p == 1.0: p_max = 1 - 1/k gives an O(1)
+    // neutral contribution (w_i * tan((0.5 - p_max) * pi) -> -1/pi) instead of
+    // a -1e15 singularity. Accumulate with Ogita–Rump–Oishi Sum2 so extreme
+    // positive Cauchy terms mixed with moderate/negative terms retain full precision.
+    let upper_cap = 1.0 - 1.0 / (valid_count as f64);
+    let mut w_sum = crate::eft::Sum2::new();
+    let mut t_stat = crate::eft::Sum2::new();
+    for (idx, &raw_p) in p_values.iter().enumerate() {
+        let w = match weights {
+            Some(ws) if idx < ws.len() && ws[idx] > 0.0 && ws[idx].is_finite() => ws[idx],
+            Some(_) => 0.0,
+            None => 1.0,
+        };
+        if w <= 0.0 || !raw_p.is_finite() {
+            continue;
+        }
+        let p = if raw_p >= 1.0 - 1e-12 {
+            upper_cap
+        } else {
+            raw_p.clamp(1e-300, upper_cap.max(1.0 - 1e-12))
+        };
+        w_sum.add(w);
+        // Cancellation-free Cauchy transform tan((0.5 - p) * pi):
+        // - For small p (< 0.25): tan((0.5 - p)*pi) == 1 / tan(pi * p), avoiding
+        //   0.5 - p cancellation (which otherwise loses up to 15 digits near p = 1e-13).
+        // - For very small p (< 1e-15): tan(pi * p) == pi * p to binary64 precision.
+        // - For p > 0.75: tan((0.5 - p)*pi) == -1 / tan(pi * (1 - p)).
+        // - For 0.25 <= p <= 0.75: both 0.5 - p and its tangent are well-conditioned.
+        let cauchy_term = if p < 1e-15 {
+            1.0 / (std::f64::consts::PI * p)
+        } else if p < 0.25 {
+            1.0 / (std::f64::consts::PI * p).tan()
+        } else if p > 0.75 {
+            -1.0 / (std::f64::consts::PI * (1.0 - p)).tan()
+        } else {
+            ((0.5 - p) * std::f64::consts::PI).tan()
+        };
+        t_stat.add_prod(w, cauchy_term);
+    }
+    let w_total = w_sum.value();
+    if w_total <= 0.0 {
+        return 1.0;
+    }
+    let t_norm = t_stat.value() / w_total;
+    // Cancellation-free 1 - P Cauchy survival probability:
+    // For t > 0, 1/2 - atan(t)/pi == atan(1/t)/pi identically, eliminating up to
+    // 15 digits of cancellation when t is large (1e6 .. 1e15).
+    // For t <= 0, 1/2 + atan(-t)/pi is a sum of two non-negative terms.
+    let p_combined = if t_norm > 0.0 {
+        (1.0 / t_norm).atan() / std::f64::consts::PI
     } else {
-        0.5 - t_norm.atan() / std::f64::consts::PI
+        0.5 + (-t_norm).atan() / std::f64::consts::PI
     };
-    let _ = k;
     p_combined.clamp(1e-16, 1.0)
 }
 
@@ -1391,20 +1517,21 @@ pub fn fisher_combined_p(p_values: &[f64]) -> (f64, f64) {
     if p_values.is_empty() {
         return (0.0, 1.0);
     }
-    let mut stat = 0.0_f64;
+    let mut stat = crate::eft::Sum2::new();
     let mut count = 0u32;
     for &raw_p in p_values {
         if raw_p.is_finite() {
             let p = raw_p.clamp(1e-300, 1.0);
-            stat -= 2.0 * p.ln();
+            stat.add(-2.0 * p.ln());
             count += 1;
         }
     }
     if count == 0 {
         return (0.0, 1.0);
     }
-    let p = chi2_sf(stat, 2 * count).clamp(1e-16, 1.0);
-    (stat, p)
+    let stat_val = stat.value();
+    let p = chi2_sf(stat_val, 2 * count).clamp(1e-16, 1.0);
+    (stat_val, p)
 }
 
 /// Result of a stratified Cochran–Mantel–Haenszel (CMH) + Breslow–Day test.
@@ -1434,10 +1561,10 @@ pub fn cochran_mantel_haenszel(
     strata: &[(u32, u32, u32, u32)],
     continuity_correction: bool,
 ) -> CmhResult {
-    let mut sum_diff = 0.0_f64;
-    let mut sum_var = 0.0_f64;
-    let mut mh_num = 0.0_f64;
-    let mut mh_den = 0.0_f64;
+    let mut sum_diff = crate::eft::Sum2::new();
+    let mut sum_var = crate::eft::Sum2::new();
+    let mut mh_num = crate::eft::Sum2::new();
+    let mut mh_den = crate::eft::Sum2::new();
     let mut informative = 0u32;
 
     for &(a_u, c_u, r1_u, r2_u) in strata {
@@ -1462,11 +1589,16 @@ pub fn cochran_mantel_haenszel(
             continue;
         }
         informative += 1;
-        sum_diff += a - exp_a;
-        sum_var += var_a;
-        mh_num += (a * d) / n;
-        mh_den += (b * c) / n;
+        sum_diff.add(a - exp_a);
+        sum_var.add(var_a);
+        mh_num.add((a * d) / n);
+        mh_den.add((b * c) / n);
     }
+
+    let sum_diff = sum_diff.value();
+    let sum_var = sum_var.value();
+    let mh_num = mh_num.value();
+    let mh_den = mh_den.value();
 
     if informative == 0 || sum_var <= 0.0 {
         return CmhResult {
@@ -1496,7 +1628,7 @@ pub fn cochran_mantel_haenszel(
     };
 
     // Breslow-Day homogeneity test (requires >= 2 informative strata and finite positive OR).
-    let mut bd_stat = 0.0_f64;
+    let mut bd_stat = crate::eft::Sum2::new();
     let mut bd_strata = 0u32;
     if informative >= 2 && common_or.is_finite() && common_or > 0.0 {
         for &(a_u, c_u, r1_u, r2_u) in strata {
@@ -1522,12 +1654,13 @@ pub fn cochran_mantel_haenszel(
             if a_exp > 1e-12 && b_exp > 1e-12 && c_exp > 1e-12 && d_exp > 1e-12 {
                 let var_bd = 1.0 / (1.0 / a_exp + 1.0 / b_exp + 1.0 / c_exp + 1.0 / d_exp);
                 if var_bd > 0.0 {
-                    bd_stat += (a - a_exp) * (a - a_exp) / var_bd;
+                    bd_stat.add((a - a_exp) * (a - a_exp) / var_bd);
                     bd_strata += 1;
                 }
             }
         }
     }
+    let bd_stat = bd_stat.value();
     let bd_df = bd_strata.saturating_sub(1);
     let bd_p = if bd_df > 0 {
         chi2_sf(bd_stat, bd_df).clamp(1e-16, 1.0)
@@ -1555,12 +1688,18 @@ fn solve_breslow_day_expected_a(n1: f64, n2: f64, m1: f64, or: f64) -> f64 {
         return (n1 * m1 / (n1 + n2)).clamp(lo, hi);
     }
     // (1 - or) A^2 + ((n2 - m1) + or*(n1 + m1)) A - or*n1*m1 = 0
+    // Use Citardauq's cancellation-free quadratic roots so `or` near 1.0
+    // (tiny `qa = 1 - or`) never cancels `-qb + sqrt(qb^2 - 4*qa*qc)`.
     let qa = 1.0 - or;
     let qb = (n2 - m1) + or * (n1 + m1);
     let qc = -or * n1 * m1;
     let disc = (qb * qb - 4.0 * qa * qc).max(0.0).sqrt();
-    let r1 = (-qb + disc) / (2.0 * qa);
-    let r2 = (-qb - disc) / (2.0 * qa);
+    let q = -0.5 * (qb + disc.copysign(qb));
+    let (r1, r2) = if q != 0.0 {
+        (qc / q, q / qa)
+    } else {
+        ((-qb + disc) / (2.0 * qa), (-qb - disc) / (2.0 * qa))
+    };
     if r1 >= lo - 1e-9 && r1 <= hi + 1e-9 {
         r1.clamp(lo, hi)
     } else {
@@ -1605,45 +1744,47 @@ impl RaoScoreNullModel {
         }
         let mut beta = vec![0.0_f64; p];
         let mut mu = vec![0.5_f64; n];
-        let mut grad = vec![0.0_f64; p];
-        let mut info = vec![0.0_f64; p * p];
+        let mut one_minus_mu = vec![0.5_f64; n];
+        let mut grad = vec![crate::eft::Sum2::new(); p];
+        let mut info = vec![crate::eft::Sum2::new(); p * p];
 
         // Try exact unpenalized IRLS first so X^T (y - mu) = 0 to machine precision;
         // add a tiny diagonal ridge only if Fisher information is near-singular.
         for _ in 0..max_iter {
             for i in 0..n {
-                let mut eta = 0.0;
                 let row = &x[i * p..(i + 1) * p];
-                for j in 0..p {
-                    eta += row[j] * beta[j];
-                }
-                mu[i] = (1.0 / (1.0 + (-eta).exp())).clamp(1e-8, 1.0 - 1e-8);
+                let eta = crate::eft::dot2(row, &beta);
+                let (m, om) = sigmoid_pair(eta, 1e-8);
+                mu[i] = m;
+                one_minus_mu[i] = om;
             }
-            grad.fill(0.0);
-            info.fill(0.0);
+            grad.fill(crate::eft::Sum2::new());
+            info.fill(crate::eft::Sum2::new());
             for i in 0..n {
                 let r = y[i] - mu[i];
-                let w = mu[i] * (1.0 - mu[i]);
+                let w = mu[i] * one_minus_mu[i];
                 let row = &x[i * p..(i + 1) * p];
                 for j1 in 0..p {
                     let x1 = row[j1];
-                    grad[j1] += x1 * r;
+                    grad[j1].add_prod(x1, r);
                     let wx1 = x1 * w;
                     let irow = &mut info[j1 * p..(j1 + 1) * p];
                     for j2 in 0..p {
-                        irow[j2] += wx1 * row[j2];
+                        irow[j2].add_prod(wx1, row[j2]);
                     }
                 }
             }
+            let grad_vals: Vec<f64> = grad.iter().map(crate::eft::Sum2::value).collect();
+            let mut info_vals: Vec<f64> = info.iter().map(crate::eft::Sum2::value).collect();
             let min_diag = (0..p)
-                .map(|j| info[j * p + j].abs())
+                .map(|j| info_vals[j * p + j].abs())
                 .fold(f64::INFINITY, f64::min);
             if min_diag < 1e-10 {
                 for j in 1..p {
-                    info[j * p + j] += 1e-6;
+                    info_vals[j * p + j] += 1e-6;
                 }
             }
-            let step = solve_linear(&info, &grad, p);
+            let step = solve_linear(&info_vals, &grad_vals, p);
             let mut max_step = 0.0_f64;
             for j in 0..p {
                 beta[j] += step[j];
@@ -1658,16 +1799,13 @@ impl RaoScoreNullModel {
         let mut resid = vec![0.0_f64; n];
         let mut weights = vec![0.0_f64; n];
         let mut wx = vec![0.0_f64; p * n];
-        info.fill(0.0);
+        info.fill(crate::eft::Sum2::new());
 
         for i in 0..n {
-            let mut eta = 0.0;
             let row = &x[i * p..(i + 1) * p];
-            for j in 0..p {
-                eta += row[j] * beta[j];
-            }
-            let m = (1.0 / (1.0 + (-eta).exp())).clamp(1e-8, 1.0 - 1e-8);
-            let w = m * (1.0 - m);
+            let eta = crate::eft::dot2(row, &beta);
+            let (m, om) = sigmoid_pair(eta, 1e-8);
+            let w = m * om;
             resid[i] = y[i] - m;
             weights[i] = w;
             for j1 in 0..p {
@@ -1675,17 +1813,18 @@ impl RaoScoreNullModel {
                 wx[j1 * n + i] = wx1;
                 let irow = &mut info[j1 * p..(j1 + 1) * p];
                 for j2 in 0..p {
-                    irow[j2] += wx1 * row[j2];
+                    irow[j2].add_prod(wx1, row[j2]);
                 }
             }
         }
-        let inv_xtwx = match invert_matrix(&info, p) {
+        let mut info_vals: Vec<f64> = info.iter().map(crate::eft::Sum2::value).collect();
+        let inv_xtwx = match invert_matrix(&info_vals, p) {
             Ok(inv) => inv,
             Err(_) => {
                 for j in 1..p {
-                    info[j * p + j] += 1e-6;
+                    info_vals[j * p + j] += 1e-6;
                 }
-                invert_matrix(&info, p)?
+                invert_matrix(&info_vals, p)?
             }
         };
 
@@ -1707,12 +1846,12 @@ impl RaoScoreNullModel {
     #[inline]
     pub fn score_test_dense(&self, g: &[f64]) -> (f64, f64, f64, f64) {
         debug_assert_eq!(g.len(), self.n);
-        let mut u = 0.0_f64;
-        let mut wgg = 0.0_f64;
+        let mut u = crate::eft::Sum2::new();
+        let mut wgg = crate::eft::Sum2::new();
         for (i, &gi) in g.iter().enumerate().take(self.n) {
             if gi != 0.0 {
-                u += gi * self.resid[i];
-                wgg += self.weights[i] * gi * gi;
+                u.add_prod(gi, self.resid[i]);
+                wgg.add_prod(self.weights[i], gi * gi);
             }
         }
         let mut c = [0.0_f64; 32];
@@ -1725,52 +1864,55 @@ impl RaoScoreNullModel {
         };
         for (j, slot) in c_slice.iter_mut().enumerate().take(self.p) {
             let wx_j = &self.wx[j * self.n..(j + 1) * self.n];
-            let mut dot = 0.0_f64;
-            for (&w, &gi) in wx_j.iter().zip(g.iter()) {
-                dot += w * gi;
-            }
-            *slot = dot;
+            *slot = crate::eft::dot2(wx_j, &g[..self.n]);
         }
-        self.finalize_score(u, wgg, c_slice)
+        self.finalize_score(u.value(), wgg.value(), c_slice)
     }
 
     /// Ultra-fast Rao score test for a binary 0/1 marker encoded as a list of
     /// active sample indices (length `nnz` out of `n`). Complexity: `O(nnz * p)`.
     #[inline]
     pub fn score_test_binary_indices(&self, active_indices: &[usize]) -> (f64, f64, f64, f64) {
-        let mut u = 0.0_f64;
-        let mut wgg = 0.0_f64;
-        let mut c = [0.0_f64; 32];
+        let mut u = crate::eft::Sum2::new();
+        let mut wgg = crate::eft::Sum2::new();
+        let mut c_stack = [crate::eft::Sum2::new(); 32];
         let mut c_heap = Vec::new();
-        let c_slice: &mut [f64] = if self.p <= 32 {
-            &mut c[..self.p]
+        let c_acc: &mut [crate::eft::Sum2] = if self.p <= 32 {
+            &mut c_stack[..self.p]
         } else {
-            c_heap.resize(self.p, 0.0);
+            c_heap.resize(self.p, crate::eft::Sum2::new());
             &mut c_heap
         };
         for &i in active_indices {
-            u += self.resid[i];
-            wgg += self.weights[i];
-            for (j, slot) in c_slice.iter_mut().enumerate() {
-                *slot += self.wx[j * self.n + i];
+            u.add(self.resid[i]);
+            wgg.add(self.weights[i]);
+            for (j, slot) in c_acc.iter_mut().enumerate() {
+                slot.add(self.wx[j * self.n + i]);
             }
         }
-        self.finalize_score(u, wgg, c_slice)
+        let mut c_vals_stack = [0.0_f64; 32];
+        let mut c_vals_heap = Vec::new();
+        let c_slice: &mut [f64] = if self.p <= 32 {
+            &mut c_vals_stack[..self.p]
+        } else {
+            c_vals_heap.resize(self.p, 0.0);
+            &mut c_vals_heap
+        };
+        for (dst, src) in c_slice.iter_mut().zip(c_acc.iter()) {
+            *dst = src.value();
+        }
+        self.finalize_score(u.value(), wgg.value(), c_slice)
     }
 
     #[inline]
     fn finalize_score(&self, u: f64, wgg: f64, c: &[f64]) -> (f64, f64, f64, f64) {
-        let mut quad = 0.0_f64;
-        for j1 in 0..self.p {
-            let cj1 = c[j1];
+        let mut quad = crate::eft::Sum2::new();
+        for (j1, &cj1) in c.iter().enumerate().take(self.p) {
             let row = &self.inv_xtwx[j1 * self.p..(j1 + 1) * self.p];
-            let mut acc = 0.0_f64;
-            for j2 in 0..self.p {
-                acc += row[j2] * c[j2];
-            }
-            quad += cj1 * acc;
+            let acc = crate::eft::dot2(row, &c[..self.p]);
+            quad.add_prod(cj1, acc);
         }
-        let v = wgg - quad;
+        let v = wgg - quad.value();
         // Collinearity guard: if >99.9% of weighted marker variance is already
         // spanned by the null covariate space (e.g. a marker defining PC1),
         // it carries no independent signal above population structure.
