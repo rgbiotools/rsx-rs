@@ -1,6 +1,20 @@
 <!-- Discovery & syndication -->
 <link rel="alternate" type="text/plain" href="https://rsx.rgoswami.me/llms.txt" title="LLMs summary" />
 <link rel="alternate" type="application/atom+xml" href="https://rsx.rgoswami.me/feed.xml" title="rsx-rs Project News" />
+{%- if rsx_canonical_url and not pageurl %}
+<link rel="canonical" href="{{ rsx_canonical_url|e }}" />
+<meta property="og:url" content="{{ rsx_canonical_url|e }}" />
+{%- endif %}
+{%- if rsx_description and not (meta and meta.description) %}
+<meta name="description" content="{{ rsx_description|e }}" />
+<meta property="og:description" content="{{ rsx_description|e }}" />
+{%- endif %}
+{%- if rsx_description %}
+<meta name="twitter:description" content="{{ rsx_description|e }}" />
+{%- endif %}
+{%- if rsx_title %}
+<meta name="twitter:title" content="{{ rsx_title|e }}" />
+{%- endif %}
 
 <!-- Structured data (Schema.org SoftwareSourceCode + ScholarlyArticle) -->
 <script type="application/ld+json">
@@ -36,9 +50,18 @@
       "author": [
         {
           "@type": "Person",
+          "@id": "https://research.rgoswami.me/#person",
           "name": "Rohit Goswami",
+          "url": "https://research.rgoswami.me/",
           "identifier": "https://orcid.org/0000-0002-2393-8056",
-          "url": "https://rgoswami.me"
+          "sameAs": [
+            "https://rgoswami.me/",
+            "https://research.rgoswami.me/",
+            "https://orcid.org/0000-0002-2393-8056",
+            "https://github.com/HaoZeke",
+            "https://scholar.google.com/citations?user=36gIdJMAAAAJ",
+            "https://bsky.app/profile/rgoswami.me"
+          ]
         },
         {
           "@type": "Person",
@@ -73,8 +96,18 @@
       "author": [
         {
           "@type": "Person",
+          "@id": "https://research.rgoswami.me/#person",
           "name": "Rohit Goswami",
-          "identifier": "https://orcid.org/0000-0002-2393-8056"
+          "url": "https://research.rgoswami.me/",
+          "identifier": "https://orcid.org/0000-0002-2393-8056",
+          "sameAs": [
+            "https://rgoswami.me/",
+            "https://research.rgoswami.me/",
+            "https://orcid.org/0000-0002-2393-8056",
+            "https://github.com/HaoZeke",
+            "https://scholar.google.com/citations?user=36gIdJMAAAAJ",
+            "https://bsky.app/profile/rgoswami.me"
+          ]
         },
         {
           "@type": "Person",
