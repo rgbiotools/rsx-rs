@@ -114,6 +114,71 @@ html_theme_options = {
                 {"title": "Citation", "url": "explanation/citation"},
             ],
         },
+        {
+            "title": "Ecosystem",
+            "children": [
+                {
+                    "title": "Research Portal",
+                    "url": "https://research.rgoswami.me/software/",
+                    "summary": "Software portfolio, adoption stats, and papers",
+                    "external": True,
+                },
+                {
+                    "title": "SciMap",
+                    "url": "https://scimap.rgoswami.me/",
+                    "summary": "Interactive research & software map",
+                    "external": True,
+                },
+                {
+                    "title": "eOn",
+                    "url": "https://eondocs.org/",
+                    "summary": "Long-timescale atomistic kinetics and saddle searches",
+                    "external": True,
+                },
+                {
+                    "title": "GPRidge",
+                    "url": "https://gpridge.rgoswami.me/",
+                    "summary": "Gaussian-process surrogate saddle-point acceleration",
+                    "external": True,
+                },
+                {
+                    "title": "rgpot",
+                    "url": "https://rgpot.rgoswami.me/",
+                    "summary": "Potential-energy library and Cap'n Proto RPC server",
+                    "external": True,
+                },
+                {
+                    "title": "rgsafemath",
+                    "url": "https://rgsafemath.rgoswami.me/",
+                    "summary": "Certified IEEE-754 kernels & Q16.112 Ozaki-II GEMM",
+                    "external": True,
+                },
+                {
+                    "title": "d-SEAMS",
+                    "url": "https://docs.dseams.info/",
+                    "summary": "Deferred structural elucidation for molecular trajectories",
+                    "external": True,
+                },
+                {
+                    "title": "rgpycrumbs",
+                    "url": "https://rgpycrumbs.rgoswami.me/",
+                    "summary": "Reproducible scientific Python CLI & plotting helpers",
+                    "external": True,
+                },
+                {
+                    "title": "chemparseplot",
+                    "url": "https://chemparseplot.rgoswami.me/",
+                    "summary": "Publication plots for NEB, surfaces, and trajectories",
+                    "external": True,
+                },
+                {
+                    "title": "anneal",
+                    "url": "https://anneal.rgoswami.me/",
+                    "summary": "Bound-constrained global optimization and simulated annealing in Rust",
+                    "external": True,
+                },
+            ],
+        },
     ],
 }
 
@@ -181,10 +246,55 @@ def _write_sitemap(app, exception):
     (outdir / "sitemap.xml").write_text(xml, encoding="utf-8")
 
 
+def _clip_chars(text, limit=155):
+    """One line, at most ``limit`` characters, cut on a word."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    window = text[:limit]
+    space = window.rfind(" ")
+    if space >= 40:
+        window = window[:space]
+    return window.rstrip(".,;:")
+
+
+def _rsx_page_meta(app, pagename, templatename, context, doctree):
+    """Distinct description and canonical URL for each HTML page.
+
+    The index is ``https://rsx.rgoswami.me/``. Every other page keeps
+    ``/<pagename>.html``, the same loc ``_write_sitemap`` publishes.
+    """
+    raw = ""
+    meta = context.get("meta")
+    if isinstance(meta, dict):
+        raw = str(meta.get("description") or "").strip()
+    if not raw and doctree is not None:
+        from docutils import nodes
+
+        for node in doctree.findall(nodes.paragraph):
+            text = " ".join(node.astext().split())
+            if text:
+                raw = text
+                break
+    if not raw:
+        raw = (
+            "Exact Gram and certified statistical genetics kernels "
+            "for RAD-seq sex determination."
+        )
+    context["rsx_description"] = _clip_chars(raw, 155)
+    context["rsx_title"] = " ".join(str(context.get("title") or project).split())
+    master = getattr(app.config, "master_doc", "index")
+    if pagename in ("index", master):
+        context["rsx_canonical_url"] = "https://rsx.rgoswami.me/"
+    else:
+        context["rsx_canonical_url"] = "https://rsx.rgoswami.me/" + pagename + ".html"
+
+
 def setup(app):
     # priority > default so we load *after* doxyrest-pygments.css (which paints
     # many Pygments names #000 !important and wins on equal/earlier cascade).
     app.add_css_file("custom.css", priority=1000)
+    app.connect("html-page-context", _rsx_page_meta)
     app.connect("build-finished", _write_sitemap)
 
 
