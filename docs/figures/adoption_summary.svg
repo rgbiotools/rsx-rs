@@ -9,26 +9,26 @@
   </style>
   <rect class="bg" x="0" y="0" width="760" height="324" rx="12" />
   <text class="title" x="24" y="32">rsx Cumulative Downloads by Channel</text>
-  <text class="sub" x="24" y="50">Updated 2026-12-15 UTC | Total tracked downloads: 3,381</text>
+  <text class="sub" x="24" y="50">Updated 2026-12-21 UTC | Total tracked downloads: 3,693</text>
   <text class="lbl" x="24" y="86">PyPI: pyrsx</text>
   <rect class="track" x="215" y="71" width="435" height="20" rx="5" />
   <rect x="215" y="71" width="435.0" height="20" rx="5" fill="#0ea5e9" />
-  <text class="val" x="736" text-anchor="end" y="86">1,786</text>
+  <text class="val" x="736" text-anchor="end" y="86">2,054</text>
   <text class="lbl" x="24" y="130">Zenodo Archive</text>
   <rect class="track" x="215" y="115" width="435" height="20" rx="5" />
-  <rect x="215" y="115" width="269.135" height="20" rx="5" fill="#f59e0b" />
-  <text class="val" x="736" text-anchor="end" y="130">1,105</text>
+  <rect x="215" y="115" width="235.713" height="20" rx="5" fill="#f59e0b" />
+  <text class="val" x="736" text-anchor="end" y="130">1,113</text>
   <text class="lbl" x="24" y="174">GitHub Releases</text>
   <rect class="track" x="215" y="159" width="435" height="20" rx="5" />
-  <rect x="215" y="159" width="58.942" height="20" rx="5" fill="#10b981" />
-  <text class="val" x="736" text-anchor="end" y="174">242</text>
+  <rect x="215" y="159" width="57.605" height="20" rx="5" fill="#10b981" />
+  <text class="val" x="736" text-anchor="end" y="174">272</text>
   <text class="lbl" x="24" y="218">crates.io: rsxcore</text>
   <rect class="track" x="215" y="203" width="435" height="20" rx="5" />
-  <rect x="215" y="203" width="42.867" height="20" rx="5" fill="#6366f1" />
-  <text class="val" x="736" text-anchor="end" y="218">176</text>
+  <rect x="215" y="203" width="38.121" height="20" rx="5" fill="#6366f1" />
+  <text class="val" x="736" text-anchor="end" y="218">180</text>
   <text class="lbl" x="24" y="262">crates.io: rsx-cli</text>
   <rect class="track" x="215" y="247" width="435" height="20" rx="5" />
-  <rect x="215" y="247" width="17.536" height="20" rx="5" fill="#6366f1" />
-  <text class="val" x="736" text-anchor="end" y="262">72</text>
+  <rect x="215" y="247" width="15.672" height="20" rx="5" fill="#6366f1" />
+  <text class="val" x="736" text-anchor="end" y="262">74</text>
   <text class="sub" x="24" y="310">Sources: pypistats.org (non-mirror), crates.io, GitHub Releases API, Zenodo API | Zero runtime telemetry.</text>
 </svg>

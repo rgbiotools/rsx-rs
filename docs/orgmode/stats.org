@@ -16,7 +16,7 @@ Machine-readable snapshot (including longitudinal history): [[https://rsx.rgoswa
    .. grid-item-card:: Total Downloads
       :text-align: center
 
-      **3,381**
+      **3,693**
 
       crates.io + PyPI + GitHub + Zenodo
 
@@ -37,26 +37,26 @@ Machine-readable snapshot (including longitudinal history): [[https://rsx.rgoswa
    .. grid-item-card:: Docs Traffic (30d)
       :text-align: center
 
-      **621 views**
+      **648 views**
 
-      422 visitor-days (Antics)
+      388 visitor-days (Antics)
 
 .. figure:: /_static/figures/adoption_summary.svg
    :alt: Bar chart of rsx cumulative downloads by distribution channel
    :align: center
    :width: 100%
 
-   Cumulative tracked downloads as of 2026-12-15 UTC (updated weekly via GitHub Actions).
+   Cumulative tracked downloads as of 2026-12-21 UTC (updated weekly via GitHub Actions).
 #+end_export
 
 * Package Registries & Releases
 
 | Channel | Package / Artifact | Latest | Total Downloads | Recent / Notes |
 |---------+--------------------+--------+-----------------+----------------|
-| [[https://crates.io/crates/rsxcore][crates.io]] | =rsxcore= | =0.4.2= | 176 | 64 (90d), 8 versions |
-| [[https://crates.io/crates/rsx-cli][crates.io]] | =rsx-cli= | =0.4.2= | 72 | 9 (90d), 7 versions |
-| [[https://pypi.org/project/pyrsx/][PyPI]] | =pyrsx= | =0.4.2= | 1,786 | 440 (30d), 10 releases |
-| [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]] | =Release assets & installers= | =v0.4.2= | 242 | 10 tagged releases |
+| [[https://crates.io/crates/rsxcore][crates.io]] | =rsxcore= | =0.4.2= | 180 | 82 (90d), 8 versions |
+| [[https://crates.io/crates/rsx-cli][crates.io]] | =rsx-cli= | =0.4.2= | 74 | 17 (90d), 7 versions |
+| [[https://pypi.org/project/pyrsx/][PyPI]] | =pyrsx= | =0.4.2= | 2,054 | 679 (30d), 10 releases |
+| [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]] | =Release assets & installers= | =v0.4.2= | 272 | 10 tagged releases |
 | [[https://github.com/EESSI/software-layer/pull/1681][EESSI 2026.06]] | =rsx/0.2.10-GCCcore-15.2.0= | =0.2.10= | HPC CVMFS | Contributed by Ruhila Goswami (EasyBuild #26973) |
 | [[https://github.com/rgbiotools/rsx-rs/tree/main/rsx-r][R (rsxr)]] | =In-process rsx.h bindings= | =0.2.0= | CRAN-ready | 3.5 MB offline tarball, R CMD check --as-cran clean |
 
@@ -65,7 +65,7 @@ Machine-readable snapshot (including longitudinal history): [[https://rsx.rgoswa
 | Source | Identifier | Citations / Downloads | Views / Notes |
 |--------+------------+-----------------------+---------------|
 | rsx toolkit | [[https://doi.org/10.1186/s12859-026-06628-4][doi:10.1186/s12859-026-06628-4]] | 1 (Crossref) / 0 (OpenAlex) | paper |
-| Zenodo Concept Archive | [[https://doi.org/10.5281/zenodo.20531538][doi:10.5281/zenodo.20531538]] | 1,105 unique downloads | 553 unique views (all versions incl. =20531539=) |
+| Zenodo Concept Archive | [[https://doi.org/10.5281/zenodo.20531538][doi:10.5281/zenodo.20531538]] | 1,113 unique downloads | 597 unique views (all versions incl. =20531539=) |
 
 * Documentation Traffic
 
@@ -73,16 +73,16 @@ Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting [[ht
 
 | Metric (30d snapshot) | Count |
 |---+---|
-| Visitor-days | 422 |
-| Pageviews | 621 |
+| Visitor-days | 388 |
+| Pageviews | 648 |
 
 | Top Documentation Pages | Visitor-days | Pageviews |
 |---+---+---|
-| =/crates/rsx_core= | 224 | 256 |
-| =/= | 94 | 190 |
-| =/explanation/benchmarks= | 12 | 16 |
+| =/= | 127 | 254 |
+| =/crates/rsx_core= | 144 | 193 |
+| =/explanation/benchmarks= | 16 | 22 |
+| =/reference/glossary= | 11 | 16 |
 | =/stats= | 4 | 16 |
-| =/reference/glossary= | 10 | 14 |
 
 #+begin_export html
 <details>
@@ -94,4 +94,4 @@ Documentation pages on =rsx.rgoswami.me= use cookieless, privacy-respecting [[ht
 * Updating These Statistics
 
 This page and =docs/source/_static/stats.json= are regenerated automatically each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
-Last updated: *2026-12-15T00:38:11Z*.
+Last updated: *2026-12-21T14:19:10Z*.
