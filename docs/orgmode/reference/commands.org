@@ -170,9 +170,21 @@ rsx map -t <table.tsv> -p <popmap.tsv> -g <genome.fa> -o <output.tsv> \
 | =-q= | 20      | Minimum mapping quality |
 | =-Q= | 0.1     | Minimum marker frequency |
 
-Uses minimap2 with =sr= (short-read) preset. Two-pass streaming:
-pass 1 counts markers, pass 2 aligns and writes directly. Only
-available when built with the =map= feature (default on, not on Windows).
+Uses minimap2 with =sr= (short-read) preset. Pass 1 counts the markers, pass 2
+aligns them and writes one row for every marker with a single best alignment, in
+table order. Only available when built with the =map= feature (default on, not on
+Windows).
+
+The comment line of the output counts the markers with and without a row:
+
+| Field                | Markers                                                      |
+|----------------------+--------------------------------------------------------------|
+| =n_markers=          | tested (1 without a correction)                              |
+| =n_placed=           | with a row in the output                                     |
+| =n_below_min_freq=   | carried by too few individuals for =-Q=, not aligned         |
+| =n_no_hit=           | without an alignment                                         |
+| =n_tied=             | with several alignments that share the highest score         |
+| =n_below_min_qual=   | with a best alignment below the mapping quality of =-q=      |
 
 =CorrectedP= is P times the number of markers tested, at most 1. For a depth table
 this is the number of its markers that at least one individual carries at

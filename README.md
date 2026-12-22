@@ -241,10 +241,10 @@ rsx map -t markers.tsv -p benchmarks/data/small/popmap.tsv \
 ```
 
 ```text
-#source:rsx-map;min_depth:5;min_qual:20;min_freq:0.1;signif_threshold:0.00010661;bonferroni:true;n_markers:469
+#source:rsx-map;min_depth:5;min_qual:20;min_freq:0.1;signif_threshold:0.00010661;bonferroni:true;n_markers:469;n_placed:469;n_below_min_freq:0;n_no_hit:0;n_tied:0;n_below_min_qual:0
 Contig	Position	Length	Marker_id	Bias	P	CorrectedP	Signif
-chr3	2307	10000	0	0.2	1	1	False
-chr1	8605	10000	1	-0.8	0.0528075	1	False
+chr3	2300	10000	0	0.2	1	1	False
+chr1	8600	10000	1	-0.8	0.0528075	1	False
 ```
 
 An unknown test name exits 1 and prints the accepted values. It does not panic:
@@ -291,7 +291,7 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `subset` | TSV or FASTA | Depth table with a `#source:rsx-subset` comment, or FASTA in the `signif` header shape. Default maxima of 9999 leave those bounds unset for typical cohorts. |
 | `merge` | TSV or parquet | Depth tables concatenated in the order given. Equal sequences have depths added with saturation at 65535. Progress is written to stderr and is not part of the table. `--output-parquet` needs the `parquet-io` feature. |
 | `pca` | directory | `eigenvalues.tsv`, `loadings.tsv`, `sample_scores.tsv` (same rows as `loadings.tsv`), and `summary.txt` (with broken-stick dimensionality). |
-| `map` | TSV | `Contig`, `Position`, `Length`, `Marker_id`, `Bias`, `P`, `CorrectedP`, `Signif`. One row per alignment with mapping quality at least `--min-quality` (default 20). Minimum allele frequency default is 0.1. A table from `signif` or `subset` is corrected for all markers tested before its rows were chosen. |
+| `map` | TSV | Comment with the number of markers tested, placed, and left out by reason, then `Contig`, `Position`, `Length`, `Marker_id`, `Bias`, `P`, `CorrectedP`, `Signif`. One row per marker with a single best alignment of mapping quality at least `--min-quality` (default 20). Minimum allele frequency default is 0.1. A table from `signif` or `subset` is corrected for all markers tested before its rows were chosen. |
 | `dosage` | TSV | X/Z 2:1 depth-ratio & hemizygosity scan: `Mean_G1`, `Mean_G2`, `Log2_Ratio`, `Welch_P`, `MWU_P`, `BF_Dosage`, `Posterior_Dosage`, `Dosage_Class`. |
 | `cmh` | TSV | Population-stratified Cochran–Mantel–Haenszel test across strata (`popmap` 3rd column): `CMH_Stat`, `P`, `CorrectedP`, `Common_OR`, `BD_Stat`, `BD_P`, `Heterogeneous`. |
 | `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `Score`, `Score_Stat`, `P`, `CorrectedP`, `Naive_P`, `Effect_Direction`. |

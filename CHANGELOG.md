@@ -4,6 +4,14 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Added
+- **`map` counts the markers it leaves out (`rsxcore/src/commands/map.rs`)**:
+  the comment line of the output states how many markers have a row
+  (`n_placed`) and why the others do not: too few individuals
+  (`n_below_min_freq`), no alignment (`n_no_hit`), several alignments with the
+  same highest score (`n_tied`), or a mapping quality below `--min-quality`
+  (`n_below_min_qual`).
+
 ### Fixed
 - **`map` on a table from `signif` or `subset` (`rsxcore/src/commands/map.rs`)**:
   `CorrectedP`, `Signif`, and `signif_threshold` use the number of markers

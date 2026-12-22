@@ -94,6 +94,17 @@ fn tested_before(table_path: &Path) -> std::io::Result<Option<u64>> {
     Ok(None)
 }
 
+/// Why an aligned marker gets no row in the output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unplaced {
+    /// The reference holds no alignment.
+    NoHit,
+    /// Several alignments share the highest score.
+    Tied,
+    /// The mapping quality of the best alignment is below the limit.
+    LowQuality,
+}
+
 /// Select the unique highest-scoring alignment meeting `min_quality`.
 ///
 /// Uses Smith–Waterman DP `alignment_score` (populated when `.with_cigar()` is
@@ -105,9 +116,9 @@ fn tested_before(table_path: &Path) -> std::io::Result<Option<u64>> {
 fn select_best_mapping(
     mappings: &[minimap2::Mapping],
     min_quality: u32,
-) -> Option<&minimap2::Mapping> {
+) -> Result<&minimap2::Mapping, Unplaced> {
     if mappings.is_empty() {
-        return None;
+        return Err(Unplaced::NoHit);
     }
 
     let mut best_idx = 0usize;
@@ -132,10 +143,13 @@ fn select_best_mapping(
     }
 
     let best = &mappings[best_idx];
-    if best_count != 1 || best.mapq < min_quality {
-        return None;
+    if best_count != 1 {
+        return Err(Unplaced::Tied);
     }
-    Some(best)
+    if best.mapq < min_quality {
+        return Err(Unplaced::LowQuality);
+    }
+    Ok(best)
 }
 
 /// Run the command from the paths in `params`.
@@ -234,36 +248,16 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
         1 << 20,
         std::fs::File::create(&params.output_file_path)?,
     );
-    writeln!(
-        output,
-        "#source:rsx-map;min_depth:{};min_qual:{};min_freq:{};signif_threshold:{};bonferroni:{};n_markers:{}",
-        params.min_depth,
-        params.min_quality,
-        params.min_frequency,
-        Cg(signif_threshold),
-        !matches!(
-            params.correction,
-            crate::test_method::CorrectionMethod::None
-        ),
-        effective_n_markers
-    )?;
-    if params.output_bayes {
-        writeln!(
-            output,
-            "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif\tBayes_Factor\tPosterior_SexLinked"
-        )?;
-    } else {
-        writeln!(
-            output,
-            "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif"
-        )?;
-    }
 
     let bayes_model = stats::DirectionalModel::directional_screening_v1();
     let lattice =
         crate::test_method::AssociationLattice::build(params.test_method, total_g1, total_g2);
 
-    let align_and_format = |id: &str, sequence: &str, g1: u32, g2: u32| -> Option<String> {
+    let align_and_format = |id: &str,
+                            sequence: &str,
+                            g1: u32,
+                            g2: u32|
+     -> Result<String, Unplaced> {
         let mappings = aligner
             .map(sequence.as_bytes(), false, false, None, None, None)
             .unwrap_or_default();
@@ -296,7 +290,7 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             String::new()
         };
 
-        Some(format!(
+        Ok(format!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{bayes_suffix}",
             contig,
             position,
@@ -309,10 +303,8 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
         ))
     };
 
-    let mut n_aligned = 0u64;
-
     #[cfg(feature = "parallel")]
-    {
+    let rows: Vec<Result<String, Unplaced>> = {
         use rayon::prelude::*;
         let candidates = stream2.par_filter_map_presence(
             |presence, n_ind| {
@@ -328,39 +320,62 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             |(g1, g2), marker| (marker.id.clone(), marker.sequence.clone(), g1, g2),
         )?;
 
-        let aligned_rows: Vec<Option<String>> = candidates
+        candidates
             .par_iter()
             .map(|(id, seq, g1, g2)| align_and_format(id, seq, *g1, *g2))
-            .collect();
-
-        for row in aligned_rows.into_iter().flatten() {
-            writeln!(output, "{row}")?;
-            n_aligned += 1;
-        }
-    }
+            .collect()
+    };
 
     #[cfg(not(feature = "parallel"))]
-    {
-        let mut write_err: Option<std::io::Error> = None;
+    let rows: Vec<Result<String, Unplaced>> = {
+        let mut rows = Vec::new();
         stream2.for_each(|marker| {
-            if write_err.is_some() || marker.n_individuals < min_individuals {
+            if marker.n_individuals < min_individuals {
                 return;
             }
             let g1 = marker.presence.count_masked(&mask_g1);
             let g2 = marker.presence.count_masked(&mask_g2);
-            if let Some(row) = align_and_format(&marker.id, &marker.sequence, g1, g2) {
-                if let Err(e) = writeln!(output, "{row}") {
-                    write_err = Some(e);
-                } else {
-                    n_aligned += 1;
-                }
-            }
+            rows.push(align_and_format(&marker.id, &marker.sequence, g1, g2));
         })?;
-        if let Some(e) = write_err {
-            return Err(e.into());
-        }
+        rows
+    };
+
+    let left_out = |reason: Unplaced| rows.iter().filter(|row| **row == Err(reason)).count();
+    let n_placed = rows.iter().filter(|row| row.is_ok()).count();
+    writeln!(
+        output,
+        "#source:rsx-map;min_depth:{};min_qual:{};min_freq:{};signif_threshold:{};bonferroni:{};n_markers:{};n_placed:{};n_below_min_freq:{};n_no_hit:{};n_tied:{};n_below_min_qual:{}",
+        params.min_depth,
+        params.min_quality,
+        params.min_frequency,
+        Cg(signif_threshold),
+        !matches!(
+            params.correction,
+            crate::test_method::CorrectionMethod::None
+        ),
+        effective_n_markers,
+        n_placed,
+        n_rows.saturating_sub(rows.len() as u64),
+        left_out(Unplaced::NoHit),
+        left_out(Unplaced::Tied),
+        left_out(Unplaced::LowQuality),
+    )?;
+    if params.output_bayes {
+        writeln!(
+            output,
+            "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif\tBayes_Factor\tPosterior_SexLinked"
+        )?;
+    } else {
+        writeln!(
+            output,
+            "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif"
+        )?;
     }
-    log::info!("Aligned {} markers to the reference genome", n_aligned);
+    for row in rows.iter().flatten() {
+        writeln!(output, "{row}")?;
+    }
+    output.flush()?;
+    log::info!("Placed {n_placed} of {n_rows} markers on the reference genome");
     Ok(())
 }
 
@@ -406,14 +421,25 @@ mod tests {
             fake_mapping("chr1", 0, 100, Some(200)),
             fake_mapping("chr2", 0, 100, Some(200)),
         ];
-        assert!(select_best_mapping(&mappings, 0).is_none());
+        assert_eq!(
+            select_best_mapping(&mappings, 0).unwrap_err(),
+            Unplaced::Tied
+        );
     }
 
     #[test]
     fn select_best_mapping_respects_min_quality_threshold() {
         let mappings = vec![fake_mapping("LG28", 15, 100, Some(180))];
-        assert!(select_best_mapping(&mappings, 20).is_none());
-        assert!(select_best_mapping(&mappings, 15).is_some());
+        assert_eq!(
+            select_best_mapping(&mappings, 20).unwrap_err(),
+            Unplaced::LowQuality
+        );
+        assert!(select_best_mapping(&mappings, 15).is_ok());
+    }
+
+    #[test]
+    fn select_best_mapping_names_a_marker_without_a_hit() {
+        assert_eq!(select_best_mapping(&[], 0).unwrap_err(), Unplaced::NoHit);
     }
 
     #[test]
@@ -497,7 +523,7 @@ mod tests {
             .unwrap();
             let text = std::fs::read_to_string(&output).unwrap();
             assert!(
-                text.contains(&format!(";n_markers:{tested}\n")),
+                text.contains(&format!(";n_markers:{tested};n_placed:1;")),
                 "{text}"
             );
             let row = text.lines().last().unwrap();
@@ -620,6 +646,13 @@ mod tests {
         .unwrap();
 
         let text = std::fs::read_to_string(&output).unwrap();
+        let comment = text.lines().next().unwrap();
+        assert!(
+            comment.ends_with(
+                ";n_markers:3;n_placed:2;n_below_min_freq:0;n_no_hit:0;n_tied:1;n_below_min_qual:0"
+            ),
+            "{comment}"
+        );
         let data_rows: Vec<&str> = text
             .lines()
             .filter(|l| !l.starts_with('#') && !l.starts_with("Contig\t"))
