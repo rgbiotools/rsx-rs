@@ -18,6 +18,8 @@ All notable changes to rsx-rs are documented here.
   tested before the rows were chosen, which both commands state in their comment
   line. The number of rows left in the table was used instead, so 100 markers
   chosen from 400,000 were corrected for 100 tests.
+- **Help of `map`**: the markers file is a depth table. The help also named
+  FASTA, which `map` does not read.
 
 ## [0.4.2] - 2026-12-14
 

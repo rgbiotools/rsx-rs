@@ -510,12 +510,12 @@ Writes one row per marker with a single best alignment that passes --min-quality
 Columns:
   Contig Position Length Marker_id Bias P CorrectedP Signif
 The comment line counts the markers tested, placed and left out, by reason.
-The markers file is a depth table or FASTA produced by rsx. A table from signif
-or subset is corrected for all markers tested before its rows were chosen.
+The markers file is a depth table written by rsx. A table from signif or subset
+is corrected for all markers tested before its rows were chosen.
 The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
     #[cfg(feature = "map")]
     Map {
-        /// Marker depth table or FASTA file to align
+        /// Marker depth table to align
         #[arg(short = 't', long = "markers-file", value_name = "FILE")]
         markers_file: String,
         /// Alignment table to write

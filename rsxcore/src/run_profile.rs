@@ -264,7 +264,7 @@ pub struct DepthProfile {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapProfile {
-    /// Marker depth table or FASTA file to align.
+    /// Marker depth table to align.
     pub markers_file: String,
     /// File the command writes.
     pub output_file: String,
