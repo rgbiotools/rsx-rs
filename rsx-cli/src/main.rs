@@ -508,7 +508,8 @@ A missing popmap group is left blank; the individual is still reported.")]
     #[command(after_help = "\
 Writes one row per alignment that passes --min-quality. Columns:
   Contig Position Length Marker_id Bias P CorrectedP Signif
-The markers file is a depth table or FASTA produced by rsx.
+The markers file is a depth table or FASTA produced by rsx. A table from signif
+or subset is corrected for all markers tested before its rows were chosen.
 The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
     #[cfg(feature = "map")]
     Map {

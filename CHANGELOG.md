@@ -4,6 +4,13 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- **`map` on a table from `signif` or `subset` (`rsxcore/src/commands/map.rs`)**:
+  `CorrectedP`, `Signif`, and `signif_threshold` use the number of markers
+  tested before the rows were chosen, which both commands state in their comment
+  line. The number of rows left in the table was used instead, so 100 markers
+  chosen from 400,000 were corrected for 100 tests.
+
 ## [0.4.2] - 2026-12-14
 
 ### Added

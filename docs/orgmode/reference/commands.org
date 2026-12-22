@@ -174,6 +174,12 @@ Uses minimap2 with =sr= (short-read) preset. Two-pass streaming:
 pass 1 counts markers, pass 2 aligns and writes directly. Only
 available when built with the =map= feature (default on, not on Windows).
 
+=CorrectedP= is P times the number of markers tested, at most 1. For a depth table
+this is the number of its markers that at least one individual carries at
+=--min-depth=. A table written by =signif= or =subset= holds rows that were chosen for
+their p-values or counts; its comment line states how many markers were tested before,
+and =map= uses that number.
+
 Note: the minimap2 genome index can be large (e.g. 21GB for salmon
 genomes). This is intrinsic to the aligner, not rsx.
 
