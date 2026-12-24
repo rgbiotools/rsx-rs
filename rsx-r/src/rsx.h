@@ -23,8 +23,9 @@
 #define RSX_VERSION_PATCH 2
 
 /**
- * Strict upper bound on the absolute polynomial error, above the Sollya
- * supnorm endpoint `0x1.f48729117040bf06373d6p-55`.
+ * Upper bound on the absolute error of `ln(m)` for `m` in `[1, 2)`. The largest
+ * error found is 0.501 units in the last place, and below `ln(2)` such a unit is at
+ * most `2^-53`.
  */
 #define LN_POLY_ABS_BOUND 6.0e-17
 

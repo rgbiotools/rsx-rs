@@ -1635,6 +1635,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "rgsafemath-core"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6cc4efdfba0fa86351d364f5c4a5f55ec799bef11985ba9276b6e434c4eda981"
+
+[[package]]
 name = "rsxcore"
 version = "0.3.1"
 dependencies = [
@@ -1656,6 +1662,7 @@ dependencies = [
  "parquet",
  "proptest",
  "rayon",
+ "rgsafemath-core",
  "serde",
  "sha2",
  "tempfile",

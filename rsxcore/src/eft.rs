@@ -3,115 +3,25 @@
 
 //! Error-free transformations and compensated summation for IEEE 754 binary64.
 //!
-//! Implements Knuth's [`two_sum`], FMA [`two_prod_fma`], and Ogita–Rump–Oishi
-//! compensated summation ([`Sum2`] / [`sum2`]) and dot products ([`dot2`]),
-//! matching the certified-numerics primitives used in `amsel` (Ogita, Rump,
-//! and Oishi, *SIAM J. Sci. Comput.* 26 (2005) 1955–1988).
+//! The kernels come from [`rgsafemath_core`]: Knuth's [`two_sum`], the product with
+//! its error [`two_prod_fma`], the compensated accumulator [`Sum2`], and the sums
+//! [`sum2`] and dot products [`dot2`] of Ogita, Rump and Oishi (*SIAM J. Sci. Comput.*
+//! 26 (2005) 1955-1988). A compensated sum is as accurate as if it had been formed
+//! with twice the precision and rounded once, and it has the same bits on every
+//! platform.
+//!
+//! [`verify_no_fp_contraction`] tells whether the compiler kept the single operations
+//! that these kernels need. A test of this module calls it.
 
-/// Knuth's error-free two-sum.
-///
-/// Returns `(s, e)` with `s = fl(a + b)` and `a + b == s + e` exactly in
-/// real arithmetic whenever `s` does not overflow.
-#[inline]
-pub fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let s = a + b;
-    let z = s - a;
-    let e = (a - (s - z)) + (b - z);
-    (s, e)
-}
+pub use rgsafemath_core::{Sum2, dot2, sum2, two_prod_fma, two_sum, verify_no_fp_contraction};
 
-/// Fused-multiply-add error-free two-product.
-///
-/// Returns `(p, e)` with `p = fl(a * b)` and `a * b == p + e` exactly whenever
-/// `p` neither overflows nor underflows.
-#[inline]
-pub fn two_prod_fma(a: f64, b: f64) -> (f64, f64) {
-    let p = a * b;
-    let e = a.mul_add(b, -p);
-    (p, e)
-}
-
-/// Running Ogita–Rump–Oishi `Sum2` compensated accumulator.
-///
-/// Maintains `(sum, comp)` such that `sum + comp` approximates the exact sum
-/// to quadratic working precision (`O(u^2)`) with zero heap allocation and
-/// associative parallel reduction via [`Sum2::merge`].
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Sum2 {
-    sum: f64,
-    comp: f64,
-}
-
-impl Sum2 {
-    /// Create a zero-initialized accumulator.
-    #[inline]
-    pub const fn new() -> Self {
-        Self {
-            sum: 0.0,
-            comp: 0.0,
-        }
+/// Compensated sum of values that no slice holds.
+pub(crate) fn sum_of(values: impl IntoIterator<Item = f64>) -> f64 {
+    let mut sum = Sum2::new();
+    for value in values {
+        sum.add(value);
     }
-
-    /// Create an accumulator initialized to `initial`.
-    #[inline]
-    pub const fn from_value(initial: f64) -> Self {
-        Self {
-            sum: initial,
-            comp: 0.0,
-        }
-    }
-
-    /// Add `x` into the compensated sum using Knuth's [`two_sum`].
-    #[inline]
-    pub fn add(&mut self, x: f64) {
-        let (s, e) = two_sum(self.sum, x);
-        self.sum = s;
-        self.comp += e;
-    }
-
-    /// Add `a * b` into the compensated sum using [`two_prod_fma`] + [`two_sum`].
-    #[inline]
-    pub fn add_prod(&mut self, a: f64, b: f64) {
-        let (h, r) = two_prod_fma(a, b);
-        let (s, q) = two_sum(self.sum, h);
-        self.sum = s;
-        self.comp += q + r;
-    }
-
-    /// Merge another [`Sum2`] accumulator into `self` (for parallel fold/reduce).
-    #[inline]
-    pub fn merge(&mut self, other: Self) {
-        let (s, e) = two_sum(self.sum, other.sum);
-        self.sum = s;
-        self.comp += e + other.comp;
-    }
-
-    /// Return the final compensated sum `fl(sum + comp)`.
-    #[inline]
-    pub fn value(&self) -> f64 {
-        self.sum + self.comp
-    }
-}
-
-/// Compensated sum of a slice (`Ogita–Rump–Oishi Sum2`).
-#[inline]
-pub fn sum2(values: &[f64]) -> f64 {
-    let mut acc = Sum2::new();
-    for &x in values {
-        acc.add(x);
-    }
-    acc.value()
-}
-
-/// Compensated dot product of two equal-length slices (`Ogita–Rump–Oishi Dot2`).
-#[inline]
-pub fn dot2(x: &[f64], y: &[f64]) -> f64 {
-    debug_assert_eq!(x.len(), y.len());
-    let mut acc = Sum2::new();
-    for (&a, &b) in x.iter().zip(y.iter()) {
-        acc.add_prod(a, b);
-    }
-    acc.value()
+    sum.value()
 }
 
 #[cfg(test)]
@@ -133,6 +43,7 @@ mod tests {
         let plain: f64 = vals.iter().sum();
         assert_eq!(plain, 0.0);
         assert_eq!(sum2(&vals), 1.0);
+        assert_eq!(sum_of(vals), 1.0);
     }
 
     #[test]
@@ -153,5 +64,10 @@ mod tests {
         b.add(2.5);
         a.merge(b);
         assert_eq!(a.value(), 3.5);
+    }
+
+    #[test]
+    fn fp_contraction_guard_passes() {
+        assert!(verify_no_fp_contraction());
     }
 }
