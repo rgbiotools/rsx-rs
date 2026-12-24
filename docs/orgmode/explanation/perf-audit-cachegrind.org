@@ -1,10 +1,9 @@
 #+TITLE: Performance audit (Cachegrind / hot paths)
 #+OPTIONS: toc:2 num:t author:nil
 
-This note records concrete engine hot-path issues found in =rsxcore=, how they
-were measured on **rg.terra** with Cachegrind, and what shipped optimisations
-change. Evidence files live under the implementer scratch directory for the
-perf goal run (and are summarised in-repo after deltas).
+The tables compare instruction counts from Cachegrind before and after each
+change to =rsxcore=. Run both versions on the same inputs to reproduce the
+comparison.
 
 * Issue 1 — =find_median= full =sort_unstable= (depth exact mode)
 
@@ -35,13 +34,13 @@ redundant full =sort_unstable= in =depth= exact mode is also absent; min/max
 use linear scans. Lean: =proofs/lean/MedianSelect= (index theorems). SymPy/Python
 PEP 723: =scripts/sympy/median_select_proof.py=.
 
-** Cachegrind (rg.terra, medium data)
+** Cachegrind on the medium dataset
 
 | Leg | Baseline Ir | After Ir | Δ |
 |-----+-------------+----------+---|
 | depth exact | 48,445,067 | 37,944,504 | −10,500,563 |
 | signif fisher | 110,446,595 | 107,714,345 | −2,732,250 |
-| **sum** | 158,891,662 | 145,658,849 | **−13,232,813** |
+| Total | 158,891,662 | 145,658,849 | −13,232,813 |
 
 * Issue 2 — =fisher_exact= per-marker heap =Vec= for tail log-probs
 
@@ -84,7 +83,7 @@ path for =len ∈ {1,2,3,4}= reduces instruction count on the parse-heavy
 
 * Workload definition (fixed)
 
-On **rg.terra**, release =rsx= binary, data =benchmarks/data/medium=:
+Run the release build of =rsx= from =benchmarks/data/medium=.
 
 1. =rsx signif -t markers.tsv -p popmap.tsv -o … -d 5 -G M,F --test fisher=
 2. =rsx depth -t markers.tsv -p popmap.tsv -o …=
