@@ -79,7 +79,7 @@ pub fn load_popmap_and_strata(
         let fields: Vec<&str> = line.split('\t').collect();
         if fields.len() < 3 {
             return Err(format!(
-                "cmh: {} line {} has {} column(s); expected 3 columns 'individual<TAB>group<TAB>stratum' or pass --strata <FILE>",
+                "popmap {} line {} has {} column(s); expected 3 columns 'individual<TAB>group<TAB>stratum' or pass --strata <FILE>",
                 popmap_path.display(),
                 line_num + 1,
                 fields.len()
@@ -105,7 +105,7 @@ pub fn load_popmap_and_strata(
             .ok_or("popmap exceeds 65535 individuals")?;
     }
     if popmap.n_individuals == 0 {
-        return Err(format!("cmh: no individuals found in {}", popmap_path.display()).into());
+        return Err(format!("no individuals found in {}", popmap_path.display()).into());
     }
     Ok((popmap, strata))
 }
