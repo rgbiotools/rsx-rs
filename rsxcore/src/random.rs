@@ -3,6 +3,8 @@
 
 //! Random tags and reads for tests, the same on every machine.
 
+use rgsafemath_core::ln_certified;
+
 /// Generator with a fixed start (SplitMix64).
 pub(crate) struct Random(u64);
 
@@ -28,7 +30,7 @@ impl Random {
     fn exponential(&mut self) -> f64 {
         // 53 random bits, never zero.
         let uniform = ((self.next() >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
-        -uniform.ln()
+        -ln_certified(uniform)
     }
 
     /// Gamma variate with a whole number as its shape, and that number as mean.

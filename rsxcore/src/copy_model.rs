@@ -50,8 +50,17 @@
 //!
 //! The reported shares of chromosomes with the tag come from every stratum by
 //! itself and are averages over the chromosomes of the cohort.
+//!
+//! Logarithms, exponentials and beta functions come from [`rgsafemath_core`], and
+//! the log likelihood of all individuals together is a compensated sum. The terms
+//! of an average over frequencies are all positive. Plain sums add them with a
+//! relative error far below that of the nodes.
 
-use crate::stats;
+use crate::eft::{Sum2, sum_of, sum2};
+use rgsafemath_core::{
+    atan_certified, beta_inc_certified, exp_certified, exp_certified_slice, ln_beta_certified,
+    ln_certified, ln_gamma_certified, log_add_exp_certified, sinpi_certified,
+};
 use std::f64::consts::{LN_2, PI};
 use std::ops::Range;
 
@@ -157,9 +166,10 @@ impl ReadModel {
             .iter()
             .map(|&(share, width)| {
                 let sd = width * self.bias_sd;
-                (share / (sd * (2.0 * PI).sqrt())).ln() - 0.5 * (bias / sd).powi(2)
+                let in_sd = bias / sd;
+                ln_certified(share / (sd * (2.0 * PI).sqrt())) - 0.5 * in_sd * in_sd
             })
-            .fold(f64::NEG_INFINITY, log_add)
+            .fold(f64::NEG_INFINITY, log_add_exp_certified)
     }
 
     /// Nodes for a sum over the bias when the reads of a place tell it with the
@@ -170,13 +180,16 @@ impl ReadModel {
     /// over even steps.
     fn bias_nodes(&self, resolution: f64) -> Vec<(f64, f64)> {
         let [narrow, wide] = BIAS_PARTS.map(|(_, width)| {
-            let precision = (width * self.bias_sd).powi(-2) + resolution.powi(-2);
+            let sd = width * self.bias_sd;
+            let precision = 1.0 / (sd * sd) + 1.0 / (resolution * resolution);
             LATTICE_SPACING / precision.sqrt()
         });
-        let bias =
-            |step: f64| wide * step - (wide - narrow) * BIAS_TURN * (step / BIAS_TURN).atan();
-        let spacing =
-            |step: f64| narrow + (wide - narrow) * step * step / (step * step + BIAS_TURN.powi(2));
+        let bias = |step: f64| {
+            wide * step - (wide - narrow) * BIAS_TURN * atan_certified(step / BIAS_TURN)
+        };
+        let spacing = |step: f64| {
+            narrow + (wide - narrow) * step * step / (step * step + BIAS_TURN * BIAS_TURN)
+        };
         let end = BIAS_RANGE * BIAS_PARTS[1].1 * self.bias_sd;
         let last = (1..)
             .find(|&step| bias(f64::from(step)) >= end)
@@ -184,7 +197,8 @@ impl ReadModel {
         (-last..=last)
             .map(|step| {
                 let step = f64::from(step);
-                (bias(step), self.log_bias(bias(step)) + spacing(step).ln())
+                let log_weight = self.log_bias(bias(step)) + ln_certified(spacing(step));
+                (bias(step), log_weight)
             })
             .collect()
     }
@@ -237,9 +251,10 @@ impl CopyPriors {
             return vec![(0, 0.0)];
         }
         let each = (1.0 - self.single_place) / self.further_copies.len() as f64;
-        let mut places = vec![(0, self.single_place.ln())];
+        let mut places = vec![(0, ln_certified(self.single_place))];
         if each > 0.0 {
-            places.extend(self.further_copies.iter().map(|&m| (m, each.ln())));
+            let log_each = ln_certified(each);
+            places.extend(self.further_copies.iter().map(|&m| (m, log_each)));
         }
         places
     }
@@ -279,9 +294,7 @@ impl Integration {
         let largest = sizes().fold(0.0, f64::max);
         // The scatter between strata limits what each of them tells about the
         // common frequencies.
-        let together: f64 = sizes()
-            .map(|size| size / (1.0 + 2.0 * size * cohort.strata_fst))
-            .sum();
+        let together = sum_of(sizes().map(|size| size / (1.0 + 2.0 * size * cohort.strata_fst)));
         let nodes = (2.25 * largest.max(together).sqrt()).ceil() as usize;
         let nodes = nodes.clamp(9, 65);
         Integration {
@@ -440,13 +453,15 @@ impl CopyModel {
                 individuals.push(Individual {
                     column,
                     size,
-                    log_size: size.ln(),
+                    log_size: ln_certified(size),
                     heterogametic,
                 });
             }
-            let on_y: f64 = (individuals[first..].iter())
-                .map(|individual| individual.heterogametic)
-                .sum();
+            let on_y = sum_of(
+                individuals[first..]
+                    .iter()
+                    .map(|individual| individual.heterogametic),
+            );
             strata.push(Stratum {
                 members: first..individuals.len(),
                 of_x: 2.0 * stratum.len() as f64 - on_y,
@@ -456,8 +471,8 @@ impl CopyModel {
         if individuals.is_empty() {
             return Err("copy model: no individuals to compare".to_string());
         }
-        let on_x: f64 = strata.iter().map(|stratum| stratum.of_x).sum();
-        let on_y: f64 = strata.iter().map(|stratum| stratum.of_y).sum();
+        let on_x = sum_of(strata.iter().map(|stratum| stratum.of_x));
+        let on_y = sum_of(strata.iter().map(|stratum| stratum.of_y));
         for stratum in &mut strata {
             stratum.of_x /= on_x;
             stratum.of_y /= on_y;
@@ -509,11 +524,13 @@ impl CopyModel {
         let nodes = self.relevant_nodes(&lattices);
 
         let mut sums = TableSums::new(&self.fine);
-        let mut relative = vec![[0.0; GENOTYPES]; self.individuals.len()];
+        let mut logs = vec![[0.0; GENOTYPES]; self.individuals.len()];
+        let mut relative = logs.clone();
         let mut result = LatticeSums::new(&self.fine, lattices.len());
         for &(which, node) in &nodes {
             let lattice = &lattices[which];
-            let base = lattice.relative_likelihoods(node, &mut relative) + lattice.log_prior;
+            let base =
+                lattice.relative_likelihoods(node, &mut logs, &mut relative) + lattice.log_prior;
             self.sum_table(&self.fine, &relative, &mut sums);
             result.add(&self.fine, which, &sums, base);
         }
@@ -531,9 +548,11 @@ impl CopyModel {
                 .collect();
         }
         let mut sums = TableSums::new(&self.coarse);
-        let mut relative = vec![[0.0; GENOTYPES]; self.individuals.len()];
+        let mut logs = vec![[0.0; GENOTYPES]; self.individuals.len()];
+        let mut relative = logs.clone();
         let mut weigh = |lattice: &Lattice, node: Node| -> f64 {
-            let base = lattice.relative_likelihoods(node, &mut relative) + lattice.log_prior;
+            let base =
+                lattice.relative_likelihoods(node, &mut logs, &mut relative) + lattice.log_prior;
             self.sum_table(&self.coarse, &relative, &mut sums);
             self.coarse.log_total(&sums, base)
         };
@@ -662,8 +681,8 @@ impl CopyModel {
             sums.shares[3] += of_y * tag_y;
             variance_y += of_y * of_y * (square_y - tag_y * tag_y);
         }
-        sums.shares[1] = variance_x + sums.shares[0].powi(2);
-        sums.shares[4] = variance_y + sums.shares[3].powi(2);
+        sums.shares[1] = variance_x + sums.shares[0] * sums.shares[0];
+        sums.shares[4] = variance_y + sums.shares[3] * sums.shares[3];
     }
 
     /// Fill `sums.likelihood` with the likelihood of one stratum at every pair of
@@ -716,19 +735,20 @@ impl CopyModel {
         let table = &self.fine;
         let total = (result.evidence.iter().flatten())
             .copied()
-            .fold(f64::NEG_INFINITY, log_add);
+            .fold(f64::NEG_INFINITY, log_add_exp_certified);
 
-        let mut posterior = [0.0; 6];
-        let mut p_places = vec![0.0; self.places.len()];
+        let mut posterior = [Sum2::new(); 6];
+        let mut p_places = vec![Sum2::new(); self.places.len()];
         for ((evidence, &(copies, _)), p_place) in
             result.evidence.iter().zip(&self.places).zip(&mut p_places)
         {
             for (hypothesis, &evidence) in table.hypotheses.iter().zip(evidence) {
-                let p = (evidence - total).exp();
-                *p_place += p;
-                posterior[table.kind(hypothesis, copies) as usize] += p;
+                let p = exp_certified(evidence - total);
+                p_place.add(p);
+                posterior[table.kind(hypothesis, copies) as usize].add(p);
             }
         }
+        let p_places: Vec<f64> = p_places.iter().map(Sum2::value).collect();
         let mode = p_places
             .iter()
             .enumerate()
@@ -737,16 +757,13 @@ impl CopyModel {
 
         let [tag_x, square_x, silent_x, tag_y, square_y] =
             result.shares.map(|share| share / result.weight);
+        let further = (self.places.iter().zip(&p_places))
+            .filter(|((copies, _), _)| *copies > 0)
+            .map(|(_, p)| *p);
         CopyFit {
-            posterior,
+            posterior: posterior.map(|sum| sum.value()),
             further_copies: self.places[mode].0,
-            p_further_copies: self
-                .places
-                .iter()
-                .zip(&p_places)
-                .filter(|((copies, _), _)| *copies > 0)
-                .map(|(_, p)| p)
-                .sum(),
+            p_further_copies: sum_of(further),
             xz_frequency: tag_x,
             xz_upper95: beta_quantile(tag_x, square_x - tag_x * tag_x, 0.95),
             xz_silent: silent_x,
@@ -760,7 +777,7 @@ impl CopyModel {
 struct PlaceReads {
     tag: Vec<f64>,
     all: Vec<f64>,
-    /// Terms of the log likelihood that depend on the reads only.
+    /// Terms of the log likelihood of the depth that depend on the reads only.
     constant: Vec<f64>,
     /// Depth of the place per unit of library size: a low and a high value
     /// among the individuals with reads.
@@ -773,7 +790,6 @@ struct PlaceReads {
 impl PlaceReads {
     fn new(model: &CopyModel, tag: &[u32], other: &[u32]) -> Option<Self> {
         let shape = model.reads.depth_shape;
-        let together = beta_total(model.reads.share_spread);
         let read = |values: &[u32], column: usize| f64::from(*values.get(column).unwrap_or(&0));
         let mut tags = Vec::with_capacity(model.individuals.len());
         let mut all = Vec::with_capacity(model.individuals.len());
@@ -785,13 +801,13 @@ impl PlaceReads {
             let n = t + o;
             tags.push(t);
             all.push(n);
-            constant.push(
-                libm::lgamma(n + shape) - libm::lgamma(shape) + shape * shape.ln()
-                    - libm::lgamma(t + 1.0)
-                    - libm::lgamma(o + 1.0)
-                    + libm::lgamma(together)
-                    - libm::lgamma(n + together),
-            );
+            constant.push(sum2(&[
+                ln_gamma_certified(n + shape),
+                -ln_gamma_certified(shape),
+                shape * ln_certified(shape),
+                -ln_gamma_certified(t + 1.0),
+                -ln_gamma_certified(o + 1.0),
+            ]));
             if n > 0.0 {
                 rates.push(n / individual.size);
             }
@@ -802,9 +818,8 @@ impl PlaceReads {
         }
         rates.sort_by(f64::total_cmp);
         let quantile = |p: f64| rates[((rates.len() - 1) as f64 * p).round() as usize];
-        let mean_rate = rates.iter().sum::<f64>() / rates.len() as f64;
-        let mean_reads = all.iter().sum::<f64>() / rates.len() as f64;
         let n_covered = rates.len() as f64;
+        let (mean_rate, mean_reads) = (sum2(&rates) / n_covered, sum2(&all) / n_covered);
         let step_depth =
             LATTICE_SPACING * ((1.0 / shape + 1.0 / mean_reads.max(1.0)) / n_covered).sqrt();
         let resolution = ((4.0 / mean_reads.max(1.0) + 4.0 * model.reads.share_spread)
@@ -846,7 +861,8 @@ struct BiasNode {
     /// Copies of both versions in each genotype, and their logarithm.
     copies: [f64; GENOTYPES],
     log_copies: [f64; GENOTYPES],
-    /// Log likelihood of the share of the tag, for each individual.
+    /// Log likelihood of the share of the tag, for each individual. The binomial
+    /// coefficient is among the terms of [`PlaceReads::constant`].
     share: Vec<[f64; GENOTYPES]>,
 }
 
@@ -864,7 +880,7 @@ impl<'a> Lattice<'a> {
             .biases
             .iter()
             .map(|&(bias, log_weight)| {
-                let (more, less) = ((0.5 * bias).exp(), (-0.5 * bias).exp());
+                let (more, less) = (exp_certified(0.5 * bias), exp_certified(-0.5 * bias));
                 let mut copies = [0.0; GENOTYPES];
                 let mut log_copies = [0.0; GENOTYPES];
                 let mut first = [0.0; GENOTYPES];
@@ -876,10 +892,10 @@ impl<'a> Lattice<'a> {
                     let seen_tag = (tag + reads.errors_to_tag * other) * more;
                     let seen_other = (other + reads.errors_from_tag * tag) * less;
                     copies[genotype] = seen_tag + seen_other;
-                    log_copies[genotype] = copies[genotype].ln();
+                    log_copies[genotype] = ln_certified(copies[genotype]);
                     first[genotype] = together * seen_tag / copies[genotype];
                     second[genotype] = together * seen_other / copies[genotype];
-                    norm[genotype] = libm::lgamma(first[genotype]) + libm::lgamma(second[genotype]);
+                    norm[genotype] = ln_beta_certified(first[genotype], second[genotype]);
                 }
                 let share = place
                     .tag
@@ -888,9 +904,9 @@ impl<'a> Lattice<'a> {
                     .map(|(&t, &n)| {
                         let mut value = [0.0; GENOTYPES];
                         for genotype in 0..GENOTYPES {
-                            value[genotype] = libm::lgamma(t + first[genotype])
-                                + libm::lgamma(n - t + second[genotype])
-                                - norm[genotype];
+                            let (of_tag, of_other) = (first[genotype], second[genotype]);
+                            value[genotype] =
+                                ln_beta_certified(t + of_tag, n - t + of_other) - norm[genotype];
                         }
                         value
                     })
@@ -904,8 +920,8 @@ impl<'a> Lattice<'a> {
             })
             .collect();
         // Every individual with reads has between `max(1, m)` and `m + 2` copies.
-        let first_depth = place.rate.0.ln() - (further + 2.0).ln() - 1.0;
-        let last_depth = place.rate.1.ln() - further.max(1.0).ln() + 1.0;
+        let first_depth = ln_certified(place.rate.0) - ln_certified(further + 2.0) - 1.0;
+        let last_depth = ln_certified(place.rate.1) - ln_certified(further.max(1.0)) + 1.0;
         Lattice {
             model,
             place,
@@ -941,52 +957,67 @@ impl<'a> Lattice<'a> {
         .filter(move |&(depth, bias)| depth < n_depth && bias < n_bias)
     }
 
+    /// Depth at a node, and its logarithm.
+    fn depth(&self, node: usize) -> (f64, f64) {
+        let log_depth = self.first_depth + node as f64 * self.place.step_depth;
+        (exp_certified(log_depth), log_depth)
+    }
+
     /// Log likelihood of the reads of individual `i` in every genotype.
     #[inline(always)]
-    fn log_likelihood(&self, i: usize, depth: f64, bias: &BiasNode) -> [f64; GENOTYPES] {
+    fn log_likelihood(
+        &self,
+        i: usize,
+        (depth, log_depth): (f64, f64),
+        bias: &BiasNode,
+    ) -> [f64; GENOTYPES] {
         let individual = &self.model.individuals[i];
         let shape = self.model.reads.depth_shape;
         let n = self.place.all[i];
-        let per_copy = depth.exp() * individual.size;
-        let log_per_copy = depth + individual.log_size;
+        let per_copy = depth * individual.size;
+        let log_per_copy = log_depth + individual.log_size;
         let mut value = [0.0; GENOTYPES];
         for genotype in 0..GENOTYPES {
             value[genotype] = self.place.constant[i] + bias.share[i][genotype]
-                - (n + shape) * (shape + per_copy * bias.copies[genotype]).ln()
+                - (n + shape) * ln_certified(shape + per_copy * bias.copies[genotype])
                 + n * (log_per_copy + bias.log_copies[genotype]);
         }
         value
     }
 
     /// Fill `relative` with the likelihoods relative to the best genotype of
-    /// every individual. Returns the log of what was divided out, with the
-    /// weight of the bias.
-    fn relative_likelihoods(&self, (depth, bias): Node, relative: &mut [[f64; GENOTYPES]]) -> f64 {
-        let depth = self.first_depth + depth as f64 * self.place.step_depth;
+    /// every individual, and `logs` with their logarithms. Returns the log of
+    /// what was divided out, with the weight of the bias.
+    fn relative_likelihoods(
+        &self,
+        (depth, bias): Node,
+        logs: &mut [[f64; GENOTYPES]],
+        relative: &mut [[f64; GENOTYPES]],
+    ) -> f64 {
+        let depth = self.depth(depth);
         let bias = &self.biases[bias];
-        let mut base = bias.log_weight;
-        for (i, slot) in relative.iter_mut().enumerate() {
+        let mut base = Sum2::from_value(bias.log_weight);
+        for (i, slot) in logs.iter_mut().enumerate() {
             let value = self.log_likelihood(i, depth, bias);
             let peak = value.into_iter().fold(f64::NEG_INFINITY, f64::max);
-            base += peak;
-            *slot = value.map(|v| (v - peak).exp());
+            base.add(peak);
+            *slot = value.map(|v| v - peak);
         }
-        base
+        exp_certified_slice(logs.as_flattened(), relative.as_flattened_mut());
+        base.value()
     }
 
     /// Upper bound of the log weight at a node: every individual has the
     /// genotype that explains its reads best.
     fn bound(&self, (depth, bias): Node) -> f64 {
-        let depth = self.first_depth + depth as f64 * self.place.step_depth;
+        let depth = self.depth(depth);
         let bias = &self.biases[bias];
-        (0..self.model.individuals.len())
-            .map(|i| {
-                self.log_likelihood(i, depth, bias)
-                    .into_iter()
-                    .fold(f64::NEG_INFINITY, f64::max)
-            })
-            .sum::<f64>()
-            + bias.log_weight
+        let mut bound = Sum2::from_value(bias.log_weight);
+        for i in 0..self.model.individuals.len() {
+            let value = self.log_likelihood(i, depth, bias);
+            bound.add(value.into_iter().fold(f64::NEG_INFINITY, f64::max));
+        }
+        bound.value()
     }
 
     /// Peaks of the bound on every second node, highest first.
@@ -1085,7 +1116,10 @@ const LINKED_PATTERNS: [(Carried, Carried); 7] = [
 /// Gauss nodes of `Beta(1/2, 1/2)`. They all have the same weight.
 fn beta_nodes(n: usize) -> Vec<f64> {
     (1..=n)
-        .map(|k| ((2 * k - 1) as f64 * PI / (4 * n) as f64).sin().powi(2))
+        .map(|k| {
+            let sine = sinpi_certified((2 * k - 1) as f64 / (4 * n) as f64);
+            sine * sine
+        })
         .collect()
 }
 
@@ -1105,7 +1139,7 @@ impl Scatter {
     /// keeps its mean and widens it by a known part. The distribution is narrower
     /// by this part, so that the weights have the wanted variance.
     fn new(centres: &[f64], fst: f64) -> Self {
-        let widening = PI * PI / (6.0 * (centres.len() as f64).powi(2));
+        let widening = PI * PI / (6 * centres.len() * centres.len()) as f64;
         let fst = (fst - widening) / (1.0 - widening);
         let grid: Vec<f64> = std::iter::once(0.0)
             .chain(centres.iter().copied())
@@ -1120,20 +1154,23 @@ impl Scatter {
             }
             let total = (1.0 - fst) / fst;
             let (a, b) = (centre * total, (1.0 - centre) * total);
-            // Mass and first moment of the part below a frequency, and of the
-            // part above it.
-            let below = |q: f64| [a, a + 1.0].map(|a| stats::betai_pair(q, 1.0 - q, a, b));
-            let above = |q: f64| [a, a + 1.0].map(|a| stats::betai_pair(1.0 - q, q, b, a));
-            for (j, ends) in grid.windows(2).enumerate() {
+            // Mass and first moment of the parts below and above a frequency.
+            let parts: Vec<[(f64, f64); 2]> = grid
+                .iter()
+                .map(|&q| [a, a + 1.0].map(|a| beta_inc_certified(a, b, q, 1.0 - q)))
+                .collect();
+            let intervals = grid.windows(2).zip(parts.windows(2));
+            for (j, (ends, parts)) in intervals.enumerate() {
                 let (left, right) = (ends[0], ends[1]);
                 // Differences of the smaller parts keep small masses exact.
-                let [mass, moment] = if right <= centre {
-                    let (to_left, to_right) = (below(left), below(right));
-                    [0, 1].map(|part| to_right[part] - to_left[part])
-                } else {
-                    let (from_left, from_right) = (above(left), above(right));
-                    [0, 1].map(|part| from_left[part] - from_right[part])
-                };
+                let [mass, moment] = [0, 1].map(|which| {
+                    let (at_left, at_right) = (parts[0][which], parts[1][which]);
+                    if right <= centre {
+                        at_right.0 - at_left.0
+                    } else {
+                        at_left.1 - at_right.1
+                    }
+                });
                 let mass = mass.max(0.0);
                 let of_right = ((centre * moment - left * mass) / (right - left)).clamp(0.0, mass);
                 row[j] += mass - of_right;
@@ -1315,8 +1352,8 @@ impl FrequencyTable {
                         x,
                         y,
                         linked: true,
-                        log_prior: prior.ln(),
-                        log_cells: (size(&self.x, x) * size(&self.y, y)).ln(),
+                        log_prior: ln_certified(prior),
+                        log_cells: ln_certified(size(&self.x, x) * size(&self.y, y)),
                     });
                 }
             }
@@ -1327,8 +1364,8 @@ impl FrequencyTable {
                 x: block,
                 y: block,
                 linked: false,
-                log_prior: ((1.0 - linked) / shared.len() as f64).ln(),
-                log_cells: size(&self.x, block).ln(),
+                log_prior: ln_certified((1.0 - linked) / shared.len() as f64),
+                log_cells: ln_certified(size(&self.x, block)),
             });
         }
         self
@@ -1396,7 +1433,15 @@ impl FrequencyTable {
             let sum = sums.same[x.points.clone()].iter().sum();
             (sum, sums.same_exponent)
         };
-        base + hypothesis.log_prior - hypothesis.log_cells + sum.ln() + exponent as f64 * LN_2
+        if sum == 0.0 {
+            return f64::NEG_INFINITY;
+        }
+        let mut evidence = Sum2::from_value(base);
+        evidence.add(hypothesis.log_prior);
+        evidence.add(-hypothesis.log_cells);
+        evidence.add(ln_certified(sum));
+        evidence.add_prod(exponent as f64, LN_2);
+        evidence.value()
     }
 
     /// Log weight of one node over all hypotheses.
@@ -1404,7 +1449,7 @@ impl FrequencyTable {
         self.hypotheses
             .iter()
             .map(|hypothesis| self.log_evidence(hypothesis, sums, base))
-            .fold(f64::NEG_INFINITY, log_add)
+            .fold(f64::NEG_INFINITY, log_add_exp_certified)
     }
 }
 
@@ -1416,7 +1461,7 @@ fn add_scaled(to: &mut [f64], from: &[f64], weight: f64) {
     }
 }
 
-/// `2^exponent` for `exponent <= 0`, and zero below the normal range.
+/// `2^exponent` for `exponent <= 1023`, and zero below the normal range.
 #[inline(always)]
 fn power_of_two(exponent: i64) -> f64 {
     f64::from_bits(((exponent.max(-1023) + 1023) as u64) << 52)
@@ -1448,7 +1493,7 @@ fn multiply_all(product: &mut [f64], factor: &[f64], exponent: &mut i64) {
     }
     if largest > 0.0 {
         let shift = exponent_of(largest);
-        let scale = 2.0_f64.powi(-shift as i32);
+        let scale = power_of_two(-shift);
         product.iter_mut().for_each(|value| *value *= scale);
         *exponent += shift;
     }
@@ -1476,23 +1521,13 @@ fn beta_quantile(mean: f64, variance: f64, p: f64) -> f64 {
     let (mut low, mut high) = (0.0, 1.0);
     for _ in 0..60 {
         let middle = 0.5 * (low + high);
-        if stats::betai_pair(middle, 1.0 - middle, a, b) < p {
+        if beta_inc_certified(a, b, middle, 1.0 - middle).0 < p {
             low = middle;
         } else {
             high = middle;
         }
     }
     0.5 * (low + high)
-}
-
-/// `ln(exp(a) + exp(b))`.
-fn log_add(a: f64, b: f64) -> f64 {
-    let (high, low) = if a >= b { (a, b) } else { (b, a) };
-    if low == f64::NEG_INFINITY {
-        high
-    } else {
-        high + (low - high).exp().ln_1p()
-    }
 }
 
 /// Means of the share of X with the tag, its square, the share of X without
@@ -1565,16 +1600,16 @@ impl LatticeSums {
         let mut log_weight = f64::NEG_INFINITY;
         for (slot, hypothesis) in self.evidence[which].iter_mut().zip(&table.hypotheses) {
             let here = table.log_evidence(hypothesis, sums, base);
-            *slot = log_add(*slot, here);
-            log_weight = log_add(log_weight, here);
+            *slot = log_add_exp_certified(*slot, here);
+            log_weight = log_add_exp_certified(log_weight, here);
         }
         if log_weight > self.log_scale {
-            let shrink = (self.log_scale - log_weight).exp();
+            let shrink = exp_certified(self.log_scale - log_weight);
             self.shares.iter_mut().for_each(|share| *share *= shrink);
             self.weight *= shrink;
             self.log_scale = log_weight;
         }
-        let weight = (log_weight - self.log_scale).exp();
+        let weight = exp_certified(log_weight - self.log_scale);
         for (share, here) in self.shares.iter_mut().zip(sums.shares) {
             *share += weight * here;
         }

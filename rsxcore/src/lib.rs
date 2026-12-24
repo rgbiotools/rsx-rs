@@ -30,7 +30,6 @@ pub mod commands;
 pub mod compute_backend;
 pub mod copy_model;
 pub mod eft;
-mod erfc_panels;
 pub mod io;
 pub mod kmer;
 mod ln_reduced;

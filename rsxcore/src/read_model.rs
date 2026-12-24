@@ -17,6 +17,8 @@
 //! All estimates are moments, and every tag or place has the same weight.
 
 use crate::copy_model::ReadModel;
+use crate::eft::{Sum2, dot2, sum_of, sum2};
+use rgsafemath_core::ln_certified;
 
 /// Shares of the individuals that carry a tag which shows how deep each of them
 /// was sequenced. The first share that enough tags reach is used.
@@ -89,7 +91,7 @@ impl Estimates {
     }
 
     fn depth(&mut self, tags: &[TagAndOthers], sizes: &[f64]) {
-        let total_size: f64 = sizes.iter().sum();
+        let total_size = sum2(sizes);
         let parts = parts(sizes);
         let mut shapes = Vec::new();
         let (mut own, mut errors) = (0.0, 0.0);
@@ -99,12 +101,15 @@ impl Estimates {
                 continue;
             }
             // Reads of the mean `m` have the variance `m + m^2 / shape`.
-            let (mut excess, mut squares) = (0.0, 0.0);
+            let (mut excess, mut squares) = (Sum2::new(), Sum2::new());
             for ((&reads, size), part) in tag.iter().zip(sizes).zip(&parts) {
                 let mean = total * size / total_size;
-                excess += (f64::from(reads) - mean).powi(2) - part * mean;
-                squares += part * mean * mean;
+                let distance = f64::from(reads) - mean;
+                excess.add_prod(distance, distance);
+                excess.add_prod(-part, mean);
+                squares.add_prod(part * mean, mean);
             }
+            let (excess, squares) = (excess.value(), squares.value());
             shapes.push(squares / excess.max(1e-3 * squares));
             own += total;
             errors += sum(others);
@@ -124,15 +129,13 @@ impl Estimates {
         if places.len() < MIN_ESTIMATES {
             return;
         }
-        let n = places.len() as f64;
-        let spread = places.iter().map(|place| place.spread).sum::<f64>() / n;
+        let mean = |value: &dyn Fn(&TwoVersions) -> f64| {
+            sum_of(places.iter().map(value)) / places.len() as f64
+        };
+        let spread = mean(&|place| place.spread);
         // The log ratio scatters by the bias and by the reads themselves.
-        let bias = places
-            .iter()
-            .map(|place| place.log_ratio.powi(2) - place.noise(spread))
-            .sum::<f64>()
-            / n;
-        let background = places.iter().map(|place| place.background).sum::<f64>() / n;
+        let bias = mean(&|place| place.log_ratio * place.log_ratio - place.noise(spread));
+        let background = mean(&|place| place.background);
         self.version_pairs = places.len();
         self.model.share_spread = spread.clamp(1e-4, 0.5);
         self.model.bias_sd = bias.max(4e-4).sqrt();
@@ -144,7 +147,7 @@ impl Estimates {
     /// Hudson's estimator of `F_ST`, with sums over all places and all pairs of
     /// strata.
     fn relation(&mut self, places: &[TagAndOthers], strata: &[Vec<usize>]) {
-        let (mut between, mut total) = (0.0, 0.0);
+        let (mut between, mut total) = (Sum2::new(), Sum2::new());
         let mut used = 0;
         for (first, second) in places {
             let genotypes: Vec<Option<u32>> = first
@@ -175,15 +178,17 @@ impl Estimates {
             for (number, (p, n)) in frequencies.iter().enumerate() {
                 for (q, m) in &frequencies[..number] {
                     let sampling = p * (1.0 - p) / (n - 1.0) + q * (1.0 - q) / (m - 1.0);
-                    between += (p - q).powi(2) - sampling;
-                    total += p * (1.0 - q) + q * (1.0 - p);
+                    between.add_prod(p - q, p - q);
+                    between.add(-sampling);
+                    total.add_prod(*p, 1.0 - q);
+                    total.add_prod(*q, 1.0 - p);
                 }
             }
             used += usize::from(frequencies.len() > 1);
         }
         if used >= MIN_ESTIMATES {
             self.strata_places = used;
-            self.strata_fst = (between / total).clamp(0.0, 0.9);
+            self.strata_fst = (between.value() / total.value()).clamp(0.0, 0.9);
         }
     }
 }
@@ -250,21 +255,22 @@ impl TwoVersions {
             return None;
         }
         let (of_first, all): (Vec<f64>, Vec<f64>) = both.into_iter().unzip();
-        let reads: f64 = all.iter().sum();
-        let squares: f64 = all.iter().map(|n| n * n).sum();
-        let share = of_first.iter().sum::<f64>() / reads;
+        let (reads, squares) = (sum2(&all), dot2(&all, &all));
+        let share = sum2(&of_first) / reads;
         // `n` reads have the variance `share (1 - share) (n + n (n - 1) spread)`.
-        let (mut excess, mut pairs) = (0.0, 0.0);
+        let (mut excess, mut pairs) = (Sum2::new(), Sum2::new());
         for ((a, n), part) in of_first.iter().zip(&all).zip(parts(&all)) {
-            excess += (a - n * share).powi(2) / (share * (1.0 - share)) - part * n;
-            pairs += part * n * (n - 1.0);
+            let distance = a - n * share;
+            excess.add(distance * distance / (share * (1.0 - share)));
+            excess.add_prod(-part, *n);
+            pairs.add_prod(part * n, n - 1.0);
         }
         Some(TwoVersions {
             reads,
             squares,
             share,
-            spread: excess / pairs,
-            log_ratio: (share / (1.0 - share)).ln(),
+            spread: excess.value() / pairs.value(),
+            log_ratio: ln_certified(share / (1.0 - share)),
             background: absent / present,
         })
     }
@@ -283,22 +289,21 @@ pub(crate) fn library_sizes<'a>(
     individuals: usize,
 ) -> Vec<f64> {
     let n_tags = tags.len() as f64;
-    let mut sizes = vec![0.0; individuals];
+    let mut sizes = vec![Sum2::new(); individuals];
     for reads in tags {
         let scale = individuals as f64 / (sum(reads) * n_tags);
         for (size, &reads) in sizes.iter_mut().zip(reads) {
-            *size += scale * f64::from(reads);
+            size.add_prod(scale, f64::from(reads));
         }
     }
-    sizes
+    sizes.iter().map(Sum2::value).collect()
 }
 
 /// Values whose means have the ratio `weights` scatter less around the mean that
 /// was fitted to them than around the true one. Returns the part of its variance
 /// that each value keeps.
 fn parts(weights: &[f64]) -> Vec<f64> {
-    let total: f64 = weights.iter().sum();
-    let squares: f64 = weights.iter().map(|weight| weight * weight).sum();
+    let (total, squares) = (sum2(weights), dot2(weights, weights));
     weights
         .iter()
         .map(|weight| 1.0 - 2.0 * weight / total + squares / (total * total))
@@ -306,7 +311,7 @@ fn parts(weights: &[f64]) -> Vec<f64> {
 }
 
 fn sum(reads: &[u32]) -> f64 {
-    reads.iter().map(|&reads| f64::from(reads)).sum()
+    reads.iter().map(|&reads| u64::from(reads)).sum::<u64>() as f64
 }
 
 /// Median of at least one value.
