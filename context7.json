@@ -35,6 +35,6 @@
     "Use `rsx mcp` to run the built-in stdio JSON-RPC 2.0 MCP server (18 tools across core + dosage/cmh/assoc/sexcheck/windows/alleles/classify/discover) for AI-assisted RAD-seq analysis; pair with `ookcite-mcp` for DOI auditing and CSL bibliography formatting.",
     "Run `rsx cite --all --format bibtex` or inspect root `citations.toml` for the 21 OokCite-verified method citations; suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`.",
     "On European HPC clusters mounting CVMFS, load EESSI 2026.06 with `module load rsx/0.2.10-GCCcore-15.2.0`.",
-    "MSRV is Rust 1.88 (edition 2024); keep rsxcore/include/rsx.h and rsx-r/src/rsx.h synchronized."
+    "MSRV is Rust 1.89 (edition 2024); keep rsxcore/include/rsx.h and rsx-r/src/rsx.h synchronized."
   ]
 }

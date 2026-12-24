@@ -30,7 +30,7 @@ no intermediate serialization beyond the marker TSVs the commands already stream
 
 ## Requirements
 
-- A Rust toolchain (`cargo`, `rustc >= 1.88.0`); see <https://rustup.rs>. Minimum
+- A Rust toolchain (`cargo`, `rustc >= 1.89.0`); see <https://rustup.rs>. Minimum
   supported Rust version is recorded in `DESCRIPTION` as `Config/rsxr/MSRV`.
 - The **rsxcore** sources as a sibling of this package (`../rsxcore` inside the
   rsx-rs monorepo). Otherwise set `RSX_CORE_DIR` before installing.

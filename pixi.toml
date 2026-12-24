@@ -5,7 +5,7 @@ channels = ["conda-forge"]
 platforms = ["linux-64", "osx-64", "osx-arm64"]
 
 [dependencies]
-rust = ">=1.88"
+rust = ">=1.89"
 
 [feature.dev.tasks]
 check = { cmd = "cargo fmt --check && cargo clippy -- -D warnings && cargo nextest run -p rsxcore -p rsx-cli --profile ci" }

@@ -15,7 +15,7 @@ Goswami R, Goswami R (2026). *rsx: a high-performance streaming toolkit for RAD-
 
 ## Architecture & Workspace Layout
 
-- `rsxcore/` — Core Rust crate (`rsx_core`, MSRV 1.88, Rust edition 2024).
+- `rsxcore/` — Core Rust crate (`rsx_core`, MSRV 1.89, Rust edition 2024).
   - `src/markers_table.rs`: Zero-copy `mmap` + `memchr` TSV streaming parser with specialized presence-only (`min_depth == 1`), skip-sequence, and full row paths; line-aligned 1 MiB Rayon chunks with per-thread `.fold().reduce()` accumulation.
   - `src/commands/process.rs`: Parallel FASTQ/FASTA ingestion (`needletail` + `flate2` gzip), 2-bit packed DNA keys (`PackedDnaKey`), deterministic sharded merge (`merge_counts_sharded`, TLA+ model-checked in `formal/tla/ShardMerge.tla`), and optional canonical k-mer deduplication (`src/kmer.rs`).
   - `src/commands/depth.rs`: Single-pass parallel `O(n_individuals)` exact two-tier `u16` histogram (512 dense bins + `BTreeMap` overflow) computing exact mathematical medians (odd and even), min, max, reads, markers, and averages with zero temporary disk files.
