@@ -25,12 +25,14 @@
 //! chance.
 
 use crate::bitset::GroupMask;
+use crate::eft::{Sum2, dot2, sum2};
 use crate::marker::Marker;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::read_model::{COMMON, MIN_COMMON_TAGS};
 use crate::source::{MarkerStream, fold_markers};
 use crate::stats::Cg;
+use rgsafemath_core::{exp_certified, ln_beta_certified, ln_certified, ln1p_certified};
 use std::io::Write;
 use std::path::Path;
 
@@ -136,7 +138,10 @@ impl CellInfo {
         } else {
             (shows, lacks)
         };
-        let ratios = ((shows / shows_too).ln(), (lacks / lacks_too).ln());
+        let ratios = (
+            ln_certified(shows / shows_too),
+            ln_certified(lacks / lacks_too),
+        );
         match own {
             0 => ratios,
             _ => (-ratios.0, -ratios.1),
@@ -214,13 +219,14 @@ fn one_copy_chances(min_depth: u16) -> Vec<u64> {
     let below = f64::from(min_depth.max(1)) - 1.0;
     let mut chances = vec![0; below as usize + 1];
     // Of the reads so far, one copy has just `below`, one too few.
-    let mut ln_just_below = -below * std::f64::consts::LN_2;
-    let (mut depth, mut chance) = (below, 0.0);
-    while chance < 1.0 - 0.5 / WHOLE {
-        chance += 0.5 * ln_just_below.exp();
-        chances.push((chance * WHOLE).round() as u64);
+    let mut ln_just_below = Sum2::new();
+    ln_just_below.add_prod(-below, std::f64::consts::LN_2);
+    let (mut depth, mut chance) = (below, Sum2::new());
+    while chance.value() < 1.0 - 0.5 / WHOLE {
+        chance.add(0.5 * exp_certified(ln_just_below.value()));
+        chances.push((chance.value() * WHOLE).round() as u64);
         depth += 1.0;
-        ln_just_below += (0.5 * depth / (depth - below)).ln();
+        ln_just_below.add(ln_certified(0.5 * depth / (depth - below)));
     }
     chances
 }
@@ -266,7 +272,7 @@ impl Detection {
                 .filter(|(_, of)| *of == group)
                 .map(|(&rate, _)| rate)
                 .collect();
-            members.iter().sum::<f64>() / members.len().max(1) as f64
+            sum2(&members) / members.len().max(1) as f64
         });
         let relative = rates
             .iter()
@@ -428,7 +434,7 @@ pub fn run_with_source<S: MarkerStream>(
         .map(|(info, &count)| (info, count as f64))
         .collect();
 
-    let prior_log_odds = ((total_g1 as f64).max(1.0) / (total_g2 as f64).max(1.0)).ln();
+    let prior_log_odds = ln_certified((total_g1 as f64).max(1.0) / (total_g2 as f64).max(1.0));
     let header_cols = &source.header().columns;
 
     let mut output = std::io::BufWriter::with_capacity(
@@ -470,7 +476,7 @@ pub fn run_with_source<S: MarkerStream>(
         } else if log_post_odds < -35.0 {
             0.0
         } else {
-            1.0 / (1.0 + (-log_post_odds).exp())
+            1.0 / (1.0 + exp_certified(-log_post_odds))
         };
 
         let (inferred, status) = if total_informative < params.min_informative_markers {
@@ -547,8 +553,7 @@ fn fit_directional_em(
 
     let n1 = total_g1 as f64;
     let n2 = total_g2 as f64;
-    let ln_p = p_linked.ln();
-    let ln_1mp = (-p_linked).ln_1p();
+    let ln_shares = [ln_certified(p_linked), ln1p_certified(-p_linked)];
 
     // Precompute component log-likelihoods for every occupied cell:
     // - Null: empirical pooled prevalence p0 = (g1 + g2) / (n1 + n2) (Beta-Binomial(1,1) marginal)
@@ -570,10 +575,9 @@ fn fit_directional_em(
             // Uniform Beta(1,1) marginal under H0 (allows autosomal markers at any MAF!).
             let k_tot = k1 + k2;
             let n_tot = n1 + n2;
-            let ll_0 = libm::lgamma(k_tot + 1.0) + libm::lgamma(n_tot - k_tot + 1.0)
-                - libm::lgamma(n_tot + 2.0);
-            let ll_1 = (k1 + a2) * ln_p + (a1 + k2) * ln_1mp;
-            let ll_2 = (a1 + k2) * ln_p + (k1 + a2) * ln_1mp;
+            let ll_0 = ln_beta_certified(k_tot + 1.0, n_tot - k_tot + 1.0);
+            let ll_1 = dot2(&[k1 + a2, a1 + k2], &ln_shares);
+            let ll_2 = dot2(&[a1 + k2, k1 + a2], &ln_shares);
             occupied.push((idx, g1, g2, count, ll_0, ll_1, ll_2));
         }
     }
@@ -584,21 +588,21 @@ fn fit_directional_em(
     let inv_m = 1.0 / n_markers as f64;
 
     for _iter in 0..100 {
-        let lp0 = pi_0.max(1e-12).ln();
-        let lp1 = pi_1.max(1e-12).ln();
-        let lp2 = pi_2.max(1e-12).ln();
-        let mut s0 = crate::eft::Sum2::new();
-        let mut s1 = crate::eft::Sum2::new();
-        let mut s2 = crate::eft::Sum2::new();
+        let lp0 = ln_certified(pi_0.max(1e-12));
+        let lp1 = ln_certified(pi_1.max(1e-12));
+        let lp2 = ln_certified(pi_2.max(1e-12));
+        let mut s0 = Sum2::new();
+        let mut s1 = Sum2::new();
+        let mut s2 = Sum2::new();
         for &(_, _, _, count, ll0, ll1, ll2) in &occupied {
             let a0 = lp0 + ll0;
             let a1 = lp1 + ll1;
             let a2 = lp2 + ll2;
             let m = a0.max(a1).max(a2);
-            let e0 = (a0 - m).exp();
-            let e1 = (a1 - m).exp();
-            let e2 = (a2 - m).exp();
-            let z = e0 + e1 + e2;
+            let e0 = exp_certified(a0 - m);
+            let e1 = exp_certified(a1 - m);
+            let e2 = exp_certified(a2 - m);
+            let z = sum2(&[e0, e1, e2]);
             let c = count as f64;
             s0.add_prod(c, e0 / z);
             s1.add_prod(c, e1 / z);
@@ -607,7 +611,7 @@ fn fit_directional_em(
         let n_pi0 = (s0.value() * inv_m).clamp(1e-9, 1.0 - 2e-9);
         let n_pi1 = (s1.value() * inv_m).clamp(1e-9, 1.0 - 2e-9);
         let n_pi2 = (s2.value() * inv_m).clamp(1e-9, 1.0 - 2e-9);
-        let norm = n_pi0 + n_pi1 + n_pi2;
+        let norm = sum2(&[n_pi0, n_pi1, n_pi2]);
         let d = (n_pi1 / norm - pi_1).abs() + (n_pi2 / norm - pi_2).abs();
         pi_0 = n_pi0 / norm;
         pi_1 = n_pi1 / norm;
@@ -617,9 +621,9 @@ fn fit_directional_em(
         }
     }
 
-    let lp0 = pi_0.max(1e-12).ln();
-    let lp1 = pi_1.max(1e-12).ln();
-    let lp2 = pi_2.max(1e-12).ln();
+    let lp0 = ln_certified(pi_0.max(1e-12));
+    let lp1 = ln_certified(pi_1.max(1e-12));
+    let lp2 = ln_certified(pi_2.max(1e-12));
     let mut n_g1_markers = 0u64;
     let mut n_g2_markers = 0u64;
 
@@ -628,10 +632,10 @@ fn fit_directional_em(
         let a1 = lp1 + ll1;
         let a2 = lp2 + ll2;
         let m = a0.max(a1).max(a2);
-        let e0 = (a0 - m).exp();
-        let e1 = (a1 - m).exp();
-        let e2 = (a2 - m).exp();
-        let z = e0 + e1 + e2;
+        let e0 = exp_certified(a0 - m);
+        let e1 = exp_certified(a1 - m);
+        let e2 = exp_certified(a2 - m);
+        let z = sum2(&[e0, e1, e2]);
         let post1 = e1 / z;
         let post2 = e2 / z;
 

@@ -21,10 +21,12 @@
 //!    `group2-hemizygous_2x`, `group1-specific`, `group2-specific`, `autosomal`).
 
 use crate::bitset::GroupMask;
+use crate::eft::{Sum2, sum_of, sum2};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
 use crate::stats::{self, Cg};
+use rgsafemath_core::ln_certified;
 use std::io::Write;
 use std::path::Path;
 
@@ -225,10 +227,10 @@ pub fn run_with_sources<S1: MarkerStream, S2: MarkerStream>(
             g2_vals.push(f64::from(d) * scales[idx]);
         }
 
-        let mean_g1 = g1_vals.iter().sum::<f64>() / g1_vals.len() as f64;
-        let mean_g2 = g2_vals.iter().sum::<f64>() / g2_vals.len() as f64;
+        let mean_g1 = sum2(&g1_vals) / g1_vals.len() as f64;
+        let mean_g2 = sum2(&g2_vals) / g2_vals.len() as f64;
         let eps = 0.05_f64;
-        let log2_fc = ((mean_g1 + eps) / (mean_g2 + eps)).log2();
+        let log2_fc = libm::log2((mean_g1 + eps) / (mean_g2 + eps));
         let (welch_t, _df, welch_p) = stats::welch_t_test(&g1_vals, &g2_vals);
         let (_u, mwu_p) = stats::mann_whitney_u_test(&g1_vals, &g2_vals);
         let log_bf_2to1 = dosage_log_bf_2to1(&g1_vals, &g2_vals);
@@ -364,25 +366,22 @@ fn compute_library_scales(totals: &[u64]) -> Vec<f64> {
 fn dosage_log_bf_2to1(g1: &[f64], g2: &[f64]) -> f64 {
     let n1 = g1.len() as f64;
     let n2 = g2.len() as f64;
-    let s1: f64 = g1.iter().sum();
-    let s2: f64 = g2.iter().sum();
+    let s1 = sum2(g1);
+    let s2 = sum2(g2);
     let total = s1 + s2;
     if total <= 1e-9 || n1 < 1.0 || n2 < 1.0 {
         return 0.0;
     }
 
     let ll = |mu1: f64, mu2: f64| -> f64 {
-        let t1 = if s1 > 0.0 {
-            s1 * mu1.max(1e-12).ln()
-        } else {
-            0.0
-        };
-        let t2 = if s2 > 0.0 {
-            s2 * mu2.max(1e-12).ln()
-        } else {
-            0.0
-        };
-        t1 + t2 - (n1 * mu1 + n2 * mu2)
+        let mut sum = Sum2::new();
+        for (depth, n, mu) in [(s1, n1, mu1), (s2, n2, mu2)] {
+            if depth > 0.0 {
+                sum.add_prod(depth, ln_certified(mu.max(1e-12)));
+            }
+            sum.add_prod(-n, mu);
+        }
+        sum.value()
     };
 
     let lam_11 = total / (n1 + n2);
@@ -397,8 +396,8 @@ fn dosage_log_bf_2to1(g1: &[f64], g2: &[f64]) -> f64 {
     // Estimate within-group quasi-Poisson overdispersion phi = max(1, var / mean).
     let m1 = s1 / n1;
     let m2 = s2 / n2;
-    let ss1: f64 = g1.iter().map(|&v| (v - m1) * (v - m1)).sum();
-    let ss2: f64 = g2.iter().map(|&v| (v - m2) * (v - m2)).sum();
+    let ss1 = sum_of(g1.iter().map(|&v| (v - m1) * (v - m1)));
+    let ss2 = sum_of(g2.iter().map(|&v| (v - m2) * (v - m2)));
     let df = (n1 + n2 - 2.0).max(1.0);
     let pooled_var = (ss1 + ss2) / df;
     let pooled_mean = (total / (n1 + n2)).max(1.0);
