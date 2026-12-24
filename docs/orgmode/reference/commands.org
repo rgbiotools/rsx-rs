@@ -161,7 +161,7 @@ Align markers to a reference genome.
 
 #+begin_src bash
 rsx map -t <table.tsv> -p <popmap.tsv> -g <genome.fa> -o <output.tsv> \
-  [-d 5] [-G M,F] [-q 20] [-Q 0.1] [-S 0.05] [-C]
+  [-d 5] [-G M,F] [-q 20] [-Q 0.1] [-S 0.05] [-C] [--differences]
 #+end_src
 
 | Flag | Default | Description |
@@ -169,6 +169,7 @@ rsx map -t <table.tsv> -p <popmap.tsv> -g <genome.fa> -o <output.tsv> \
 | =-g= |         | Reference genome (FASTA) |
 | =-q= | 20      | Minimum mapping quality |
 | =-Q= | 0.1     | Minimum marker frequency |
+| =--differences= | off | Append the column =Differences= |
 
 Uses minimap2 with =sr= (short-read) preset. Pass 1 counts the markers, pass 2
 aligns them and writes one row for every marker with a single best alignment, in
@@ -181,6 +182,7 @@ The comment line of the output counts the markers with and without a row:
 |----------------------+--------------------------------------------------------------|
 | =n_markers=          | tested (1 without a correction)                              |
 | =n_placed=           | with a row in the output                                     |
+| =n_identical=        | with a row, and the same bases as the reference there        |
 | =n_below_min_freq=   | carried by too few individuals for =-Q=, not aligned         |
 | =n_no_hit=           | without an alignment                                         |
 | =n_tied=             | with several alignments that share the highest score         |
@@ -191,6 +193,14 @@ this is the number of its markers that at least one individual carries at
 =--min-depth=. A table written by =signif= or =subset= holds rows that were chosen for
 their p-values or counts; its comment line states how many markers were tested before,
 and =map= uses that number.
+
+A marker is one exact sequence, and an alignment allows for differences. A marker
+of the Y chromosome therefore finds a place in the genome of a female wherever the X
+has another version of the same sequence. =--differences= shows this: its column
+=Differences= counts the bases that are substituted, inserted, deleted, or left out of
+the alignment at an end of the marker, and is 0 when the reference has the marker
+itself. =n_identical= counts these markers with or without the option. To compare the
+versions within the sample, without a genome, use =classify=.
 
 Note: the minimap2 genome index can be large (e.g. 21GB for salmon
 genomes). This is intrinsic to the aligner, not rsx.

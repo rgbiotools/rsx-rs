@@ -359,6 +359,11 @@
           "title": "Min Quality",
           "type": "integer"
         },
+        "output_differences": {
+          "default": false,
+          "title": "Output Differences",
+          "type": "boolean"
+        },
         "output_file": {
           "title": "Output File",
           "type": "string"

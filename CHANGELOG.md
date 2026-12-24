@@ -11,6 +11,12 @@ All notable changes to rsx-rs are documented here.
   (`n_below_min_freq`), no alignment (`n_no_hit`), several alignments with the
   same highest score (`n_tied`), or a mapping quality below `--min-quality`
   (`n_below_min_qual`).
+- **`map --differences` (`rsxcore/src/commands/map.rs`)**: appends the number of
+  bases in which marker and reference differ. A marker of the Y chromosome finds
+  a place in the genome of a female wherever the X has another version of the
+  same sequence, and the column tells such a place from one with the marker
+  itself. The comment line counts the markers without a difference
+  (`n_identical`).
 
 ### Fixed
 - **`map` on a table from `signif` or `subset` (`rsxcore/src/commands/map.rs`)**:

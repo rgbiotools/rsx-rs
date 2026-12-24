@@ -41,6 +41,8 @@ pub struct MapParams {
     pub test_method: crate::test_method::TestMethod,
     /// When true, append the Bayes factor and the posterior probability.
     pub output_bayes: bool,
+    /// When true, append the number of differences from the reference.
+    pub output_differences: bool,
     /// First group name. Empty means the caller has not chosen one yet.
     pub group1: String,
     /// Second group name. Empty means the caller has not chosen one yet.
@@ -103,6 +105,27 @@ enum Unplaced {
     Tied,
     /// The mapping quality of the best alignment is below the limit.
     LowQuality,
+}
+
+/// A marker with a place on the reference.
+#[derive(Debug, PartialEq, Eq)]
+struct Placed {
+    /// Line of the output.
+    row: String,
+    /// Differences from the reference at this place.
+    differences: u32,
+}
+
+/// Number of differences between a marker of `length` bases and the reference:
+/// substituted, inserted and deleted bases, and bases at the ends of the marker
+/// that the alignment leaves out.
+fn differences(mapping: &minimap2::Mapping, length: usize) -> u32 {
+    let edits = match &mapping.alignment {
+        Some(alignment) => alignment.nm,
+        None => mapping.block_len - mapping.match_len,
+    };
+    let aligned = mapping.query_end - mapping.query_start;
+    (edits.max(0) as u32) + (length as u32).saturating_sub(aligned.max(0) as u32)
 }
 
 /// Select the unique highest-scoring alignment meeting `min_quality`.
@@ -257,7 +280,7 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
                             sequence: &str,
                             g1: u32,
                             g2: u32|
-     -> Result<String, Unplaced> {
+     -> Result<Placed, Unplaced> {
         let mappings = aligner
             .map(sequence.as_bytes(), false, false, None, None, None)
             .unwrap_or_default();
@@ -290,8 +313,15 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             String::new()
         };
 
-        Ok(format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{bayes_suffix}",
+        let differences = differences(best, sequence.len());
+        let differences_suffix = if params.output_differences {
+            format!("\t{differences}")
+        } else {
+            String::new()
+        };
+
+        let row = format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{bayes_suffix}{differences_suffix}",
             contig,
             position,
             contig_len,
@@ -300,11 +330,12 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             Cg(p),
             Cg(p_corrected),
             if signif { "True" } else { "False" }
-        ))
+        );
+        Ok(Placed { row, differences })
     };
 
     #[cfg(feature = "parallel")]
-    let rows: Vec<Result<String, Unplaced>> = {
+    let rows: Vec<Result<Placed, Unplaced>> = {
         use rayon::prelude::*;
         let candidates = stream2.par_filter_map_presence(
             |presence, n_ind| {
@@ -327,7 +358,7 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
     };
 
     #[cfg(not(feature = "parallel"))]
-    let rows: Vec<Result<String, Unplaced>> = {
+    let rows: Vec<Result<Placed, Unplaced>> = {
         let mut rows = Vec::new();
         stream2.for_each(|marker| {
             if marker.n_individuals < min_individuals {
@@ -341,10 +372,12 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let left_out = |reason: Unplaced| rows.iter().filter(|row| **row == Err(reason)).count();
-    let n_placed = rows.iter().filter(|row| row.is_ok()).count();
+    let placed = || rows.iter().flatten();
+    let n_placed = placed().count();
+    let n_identical = placed().filter(|marker| marker.differences == 0).count();
     writeln!(
         output,
-        "#source:rsx-map;min_depth:{};min_qual:{};min_freq:{};signif_threshold:{};bonferroni:{};n_markers:{};n_placed:{};n_below_min_freq:{};n_no_hit:{};n_tied:{};n_below_min_qual:{}",
+        "#source:rsx-map;min_depth:{};min_qual:{};min_freq:{};signif_threshold:{};bonferroni:{};n_markers:{};n_placed:{};n_identical:{};n_below_min_freq:{};n_no_hit:{};n_tied:{};n_below_min_qual:{}",
         params.min_depth,
         params.min_quality,
         params.min_frequency,
@@ -355,27 +388,28 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
         ),
         effective_n_markers,
         n_placed,
+        n_identical,
         n_rows.saturating_sub(rows.len() as u64),
         left_out(Unplaced::NoHit),
         left_out(Unplaced::Tied),
         left_out(Unplaced::LowQuality),
     )?;
+    let mut columns =
+        "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif".to_string();
     if params.output_bayes {
-        writeln!(
-            output,
-            "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif\tBayes_Factor\tPosterior_SexLinked"
-        )?;
-    } else {
-        writeln!(
-            output,
-            "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif"
-        )?;
+        columns.push_str("\tBayes_Factor\tPosterior_SexLinked");
     }
-    for row in rows.iter().flatten() {
-        writeln!(output, "{row}")?;
+    if params.output_differences {
+        columns.push_str("\tDifferences");
+    }
+    writeln!(output, "{columns}")?;
+    for marker in placed() {
+        writeln!(output, "{}", marker.row)?;
     }
     output.flush()?;
-    log::info!("Placed {n_placed} of {n_rows} markers on the reference genome");
+    log::info!(
+        "Placed {n_placed} of {n_rows} markers on the reference genome, {n_identical} of them without a difference"
+    );
     Ok(())
 }
 
@@ -517,19 +551,87 @@ mod tests {
                 correction: crate::test_method::CorrectionMethod::Bonferroni,
                 test_method: crate::test_method::TestMethod::ChiSquared,
                 output_bayes: false,
+                output_differences: false,
                 group1: "M".into(),
                 group2: "F".into(),
             })
             .unwrap();
             let text = std::fs::read_to_string(&output).unwrap();
             assert!(
-                text.contains(&format!(";n_markers:{tested};n_placed:1;")),
+                text.contains(&format!(";n_markers:{tested};n_placed:1;n_identical:1;")),
                 "{text}"
             );
             let row = text.lines().last().unwrap();
             assert!(row.starts_with("chr_sex\t"), "{text}");
             assert!(row.ends_with(significant), "{text}");
         }
+    }
+
+    #[test]
+    fn map_counts_the_differences_from_the_reference() {
+        let place = "ACGTCTGAACCGTATGCGATCGTTAGGCCTAATCGATCGGCATGCTAGTCAGGCTACGTTAGCAATCGATGCGTTACGTAGCTAGCGATCGTTACGAATG";
+        let flank = "CAGTACGTAGCTAGTCGTACGATCGTAGCTGACTGATCGTAGCTGACTGATCGTAGCTAGTCGTACGATC";
+        let changed = |at: usize, base: &str| [&place[..at], base, &place[at + 1..]].concat();
+        let markers = [
+            ("identical", place.to_string(), "0"),
+            ("substitution", changed(50, "T"), "1"),
+            // The alignment ends before the changed bases at the start.
+            ("start", ["TT", &place[2..]].concat(), "2"),
+            ("deletion", [&place[..40], &place[43..]].concat(), "3"),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: String| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            path.to_str().unwrap().to_string()
+        };
+        let rows = markers
+            .iter()
+            .map(|(name, sequence, _)| format!("{name}\t{sequence}\t9\t0\n"));
+        let mut params = MapParams {
+            markers_table_path: file(
+                "markers.tsv",
+                format!("id\tsequence\tm1\tf1\n{}", rows.collect::<String>()),
+            ),
+            popmap_file_path: file("popmap.tsv", "m1\tM\nf1\tF\n".to_string()),
+            genome_file_path: file("genome.fa", format!(">chr\n{flank}{place}{flank}\n")),
+            output_file_path: file("map.tsv", String::new()),
+            min_depth: 1,
+            min_quality: 0,
+            min_frequency: 0.1,
+            signif_threshold: 0.05,
+            correction: crate::test_method::CorrectionMethod::Bonferroni,
+            test_method: crate::test_method::TestMethod::ChiSquared,
+            output_bayes: true,
+            output_differences: true,
+            group1: "M".into(),
+            group2: "F".into(),
+        };
+        let run_and_read = |params: &MapParams| {
+            run(params).unwrap();
+            std::fs::read_to_string(&params.output_file_path).unwrap()
+        };
+        let text = run_and_read(&params);
+        assert!(text.contains(";n_placed:4;n_identical:1;"), "{text}");
+        assert!(
+            text.contains("\tPosterior_SexLinked\tDifferences\n"),
+            "{text}"
+        );
+        for (name, _, expected) in &markers {
+            let row = text
+                .lines()
+                .find(|row| row.contains(&format!("\t{name}\t")));
+            assert_eq!(
+                row.unwrap().rsplit('\t').next(),
+                Some(*expected),
+                "{name}: {text}"
+            );
+        }
+
+        params.output_differences = false;
+        let text = run_and_read(&params);
+        assert!(text.contains(";n_placed:4;n_identical:1;"), "{text}");
+        assert!(text.contains("\tPosterior_SexLinked\n"), "{text}");
     }
 
     #[test]
@@ -640,6 +742,7 @@ mod tests {
             correction: crate::test_method::CorrectionMethod::Bonferroni,
             test_method: crate::test_method::TestMethod::ChiSquared,
             output_bayes: false,
+            output_differences: false,
             group1: "M".into(),
             group2: "F".into(),
         })
@@ -649,7 +752,7 @@ mod tests {
         let comment = text.lines().next().unwrap();
         assert!(
             comment.ends_with(
-                ";n_markers:3;n_placed:2;n_below_min_freq:0;n_no_hit:0;n_tied:1;n_below_min_qual:0"
+                ";n_markers:3;n_placed:2;n_identical:2;n_below_min_freq:0;n_no_hit:0;n_tied:1;n_below_min_qual:0"
             ),
             "{comment}"
         );

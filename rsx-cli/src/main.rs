@@ -509,7 +509,10 @@ A missing popmap group is left blank; the individual is still reported.")]
 Writes one row per marker with a single best alignment that passes --min-quality.
 Columns:
   Contig Position Length Marker_id Bias P CorrectedP Signif
-The comment line counts the markers tested, placed and left out, by reason.
+With --differences, the last column counts the bases in which marker and
+reference differ: substituted, inserted, deleted, or not aligned.
+The comment line counts the markers tested, placed, identical with the
+reference, and left out, by reason.
 The markers file is a depth table written by rsx. A table from signif or subset
 is corrected for all markers tested before its rows were chosen.
 The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
@@ -565,6 +568,9 @@ The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
         /// Compare the raw p-value with the threshold instead of the Bonferroni cutoff
         #[arg(short = 'C', long = "disable-correction")]
         disable_correction: bool,
+        /// Append the number of differences between marker and reference to each row
+        #[arg(long = "differences")]
+        output_differences: bool,
     },
 
     /// Keep markers whose group counts fall inside the requested ranges.
@@ -1585,6 +1591,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             min_frequency,
             signif_threshold,
             disable_correction,
+            output_differences,
         } => {
             let (g1, g2) = extract_groups(groups)?;
             commands::map::run(&commands::map::MapParams {
@@ -1603,6 +1610,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 },
                 test_method: rsx_core::test_method::TestMethod::ChiSquared,
                 output_bayes: false,
+                output_differences,
                 group1: g1,
                 group2: g2,
             })
@@ -1984,6 +1992,7 @@ fn resolved_run_profile(cli: &Cli) -> Result<RunProfile, Box<dyn std::error::Err
             min_frequency,
             signif_threshold,
             disable_correction,
+            output_differences,
         } => CommandProfile::Map(run_profile::MapProfile {
             markers_file: markers_file.clone(),
             output_file: output_file.clone(),
@@ -1995,6 +2004,7 @@ fn resolved_run_profile(cli: &Cli) -> Result<RunProfile, Box<dyn std::error::Err
             min_frequency: *min_frequency,
             signif_threshold: *signif_threshold,
             disable_correction: *disable_correction,
+            output_differences: *output_differences,
         }),
         Commands::Subset {
             markers_table,

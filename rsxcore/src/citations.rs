@@ -795,6 +795,7 @@ mod tests {
             min_frequency: 0.1,
             signif_threshold: 0.05,
             disable_correction: false,
+            output_differences: false,
         });
         let set = for_command_profile(&profile);
         let keys: Vec<&str> = set.entries.iter().map(|e| e.key).collect();
