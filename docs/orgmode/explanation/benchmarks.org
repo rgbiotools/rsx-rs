@@ -707,7 +707,9 @@ The chi-squared p-value for df=1 simplifies exactly to
 
 This replaces the full regularized gamma function (statrs crate, 562 ns)
 with a single =libm::erfc= call (108 ns). The CUDA kernels call the device
-=erfc= for the same reason.
+=erfc= for the same reason. The CPU path takes the scaled function =erfcx= and an
+exponential from =rgsafemath-core=, whose results have the same bits on every
+platform.
 
 ** mmap I/O (zero-copy file access)
 

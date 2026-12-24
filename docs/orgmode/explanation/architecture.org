@@ -17,9 +17,10 @@ rsx-rs/
       stats.rs        Chi-squared, Fisher (lfact LUT), G-test, weighted BH FDR,
                       Bayesian models, broken-stick PCA diagnostics, Cg formatter
       test_method.rs  Test/correction enums and precomputed AssociationLattice
+      eft.rs          Compensated sums and dot products (rgsafemath-core)
       ozaki_exact.rs  Exact slice arithmetic for Fisher and integer-prior Bayes factors
-      ozaki_ii.rs     Ozaki Scheme II INT8 modular and AVX2/AVX-512 Gram kernels
-      ln_reduced.rs   Sollya-certified panelled ln(1 + t) reduction
+      ozaki_ii.rs     Gram kernels (rgsafemath-core)
+      ln_reduced.rs   Logarithm (rgsafemath-core) and its constants in the C interface
       popmap.rs       Population map (individual -> group)
       versions.rs     Other versions of a tag: few substitutions, or one gap
       read_model.rs   Spread of depth, shares and strata, measured from a depth table
@@ -55,7 +56,7 @@ rsx-rs/
   rsx-cli/         Binary crate (clap subcommands + strict TOML run profiles)
   rsx-python/      PyO3 + Arrow + narwhals Python package (pyrsx)
   rsx-r/           In-process R C-API package (rsxr)
-  formal/          Lean 4, Sollya 8.0, SymPy, and TLA+ verification artifacts
+  formal/          Lean 4, SymPy, and TLA+ verification artifacts
 #+end_example
 
 #+begin_export rst
@@ -143,9 +144,9 @@ than per chunk:
 - =process= shards per-file counts across power-of-2 =ahash= buckets and
   applies =min_depth= directly inside each shard, skipping global map rebuilds
   when k-mer deduplication is disabled.
-- =ozaki_exact=, =ozaki_ii=, and =ln_reduced= provide exact integer/slice Fisher
-  and Bayes-factor arithmetic, Ozaki Scheme II modular Gram kernels, and
-  Sollya-certified panelled =ln(1 + t)= evaluation (verified in =formal/=).
+- =ozaki_exact= provides exact integer/slice Fisher and Bayes-factor arithmetic
+  (verified in =formal/=), and =ozaki_ii= passes on the Ozaki Scheme II modular
+  Gram kernels of =rgsafemath-core=.
 
 * External sort-merge (merge command)
 
@@ -196,8 +197,15 @@ are inherently streaming.
 
 * Statistics
 
+- The elementary and special functions (logarithm, exponential, =erfc=, log-gamma,
+  incomplete beta, Student's /t/) and the compensated sums come from
+  [[https://github.com/OmniPotentRPC/rgsafemath][rgsafemath-core]]. A result has the same bits on every platform, which the
+  mathematics library of the platform does not promise. =clippy.toml= refuses the
+  methods of =f64= that call that library.
 - Chi-squared with Yates continuity correction (exact port of C++ =stats.cpp=)
-- P-value via =erfc(sqrt(chi2/2))= (SymPy-derived identity, replaces gamma CDF)
+- P-value via =erfc(sqrt(chi2/2))= (SymPy-derived identity, replaces gamma CDF),
+  evaluated as =erfcx(sqrt(chi2/2)) exp(-chi2/2)=, so that rounding the root does
+  not grow with the statistic
 - CUDA =signif= batches evaluate the same formula in =f64= on the device and
   return one p-value per marker, using the device =erfc=
 - The CUDA count-pair struct has an explicit C layout and moves to the device
