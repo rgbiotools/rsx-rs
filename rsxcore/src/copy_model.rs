@@ -315,6 +315,8 @@ pub enum MarkerKind {
 
 impl MarkerKind {
     /// Every kind, in the order of [`CopyFit::posterior`].
+    ///
+    /// cbindgen:ignore
     pub const ALL: [MarkerKind; 6] = [
         MarkerKind::YwOnly,
         MarkerKind::YwVersion,
