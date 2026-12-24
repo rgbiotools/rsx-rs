@@ -68,7 +68,8 @@ pub struct ClassifyParams {
     pub markers_table_path: String,
     /// Path of the population map. A third column gives the stratum.
     pub popmap_file_path: String,
-    /// Optional two-column file with the stratum of each individual.
+    /// Optional two-column file with the stratum of each individual. It replaces
+    /// the third column of the population map.
     pub strata_file_path: Option<String>,
     /// Optional output of `sexcheck`. Its posterior replaces the reported group.
     pub sexcheck_file_path: Option<String>,
@@ -1566,6 +1567,13 @@ mod tests {
         run(&params).unwrap();
         let after = p(&read(&params).1);
         assert!(after > before && after > 0.95, "{before} and {after}");
+
+        // A separate file with strata replaces the third column.
+        let one: String = (0..N).map(|i| format!("i{i}\tlake\n")).collect();
+        params.strata_file_path = Some(save(folder.path(), "strata.tsv", &one));
+        run(&params).unwrap();
+        let (settings, _) = read(&params);
+        assert!(settings.contains(";n_strata:1;"), "{settings}");
 
         params.sexcheck_file_path = Some(save(folder.path(), "sexcheck.tsv", "Sample\tStatus\n"));
         let error = run(&params).unwrap_err().to_string();
