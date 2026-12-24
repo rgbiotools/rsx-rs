@@ -319,57 +319,21 @@ fn filter_bit(key: u64, shift: u32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::random::Random;
 
-    /// Small generator with a fixed start (SplitMix64).
-    struct Random(u64);
-
-    impl Random {
-        fn next(&mut self) -> u64 {
-            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-            let mut z = self.0;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            z ^ (z >> 31)
+    /// Insert (`gap > 0`) or remove bases at `at`, and keep the length.
+    fn shift(random: &mut Random, tag: &[u8], at: usize, gap: i32) -> Vec<u8> {
+        let size = gap.unsigned_abs() as usize;
+        let mut new = tag[..at].to_vec();
+        if gap > 0 {
+            new.extend(random.tag(size, b"ACGT"));
+            new.extend_from_slice(&tag[at..]);
+        } else {
+            new.extend_from_slice(&tag[at + size..]);
+            new.extend(random.tag(size, b"ACGT"));
         }
-
-        fn below(&mut self, n: usize) -> usize {
-            (self.next() % n as u64) as usize
-        }
-
-        fn tag(&mut self, length: usize, letters: &[u8]) -> Vec<u8> {
-            (0..length)
-                .map(|_| letters[self.below(letters.len())])
-                .collect()
-        }
-
-        /// Replace `n` different bases.
-        fn substitute(&mut self, tag: &mut [u8], n: usize) {
-            let mut places: Vec<usize> = (0..tag.len()).collect();
-            for k in 0..n {
-                let other = k + self.below(places.len() - k);
-                places.swap(k, other);
-                let at = places[k];
-                let old = tag[at];
-                while tag[at] == old {
-                    tag[at] = b"ACGT"[self.below(4)];
-                }
-            }
-        }
-
-        /// Insert (`gap > 0`) or remove bases at `at`, and keep the length.
-        fn shift(&mut self, tag: &[u8], at: usize, gap: i32) -> Vec<u8> {
-            let size = gap.unsigned_abs() as usize;
-            let mut new = tag[..at].to_vec();
-            if gap > 0 {
-                new.extend(self.tag(size, b"ACGT"));
-                new.extend_from_slice(&tag[at..]);
-            } else {
-                new.extend_from_slice(&tag[at + size..]);
-                new.extend(self.tag(size, b"ACGT"));
-            }
-            new.truncate(tag.len());
-            new
-        }
+        new.truncate(tag.len());
+        new
     }
 
     const LIMITS: VersionLimits = VersionLimits::versions_v1();
@@ -428,7 +392,7 @@ mod tests {
 
     #[test]
     fn finds_what_the_definition_says_and_nothing_else() {
-        let mut random = Random(20_261_224);
+        let mut random = Random::new(20_261_224);
         for (length, letters) in [
             (115, &b"ACGT"[..]),
             (115, &b"AC"[..]),
@@ -447,7 +411,7 @@ mod tests {
                     let size = 1 + random.below(17) as i32;
                     let gap = if random.below(2) == 0 { size } else { -size };
                     let at = random.below(length - size as usize + 1);
-                    let mut row = random.shift(tag, at, gap);
+                    let mut row = shift(&mut random, tag, at, gap);
                     let n = random.below(5);
                     random.substitute(&mut row, n);
                     rows.push(row);
@@ -477,11 +441,11 @@ mod tests {
 
     #[test]
     fn tells_the_length_of_a_gap_and_its_direction() {
-        let mut random = Random(7);
+        let mut random = Random::new(7);
         let tag = random.tag(115, b"ACGT");
         let index = VersionIndex::new(&[&tag], LIMITS);
         for gap in [-15, -4, -1, 1, 4, 15] {
-            let row = random.shift(&tag, 50, gap);
+            let row = shift(&mut random, &tag, 50, gap);
             assert_eq!(
                 index.find(&row),
                 [(
@@ -508,7 +472,7 @@ mod tests {
 
     #[test]
     fn passes_over_other_letters_and_lengths_and_accepts_small_ones() {
-        let mut random = Random(99);
+        let mut random = Random::new(99);
         let tag = random.tag(80, b"ACGT");
         let mut version = tag.clone();
         random.substitute(&mut version, 2);
