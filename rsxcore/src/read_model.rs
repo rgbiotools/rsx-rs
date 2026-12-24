@@ -10,8 +10,9 @@
 //! - those among them without another version show how the depth of a place
 //!   varies between individuals, and how many reads sequencing errors turn into
 //!   other versions,
-//! - places with two common versions show how evenly these give reads, and how
-//!   many reads of a version turn up in individuals without it.
+//! - places with two common versions show how evenly these give reads, how many
+//!   reads of a version turn up in individuals without it, and how far the
+//!   frequencies of the strata lie apart.
 //!
 //! All estimates are moments, and every tag or place has the same weight.
 
@@ -32,6 +33,10 @@ const MIN_HETEROZYGOTES: usize = 8;
 /// Fewest individuals with only the one and with only the other version. Two
 /// places with a sequence each have none of them.
 const MIN_HOMOZYGOTES: usize = 3;
+/// Fewest chromosomes for the frequency of a version in a stratum.
+const MIN_CHROMOSOMES: f64 = 6.0;
+/// `F_ST` between strata when too few places show it.
+const STRATA_FST: f64 = 0.1;
 
 /// Reads of a tag and of the other versions of its sequence, for each individual.
 pub(crate) type TagAndOthers<'a> = (&'a [u32], &'a [u32]);
@@ -44,6 +49,10 @@ pub(crate) struct Estimates {
     pub(crate) depth_tags: usize,
     /// Places behind the comparison of two versions, zero for default values.
     pub(crate) version_pairs: usize,
+    /// `F_ST` between the strata.
+    pub(crate) strata_fst: f64,
+    /// Places behind this value, zero for the default.
+    pub(crate) strata_places: usize,
 }
 
 impl Estimates {
@@ -53,15 +62,24 @@ impl Estimates {
             model: ReadModel::copies_v1(),
             depth_tags: 0,
             version_pairs: 0,
+            strata_fst: STRATA_FST,
+            strata_places: 0,
         }
     }
 
     /// Estimates from tags that nearly everyone carries and that have no other
-    /// version (`single`), and from places with two versions (`double`).
-    pub(crate) fn new(single: &[TagAndOthers], double: &[TagAndOthers], sizes: &[f64]) -> Self {
+    /// version (`single`), and from places with two versions (`double`). `strata`
+    /// lists the individuals of each stratum.
+    pub(crate) fn new(
+        single: &[TagAndOthers],
+        double: &[TagAndOthers],
+        sizes: &[f64],
+        strata: &[Vec<usize>],
+    ) -> Self {
         let mut estimates = Estimates::none();
         estimates.depth(single, sizes);
         estimates.shares(double);
+        estimates.relation(double, strata);
         estimates
     }
 
@@ -117,6 +135,67 @@ impl Estimates {
         // sequencing errors turn some of their reads into it.
         self.model.background = (2.0 * (background - self.model.errors_to_tag)).clamp(1e-4, 0.5);
     }
+
+    /// Hudson's estimator of `F_ST`, with sums over all places and all pairs of
+    /// strata.
+    fn relation(&mut self, places: &[TagAndOthers], strata: &[Vec<usize>]) {
+        let (mut between, mut total) = (0.0, 0.0);
+        let mut used = 0;
+        for (first, second) in places {
+            let genotypes: Vec<Option<u32>> = first
+                .iter()
+                .zip(*second)
+                .map(|(&a, &b)| copies(a.into(), b.into()))
+                .collect();
+            // Two places with a sequence each show both in every individual.
+            let homozygotes = |copies: u32| {
+                genotypes
+                    .iter()
+                    .filter(|&&known| known == Some(copies))
+                    .count()
+            };
+            if homozygotes(0).min(homozygotes(2)) < MIN_HOMOZYGOTES {
+                continue;
+            }
+            // Frequency of the first version, and the chromosomes that show it.
+            let frequencies: Vec<(f64, f64)> = strata
+                .iter()
+                .filter_map(|members| {
+                    let known = members.iter().filter_map(|&i| genotypes[i]);
+                    let chromosomes = 2.0 * known.clone().count() as f64;
+                    (chromosomes >= MIN_CHROMOSOMES)
+                        .then(|| (f64::from(known.sum::<u32>()) / chromosomes, chromosomes))
+                })
+                .collect();
+            for (number, (p, n)) in frequencies.iter().enumerate() {
+                for (q, m) in &frequencies[..number] {
+                    let sampling = p * (1.0 - p) / (n - 1.0) + q * (1.0 - q) / (m - 1.0);
+                    between += (p - q).powi(2) - sampling;
+                    total += p * (1.0 - q) + q * (1.0 - p);
+                }
+            }
+            used += usize::from(frequencies.len() > 1);
+        }
+        if used >= MIN_ESTIMATES {
+            self.strata_places = used;
+            self.strata_fst = (between / total).clamp(0.0, 0.9);
+        }
+    }
+}
+
+/// Copies of the first version in an individual with `a` reads of it and `b` of
+/// the second one, when they show the genotype.
+fn copies(a: f64, b: f64) -> Option<u32> {
+    let n = a + b;
+    if n < COVERED {
+        None
+    } else if a > HETEROZYGOUS.0 * n && a < HETEROZYGOUS.1 * n {
+        Some(1)
+    } else if a.min(b) <= ABSENT * n {
+        Some(if a < b { 0 } else { 2 })
+    } else {
+        None
+    }
 }
 
 /// A place with two versions that all three genotypes show.
@@ -148,14 +227,15 @@ impl TwoVersions {
                 continue;
             }
             covered += 1;
-            if a > HETEROZYGOUS.0 * n && a < HETEROZYGOUS.1 * n {
-                both.push((a, n));
-            } else if a.min(b) <= ABSENT * n {
-                homozygotes[usize::from(a < b)] += 1;
-                if a < b {
+            match copies(a, b) {
+                Some(1) => both.push((a, n)),
+                Some(0) => {
+                    homozygotes[0] += 1;
                     absent += a;
                     present += n;
                 }
+                Some(_) => homozygotes[1] += 1,
+                None => {}
             }
         }
         if 2 * covered < first.len()
@@ -274,15 +354,31 @@ mod tests {
     /// `bias` or `-bias`. Individuals without the first version have 0.4 % of its
     /// reads. Two reads of it in a hundred count for the second one.
     fn double(random: &mut Random, n: usize, bias: f64) -> Vec<(Vec<u32>, Vec<u32>)> {
+        double_with(random, n, bias, |_, _| 0.5)
+    }
+
+    /// The same with the frequency `frequency(place, individual)` of the first
+    /// version.
+    fn double_with(
+        random: &mut Random,
+        n: usize,
+        bias: f64,
+        frequency: impl Fn(usize, usize) -> f64,
+    ) -> Vec<(Vec<u32>, Vec<u32>)> {
         let sizes = sizes();
         (0..n)
             .map(|place| {
                 let odds = if place % 2 == 0 { bias } else { -bias }.exp();
                 sizes
                     .iter()
-                    .map(|size| {
+                    .enumerate()
+                    .map(|(i, size)| {
                         let depth = 60.0 * size;
-                        let copies = random.below(2) + random.below(2);
+                        let mut carries = || {
+                            let below = 1000.0 * frequency(place, i);
+                            usize::from((random.below(1000) as f64) < below)
+                        };
+                        let copies = carries() + carries();
                         let share = match copies {
                             0 => 0.004,
                             1 => {
@@ -327,7 +423,7 @@ mod tests {
     fn recovers_the_values_behind_simulated_reads() {
         let mut random = Random::new(1);
         let (single, double) = (single(&mut random, 400), double(&mut random, 400, 0.2));
-        let estimates = Estimates::new(&borrowed(&single), &borrowed(&double), &sizes());
+        let estimates = Estimates::new(&borrowed(&single), &borrowed(&double), &sizes(), &[]);
         assert_eq!(estimates.depth_tags, 400);
         assert!(estimates.version_pairs > 380, "{estimates:?}");
         let model = estimates.model;
@@ -346,7 +442,7 @@ mod tests {
         let means: Vec<u32> = sizes().iter().map(|size| (40.0 * size) as u32).collect();
         let nothing = vec![0; N];
         let single = vec![(means.clone(), nothing); 40];
-        let estimates = Estimates::new(&borrowed(&single), &[], &sizes());
+        let estimates = Estimates::new(&borrowed(&single), &[], &sizes(), &[]);
         assert_eq!((estimates.depth_tags, estimates.version_pairs), (40, 0));
         assert!(estimates.model.depth_shape > 100.0);
         estimates.model.validate().unwrap();
@@ -356,9 +452,35 @@ mod tests {
     fn few_tags_leave_the_default_values() {
         let mut random = Random::new(2);
         let (single, double) = (single(&mut random, 29), double(&mut random, 29, 0.2));
-        let estimates = Estimates::new(&borrowed(&single), &borrowed(&double), &sizes());
+        let halves = [(0..30).collect(), (30..N).collect()];
+        let estimates = Estimates::new(&borrowed(&single), &borrowed(&double), &sizes(), &halves);
         assert_eq!((estimates.depth_tags, estimates.version_pairs), (0, 0));
         assert_eq!(estimates.model, ReadModel::copies_v1());
+        assert_eq!((estimates.strata_fst, estimates.strata_places), (0.1, 0));
+    }
+
+    #[test]
+    fn the_distance_between_strata_is_that_of_their_frequencies() {
+        let mut random = Random::new(4);
+        let strata: Vec<Vec<usize>> = (0..3)
+            .map(|stratum| (0..N).filter(|i| i % 3 == stratum).collect())
+            .collect();
+        // Frequencies 0.5 - d, 0.5 and 0.5 + d have squared differences of 2 d^2 on
+        // average, and chromosomes of two strata differ with a probability of
+        // 1/2 + 2 d^2 / 3 on average.
+        for (d, expected) in [(0.0, 0.0), (0.1, 0.0395), (0.3, 0.3214)] {
+            let places = double_with(&mut random, 400, 0.0, |place, i| {
+                0.5 + d * (((place + i) % 3) as f64 - 1.0)
+            });
+            let mut estimates = Estimates::none();
+            estimates.relation(&borrowed(&places), &strata);
+            assert!(estimates.strata_places > 390, "{estimates:?}");
+            assert_near(estimates.strata_fst, expected, 0.01, "F_ST");
+            // One stratum has no distance to others.
+            let mut alone = Estimates::none();
+            alone.relation(&borrowed(&places), &[(0..N).collect()]);
+            assert_eq!((alone.strata_fst, alone.strata_places), (0.1, 0));
+        }
     }
 
     #[test]

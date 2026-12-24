@@ -1173,7 +1173,7 @@ fn gamma_q(a: f64, x: f64) -> f64 {
 /// `one_minus_x = 1 - x` so callers with exact algebraic complements (such as
 /// `student_t_two_sided_p` where `x = df / (df + t^2)` and `1 - x = t^2 / (df + t^2)`)
 /// avoid `1 - x` catastrophic cancellation.
-fn betai_pair(x: f64, one_minus_x: f64, a: f64, b: f64) -> f64 {
+pub(crate) fn betai_pair(x: f64, one_minus_x: f64, a: f64, b: f64) -> f64 {
     if x <= 0.0 {
         return 0.0;
     }

@@ -20,10 +20,17 @@
 //! At the place of the marker a chromosome carries `T` (the tag), `O` (another
 //! version that gives reads) or `N` (nothing that gives reads: no cut site at
 //! the right distance, or no sequence). X chromosomes carry them at the
-//! frequencies `x = (xT, xO, xN)` and Y chromosomes at `y`, with separate
-//! values in every stratum. The homogametic sex draws two alleles from `x`, the
-//! heterogametic sex one from `x` and one from `y`. Every individual may carry
-//! `m` further copies of the other versions elsewhere in the genome.
+//! frequencies `x = (xT, xO, xN)` and Y chromosomes at `y`. The homogametic sex
+//! draws two alleles from `x`, the heterogametic sex one from `x` and one from
+//! `y`. Every individual may carry `m` further copies of the other versions
+//! elsewhere in the genome.
+//!
+//! Individuals can come from several strata, such as lakes. Related populations
+//! have similar frequencies but not the same ones, so the frequencies of a
+//! stratum scatter around common values, with the variance `F q (1 - q)` for the
+//! common value `q` and the `F_ST` between the strata, `F`. One frequency for all
+//! would take differences between the strata for chromosomes that give no reads.
+//! Unrelated frequencies would count every stratum as a proof of its own.
 //!
 //! The reads at the place are negative binomial with a mean proportional to the
 //! library size and the number of copies. The share of the tag among them is
@@ -34,12 +41,17 @@
 //!
 //! # Evaluation
 //!
-//! Everything is a deterministic sum. Frequencies have the prior
-//! `Beta(1/2, 1/2)` and are integrated with its Gauss nodes. Depth and bias are
-//! integrated on a lattice whose spacing follows their posterior spread. A
-//! coarse table of frequencies finds the nodes of that lattice that matter, a
-//! fine one evaluates them.
+//! Everything is a deterministic sum. Common frequencies have the prior
+//! `Beta(1/2, 1/2)` and are integrated with its Gauss nodes. Those of a stratum
+//! have a beta distribution around them, which is spread over the same nodes,
+//! zero and one. Depth and bias are integrated on a lattice whose spacing follows
+//! their posterior spread. A coarse table of frequencies finds the nodes of that
+//! lattice that matter, a fine one evaluates them.
+//!
+//! The reported shares of chromosomes with the tag come from every stratum by
+//! itself and are averages over the chromosomes of the cohort.
 
+use crate::stats;
 use std::f64::consts::{LN_2, PI};
 use std::ops::Range;
 
@@ -75,6 +87,9 @@ const BIAS_RESOLUTION: f64 = 0.0125;
 /// Nodes by which the coarse table may misjudge the weight of a lattice node,
 /// in units of the log posterior.
 const COARSE_MARGIN: f64 = 3.0;
+/// Smallest `F_ST` that the nodes can show. Below it all strata have the same
+/// frequencies.
+const MIN_FST: f64 = 1e-3;
 
 /// How reads arise from copies of a sequence.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -234,8 +249,11 @@ pub struct Cohort {
     pub library_size: Vec<f64>,
     /// Probability that each individual has the two different sex chromosomes.
     pub heterogametic: Vec<f64>,
-    /// Individuals of each stratum. Frequencies may differ between strata.
+    /// Individuals of each stratum, such as the lake they come from.
     pub strata: Vec<Vec<usize>>,
+    /// `F_ST` between the strata: how far their frequencies scatter around common
+    /// ones. It means nothing for a single stratum.
+    pub strata_fst: f64,
 }
 
 /// Fineness of the sums.
@@ -251,9 +269,17 @@ pub struct Integration {
 }
 
 impl Integration {
-    /// Fineness that resolves the frequencies in a stratum of `individuals`.
-    pub fn for_stratum_of(individuals: usize) -> Self {
-        let nodes = (2.25 * (individuals as f64).sqrt()).ceil() as usize;
+    /// Fineness that resolves the frequencies of the largest stratum, and the
+    /// common ones of all strata.
+    pub fn for_cohort(cohort: &Cohort) -> Self {
+        let sizes = || cohort.strata.iter().map(|stratum| stratum.len() as f64);
+        let largest = sizes().fold(0.0, f64::max);
+        // The scatter between strata limits what each of them tells about the
+        // common frequencies.
+        let together: f64 = sizes()
+            .map(|size| size / (1.0 + 2.0 * size * cohort.strata_fst))
+            .sum();
+        let nodes = (2.25 * largest.max(together).sqrt()).ceil() as usize;
         Integration {
             frequency_nodes: nodes.clamp(9, 65),
             silent_nodes: 9,
@@ -345,7 +371,7 @@ pub struct CopyModel {
     reads: ReadModel,
     places: Vec<(u32, f64)>,
     individuals: Vec<Individual>,
-    strata: Vec<Range<usize>>,
+    strata: Vec<Stratum>,
     coarse: FrequencyTable,
     fine: FrequencyTable,
     window: f64,
@@ -357,6 +383,13 @@ struct Individual {
     size: f64,
     log_size: f64,
     heterogametic: f64,
+}
+
+/// Individuals of one stratum, and its part in all X and in all Y chromosomes.
+struct Stratum {
+    members: Range<usize>,
+    of_x: f64,
+    of_y: f64,
 }
 
 impl CopyModel {
@@ -375,7 +408,13 @@ impl CopyModel {
         if cohort.library_size.len() != cohort.heterogametic.len() {
             return Err("copy model: library sizes and sexes differ in number".to_string());
         }
-        let mut individuals = Vec::new();
+        if !(cohort.strata_fst >= 0.0 && cohort.strata_fst < 1.0) {
+            return Err(format!(
+                "copy model: the F_ST between strata must lie between 0 and 1, got {}",
+                cohort.strata_fst
+            ));
+        }
+        let mut individuals: Vec<Individual> = Vec::new();
         let mut strata = Vec::new();
         for stratum in cohort.strata.iter().filter(|stratum| !stratum.is_empty()) {
             let first = individuals.len();
@@ -399,11 +438,29 @@ impl CopyModel {
                     heterogametic,
                 });
             }
-            strata.push(first..individuals.len());
+            let on_y: f64 = (individuals[first..].iter())
+                .map(|individual| individual.heterogametic)
+                .sum();
+            strata.push(Stratum {
+                members: first..individuals.len(),
+                of_x: 2.0 * stratum.len() as f64 - on_y,
+                of_y: on_y,
+            });
         }
         if individuals.is_empty() {
             return Err("copy model: no individuals to compare".to_string());
         }
+        let on_x: f64 = strata.iter().map(|stratum| stratum.of_x).sum();
+        let on_y: f64 = strata.iter().map(|stratum| stratum.of_y).sum();
+        for stratum in &mut strata {
+            stratum.of_x /= on_x;
+            stratum.of_y /= on_y;
+        }
+        let fst = if strata.len() > 1 {
+            cohort.strata_fst
+        } else {
+            0.0
+        };
         let coarse_nodes = integration
             .frequency_nodes
             .div_ceil(2)
@@ -417,11 +474,13 @@ impl CopyModel {
                 coarse_nodes,
                 integration.silent_nodes.min(3),
                 priors.linked,
+                fst,
             ),
             fine: FrequencyTable::new(
                 integration.frequency_nodes,
                 integration.silent_nodes,
                 priors.linked,
+                fst,
             ),
             window: integration.window,
         })
@@ -441,19 +500,16 @@ impl CopyModel {
             .collect();
         let nodes = self.relevant_nodes(&lattices);
 
-        let mut sums = TableSums::new(&self.fine, self.strata.len());
+        let mut sums = TableSums::new(&self.fine);
         let mut relative = vec![[0.0; GENOTYPES]; self.individuals.len()];
-        let mut results: Vec<PlaceResult> = lattices
-            .iter()
-            .map(|_| PlaceResult::new(&self.fine))
-            .collect();
+        let mut result = LatticeSums::new(&self.fine, lattices.len());
         for &(which, node) in &nodes {
             let lattice = &lattices[which];
             let base = lattice.relative_likelihoods(node, &mut relative) + lattice.log_prior;
             self.sum_table(&self.fine, &relative, &mut sums);
-            results[which].add(&self.fine, &sums, base);
+            result.add(&self.fine, which, &sums, base);
         }
-        Some(self.summarize(&results))
+        Some(self.summarize(&result))
     }
 
     /// Nodes of depth and bias that carry the posterior, for each number of
@@ -466,7 +522,7 @@ impl CopyModel {
                 .flat_map(|(which, lattice)| lattice.nodes().map(move |node| (which, node)))
                 .collect();
         }
-        let mut sums = TableSums::new(&self.coarse, self.strata.len());
+        let mut sums = TableSums::new(&self.coarse);
         let mut relative = vec![[0.0; GENOTYPES]; self.individuals.len()];
         let mut weigh = |lattice: &Lattice, node: Node| -> f64 {
             let base = lattice.relative_likelihoods(node, &mut relative) + lattice.log_prior;
@@ -556,89 +612,106 @@ impl CopyModel {
     /// Fill the sums of a frequency table for one node of depth and bias.
     ///
     /// `relative` holds the likelihoods of every individual relative to its
-    /// best genotype. Rows of the table are frequencies on X, columns are
-    /// frequencies on Y.
+    /// best genotype.
     fn sum_table(
         &self,
         table: &FrequencyTable,
         relative: &[[f64; GENOTYPES]],
         sums: &mut TableSums,
     ) {
-        sums.reset();
-        let n_blocks = table.blocks.len();
-        let free = table.free();
-        for (x_block, block) in table.blocks.iter().enumerate() {
-            for x in block.points.clone() {
-                let (tag, other, nothing) = (table.tag[x], table.other[x], table.nothing[x]);
-                let is_free = free.contains(&x);
-                if is_free {
-                    sums.pooled.fill(1.0);
-                    sums.pooled_exponents.fill(0);
-                }
-                for (stratum, members) in self.strata.iter().enumerate() {
-                    sums.row.fill(1.0);
-                    sums.exponents.fill(0);
-                    for (count, i) in members.clone().enumerate() {
-                        let [tt, to, tn, oo, on, nn] = relative[i];
-                        // One allele from X; the second one is `T`, `O` or `N`.
-                        let with_tag = tag * tt + other * to + nothing * tn;
-                        let with_other = tag * to + other * oo + nothing * on;
-                        let with_nothing = tag * tn + other * on + nothing * nn;
-                        let two_x = tag * with_tag + other * with_other + nothing * with_nothing;
-                        let p = self.individuals[i].heterogametic;
-                        multiply(
-                            &mut sums.row,
-                            table,
-                            [p * with_tag, p * with_other, p * with_nothing],
-                            (1.0 - p) * two_x + FLOOR,
-                        );
-                        if count % RESCALE_EVERY == RESCALE_EVERY - 1 {
-                            split_exponents(&mut sums.row, &mut sums.exponents);
-                        }
-                    }
-                    split_exponents(&mut sums.row, &mut sums.exponents);
-                    let first = stratum * n_blocks * n_blocks + x_block * n_blocks;
-                    for (y_block, columns) in table.blocks.iter().enumerate() {
-                        let columns = columns.points.clone();
-                        sums.blocks[first + y_block]
-                            .add(&sums.row[columns.clone()], &sums.exponents[columns]);
-                    }
-                    sums.diagonals[stratum * n_blocks + x_block]
-                        .add(&sums.row[x..=x], &sums.exponents[x..=x]);
-                    if is_free {
-                        for (((product, exponent), &value), &added) in sums
-                            .pooled
-                            .iter_mut()
-                            .zip(sums.pooled_exponents.iter_mut())
-                            .zip(&sums.row[free.clone()])
-                            .zip(&sums.exponents[free.clone()])
-                        {
-                            *product *= value;
-                            *exponent += added;
-                        }
-                        split_exponents(&mut sums.pooled, &mut sums.pooled_exponents);
-                    }
-                }
-                if is_free {
-                    sums.add_pooled_row(x - free.start);
+        let n = table.len();
+        sums.common.fill(1.0);
+        sums.same.fill(1.0);
+        (sums.common_exponent, sums.same_exponent) = (0, 0);
+        sums.shares = [0.0; 5];
+        let (mut variance_x, mut variance_y) = (0.0, 0.0);
+        for stratum in &self.strata {
+            let exponent = self.likelihood_of(stratum, table, relative, sums);
+            sums.common_exponent += exponent;
+            sums.same_exponent += exponent;
+
+            // X and Y with the same frequencies.
+            let diagonal: Vec<f64> = (0..n).map(|x| sums.likelihood[x * n + x]).collect();
+            table.average(&diagonal, &mut sums.averages[..n], &mut sums.buffer);
+            multiply_all(&mut sums.same, &sums.averages[..n], &mut sums.same_exponent);
+
+            // Average over the frequencies on X, then over those on Y.
+            table.average(&sums.likelihood, &mut sums.averages, &mut sums.buffer);
+            for (x, row) in sums.averages.chunks(n).enumerate() {
+                for (y, &value) in row.iter().enumerate() {
+                    sums.turned[y * n + x] = value;
                 }
             }
+            table.average(&sums.turned, &mut sums.averages, &mut sums.buffer);
+            multiply_all(&mut sums.common, &sums.averages, &mut sums.common_exponent);
+
+            let [tag_x, square_x, silent_x, tag_y, square_y] = table.shares(&sums.likelihood);
+            let (of_x, of_y) = (stratum.of_x, stratum.of_y);
+            sums.shares[0] += of_x * tag_x;
+            variance_x += of_x * of_x * (square_x - tag_x * tag_x);
+            sums.shares[2] += of_x * silent_x;
+            sums.shares[3] += of_y * tag_y;
+            variance_y += of_y * of_y * (square_y - tag_y * tag_y);
         }
+        sums.shares[1] = variance_x + sums.shares[0].powi(2);
+        sums.shares[4] = variance_y + sums.shares[3].powi(2);
     }
 
-    /// Posterior probabilities and frequencies from the sums over all nodes.
-    fn summarize(&self, results: &[PlaceResult]) -> CopyFit {
+    /// Fill `sums.likelihood` with the likelihood of one stratum at every pair of
+    /// frequencies, and return the binary exponent that all values share.
+    fn likelihood_of(
+        &self,
+        stratum: &Stratum,
+        table: &FrequencyTable,
+        relative: &[[f64; GENOTYPES]],
+        sums: &mut TableSums,
+    ) -> i64 {
+        let n = table.len();
+        let rows = sums.likelihood.chunks_mut(n);
+        for (x, (row, exponents)) in rows.zip(sums.exponents.chunks_mut(n)).enumerate() {
+            let (tag, other, nothing) = (table.tag[x], table.other[x], table.nothing[x]);
+            row.fill(1.0);
+            exponents.fill(0);
+            for (count, i) in stratum.members.clone().enumerate() {
+                let [tt, to, tn, oo, on, nn] = relative[i];
+                // One allele from X; the second one is `T`, `O` or `N`.
+                let with_tag = tag * tt + other * to + nothing * tn;
+                let with_other = tag * to + other * oo + nothing * on;
+                let with_nothing = tag * tn + other * on + nothing * nn;
+                let two_x = tag * with_tag + other * with_other + nothing * with_nothing;
+                let p = self.individuals[i].heterogametic;
+                multiply(
+                    row,
+                    table,
+                    [p * with_tag, p * with_other, p * with_nothing],
+                    (1.0 - p) * two_x + FLOOR,
+                );
+                if count % RESCALE_EVERY == RESCALE_EVERY - 1 {
+                    split_exponents(row, exponents);
+                }
+            }
+            split_exponents(row, exponents);
+        }
+        let top = sums.exponents.iter().copied().fold(i64::MIN, i64::max);
+        for (value, &exponent) in sums.likelihood.iter_mut().zip(&sums.exponents) {
+            *value *= power_of_two(exponent - top);
+        }
+        top
+    }
+
+    /// Posterior probabilities and shares from the sums over all nodes.
+    fn summarize(&self, result: &LatticeSums) -> CopyFit {
         let table = &self.fine;
-        let total = results
-            .iter()
-            .flat_map(|result| result.evidence.iter().copied())
+        let total = (result.evidence.iter().flatten())
+            .copied()
             .fold(f64::NEG_INFINITY, log_add);
 
         let mut posterior = [0.0; 6];
-        let mut p_places = vec![0.0; results.len()];
-        for ((result, &(copies, _)), p_place) in results.iter().zip(&self.places).zip(&mut p_places)
+        let mut p_places = vec![0.0; self.places.len()];
+        for ((evidence, &(copies, _)), p_place) in
+            result.evidence.iter().zip(&self.places).zip(&mut p_places)
         {
-            for (hypothesis, &evidence) in table.hypotheses.iter().zip(&result.evidence) {
+            for (hypothesis, &evidence) in table.hypotheses.iter().zip(evidence) {
                 let p = (evidence - total).exp();
                 *p_place += p;
                 posterior[table.kind(hypothesis, copies) as usize] += p;
@@ -650,29 +723,8 @@ impl CopyModel {
             .reduce(|best, next| if next.1 > best.1 { next } else { best })
             .map_or(0, |(which, _)| which);
 
-        // Frequencies as if all strata had the same ones, both free.
-        let n_free = table.free().len();
-        let mut on_x = vec![0.0; n_free];
-        let mut on_y = vec![0.0; n_free];
-        for (result, &p_place) in results.iter().zip(&p_places) {
-            let sum: f64 = result.on_x.iter().sum();
-            if sum > 0.0 {
-                for (to, from) in on_x.iter_mut().zip(&result.on_x) {
-                    *to += p_place * from / sum;
-                }
-                for (to, from) in on_y.iter_mut().zip(&result.on_y) {
-                    *to += p_place * from / sum;
-                }
-            }
-        }
-        let x_points = table.free();
-        let mean = |weights: &[f64], values: &[f64]| -> f64 {
-            weights
-                .iter()
-                .zip(&values[x_points.clone()])
-                .map(|(weight, value)| weight * value)
-                .sum()
-        };
+        let [tag_x, square_x, silent_x, tag_y, square_y] =
+            result.shares.map(|share| share / result.weight);
         CopyFit {
             posterior,
             further_copies: self.places[mode].0,
@@ -683,11 +735,11 @@ impl CopyModel {
                 .filter(|((copies, _), _)| *copies > 0)
                 .map(|(_, p)| p)
                 .sum(),
-            xz_frequency: mean(&on_x, &table.tag),
-            xz_upper95: table.frequency_quantile(&on_x, 0.95),
-            xz_silent: mean(&on_x, &table.nothing),
-            yw_frequency: mean(&on_y, &table.tag),
-            yw_lower95: table.frequency_quantile(&on_y, 0.05),
+            xz_frequency: tag_x,
+            xz_upper95: beta_quantile(tag_x, square_x - tag_x * tag_x, 0.95),
+            xz_silent: silent_x,
+            yw_frequency: tag_y,
+            yw_lower95: beta_quantile(tag_y, square_y - tag_y * tag_y, 0.05),
         }
     }
 }
@@ -987,10 +1039,11 @@ enum Rest {
     Both,
 }
 
-/// Points of the frequencies on one chromosome under one assumption.
+/// Common frequencies on one chromosome under one assumption.
 struct Block {
     carried: Carried,
     rest: Rest,
+    /// Their positions among the common frequencies of all assumptions.
     points: Range<usize>,
 }
 
@@ -998,11 +1051,11 @@ struct Block {
 struct Hypothesis {
     x: usize,
     y: usize,
-    /// False when X and Y share one frequency, so that `x == y` and only the
-    /// diagonal of the table counts.
+    /// False when X and Y have the same frequencies, so that `x == y` and only
+    /// the diagonal of the table counts.
     linked: bool,
     log_prior: f64,
-    /// Log number of cells that one stratum has in the table.
+    /// Log number of common frequencies, or of pairs of them.
     log_cells: f64,
 }
 
@@ -1017,16 +1070,6 @@ const LINKED_PATTERNS: [(Carried, Carried); 7] = [
     (Carried::Some, Carried::Some),
 ];
 
-/// Frequencies on X and Y at which the likelihood is summed.
-struct FrequencyTable {
-    tag: Vec<f64>,
-    other: Vec<f64>,
-    nothing: Vec<f64>,
-    blocks: Vec<Block>,
-    hypotheses: Vec<Hypothesis>,
-    silent_nodes: usize,
-}
-
 /// Gauss nodes of `Beta(1/2, 1/2)`. They all have the same weight.
 fn beta_nodes(n: usize) -> Vec<f64> {
     (1..=n)
@@ -1034,27 +1077,131 @@ fn beta_nodes(n: usize) -> Vec<f64> {
         .collect()
 }
 
+/// How the frequencies of single strata scatter around a common one.
+struct Scatter {
+    /// Number of common frequencies.
+    centres: usize,
+    /// For each common frequency the weights of the frequencies 0, all common
+    /// ones and 1 in a stratum.
+    weights: Vec<f64>,
+}
+
+impl Scatter {
+    /// Beta distributions around `centres` with the variance `fst q (1 - q)`.
+    ///
+    /// Each of them is spread over the frequencies by linear interpolation, which
+    /// keeps its mean and widens it by a known part. The distribution is narrower
+    /// by this part, so that the weights have the wanted variance.
+    fn new(centres: &[f64], fst: f64) -> Self {
+        let widening = PI * PI / (6.0 * (centres.len() as f64).powi(2));
+        let fst = (fst - widening) / (1.0 - widening);
+        let grid: Vec<f64> = std::iter::once(0.0)
+            .chain(centres.iter().copied())
+            .chain(std::iter::once(1.0))
+            .collect();
+        let mut weights = vec![0.0; centres.len() * grid.len()];
+        let rows = weights.chunks_mut(grid.len());
+        for (k, (&centre, row)) in centres.iter().zip(rows).enumerate() {
+            if fst < MIN_FST {
+                row[k + 1] = 1.0;
+                continue;
+            }
+            let total = (1.0 - fst) / fst;
+            let (a, b) = (centre * total, (1.0 - centre) * total);
+            // Mass and first moment of the part below a frequency, and of the
+            // part above it.
+            let below = |q: f64| [a, a + 1.0].map(|a| stats::betai_pair(q, 1.0 - q, a, b));
+            let above = |q: f64| [a, a + 1.0].map(|a| stats::betai_pair(1.0 - q, q, b, a));
+            for (j, ends) in grid.windows(2).enumerate() {
+                let (left, right) = (ends[0], ends[1]);
+                // Differences of the smaller parts keep small masses exact.
+                let [mass, moment] = if right <= centre {
+                    let (to_left, to_right) = (below(left), below(right));
+                    [0, 1].map(|part| to_right[part] - to_left[part])
+                } else {
+                    let (from_left, from_right) = (above(left), above(right));
+                    [0, 1].map(|part| from_left[part] - from_right[part])
+                };
+                let mass = mass.max(0.0);
+                let of_right = ((centre * moment - left * mass) / (right - left)).clamp(0.0, mass);
+                row[j] += mass - of_right;
+                row[j + 1] += of_right;
+            }
+        }
+        Scatter {
+            centres: centres.len(),
+            weights,
+        }
+    }
+
+    /// Weights around the common frequency `k`.
+    fn around(&self, k: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
+        let width = self.centres + 2;
+        self.weights[k * width..(k + 1) * width]
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|&(_, weight)| weight > 0.0)
+    }
+}
+
+/// Frequencies on X and Y at which the likelihood is summed.
+///
+/// The likelihood of a stratum is needed on a grid that all assumptions share:
+/// the frequency of the tag, and the share of silent chromosomes among those
+/// without it, both from 0 to 1. The last point stands for chromosomes that all
+/// carry the tag. Averages over the frequencies of a stratum turn this grid into
+/// one of common frequencies, with the same number of points.
+struct FrequencyTable {
+    tag: Vec<f64>,
+    other: Vec<f64>,
+    nothing: Vec<f64>,
+    tag_scatter: Scatter,
+    silent_scatter: Scatter,
+    blocks: Vec<Block>,
+    hypotheses: Vec<Hypothesis>,
+}
+
 impl FrequencyTable {
-    fn new(frequency_nodes: usize, silent_nodes: usize, linked: f64) -> Self {
+    fn new(frequency_nodes: usize, silent_nodes: usize, linked: f64, fst: f64) -> Self {
+        let (tags, silent) = (beta_nodes(frequency_nodes), beta_nodes(silent_nodes));
         let mut table = FrequencyTable {
             tag: Vec::new(),
             other: Vec::new(),
             nothing: Vec::new(),
+            tag_scatter: Scatter::new(&tags, fst),
+            silent_scatter: Scatter::new(&silent, fst),
             blocks: Vec::new(),
             hypotheses: Vec::new(),
-            silent_nodes,
         };
-        let frequencies = beta_nodes(frequency_nodes);
-        let silent = beta_nodes(silent_nodes);
-        for (carried, tags) in [
-            (Carried::None, &[0.0][..]),
-            (Carried::Some, &frequencies[..]),
-        ] {
-            table.add_block(carried, Rest::Other, tags, &[0.0]);
-            table.add_block(carried, Rest::Nothing, tags, &[1.0]);
-            table.add_block(carried, Rest::Both, tags, &silent);
+        for tag in std::iter::once(0.0).chain(tags) {
+            for share in std::iter::once(0.0)
+                .chain(silent.iter().copied())
+                .chain(std::iter::once(1.0))
+            {
+                table.add_point(tag, share);
+            }
         }
-        table.add_block(Carried::All, Rest::Other, &[1.0], &[0.0]);
+        table.add_point(1.0, 0.0);
+
+        let mut first = 0;
+        for (carried, rest, points) in [
+            (Carried::None, Rest::Other, 1),
+            (Carried::None, Rest::Nothing, 1),
+            (Carried::None, Rest::Both, silent_nodes),
+            (Carried::Some, Rest::Other, frequency_nodes),
+            (Carried::Some, Rest::Nothing, frequency_nodes),
+            (Carried::Some, Rest::Both, frequency_nodes * silent_nodes),
+            (Carried::All, Rest::Other, 1),
+        ] {
+            table.blocks.push(Block {
+                carried,
+                rest,
+                points: first..first + points,
+            });
+            first += points;
+        }
+        debug_assert_eq!(first, table.len());
 
         let with = |blocks: &[Block], carried: Carried| -> Vec<usize> {
             (0..blocks.len())
@@ -1090,28 +1237,106 @@ impl FrequencyTable {
         table
     }
 
-    fn add_block(&mut self, carried: Carried, rest: Rest, tags: &[f64], silent: &[f64]) {
-        let first = self.tag.len();
-        for &tag in tags {
-            for &share in silent {
-                self.tag.push(tag);
-                self.other.push((1.0 - tag) * (1.0 - share));
-                self.nothing.push((1.0 - tag) * share);
-            }
-        }
-        self.blocks.push(Block {
-            carried,
-            rest,
-            points: first..self.tag.len(),
-        });
+    fn add_point(&mut self, tag: f64, silent: f64) {
+        self.tag.push(tag);
+        self.other.push((1.0 - tag) * (1.0 - silent));
+        self.nothing.push((1.0 - tag) * silent);
     }
 
-    /// Points at which the tag, the other version and silence are all free.
-    fn free(&self) -> Range<usize> {
-        self.blocks
-            .iter()
-            .find(|block| block.carried == Carried::Some && block.rest == Rest::Both)
-            .map_or(0..0, |block| block.points.clone())
+    /// Number of points of the grid, and of common frequencies.
+    fn len(&self) -> usize {
+        self.tag.len()
+    }
+
+    /// Points of the grid at which neither a version nor silence is excluded.
+    fn inner(&self) -> impl Iterator<Item = usize> + use<> {
+        let (tags, silent) = (self.tag_scatter.centres, self.silent_scatter.centres);
+        (1..=tags).flat_map(move |j| (1..=silent).map(move |m| j * (silent + 2) + m))
+    }
+
+    /// Shares of the chromosomes of a stratum when nothing is excluded, from its
+    /// likelihood at every pair of points.
+    fn shares(&self, likelihood: &[f64]) -> Shares {
+        let mut sum = 0.0;
+        let mut shares = [0.0; 5];
+        for x in self.inner() {
+            let row = &likelihood[x * self.len()..(x + 1) * self.len()];
+            let (mut of_row, mut tag_y, mut square_y) = (0.0, 0.0, 0.0);
+            for y in self.inner() {
+                let (value, tag) = (row[y], self.tag[y]);
+                of_row += value;
+                tag_y += value * tag;
+                square_y += value * tag * tag;
+            }
+            let tag = self.tag[x];
+            let parts = [
+                tag * of_row,
+                tag * tag * of_row,
+                self.nothing[x] * of_row,
+                tag_y,
+                square_y,
+            ];
+            for (share, part) in shares.iter_mut().zip(parts) {
+                *share += part;
+            }
+            sum += of_row;
+        }
+        shares.map(|share| share / sum)
+    }
+
+    /// Average the rows of a matrix, one for each point of the grid, over the
+    /// frequencies of a stratum. The result has one row for each common
+    /// frequency, in the order of the blocks.
+    fn average(&self, rows: &[f64], averages: &mut [f64], buffer: &mut Vec<f64>) {
+        let columns = rows.len() / self.len();
+        let (tags, silent) = (self.tag_scatter.centres, self.silent_scatter.centres);
+        let row = |point: usize| &rows[point * columns..(point + 1) * columns];
+        // Rows with the frequency `j` of the tag and the silent share number `m`.
+        let at = |j: usize, m: usize| {
+            if j > tags {
+                row(self.len() - 1)
+            } else {
+                row(j * (silent + 2) + m)
+            }
+        };
+        buffer.clear();
+        buffer.resize((tags + 1) * silent * columns, 0.0);
+        for (slot, to) in buffer.chunks_mut(columns).enumerate() {
+            for (m, weight) in self.silent_scatter.around(slot % silent) {
+                add_scaled(to, at(slot / silent, m), weight);
+            }
+        }
+        averages.fill(0.0);
+        for block in &self.blocks {
+            let to = &mut averages[block.points.start * columns..block.points.end * columns];
+            for (point, to) in to.chunks_mut(columns).enumerate() {
+                match (block.carried, block.rest) {
+                    (Carried::All, _) => to.copy_from_slice(at(tags + 1, 0)),
+                    (Carried::None, Rest::Other) => to.copy_from_slice(at(0, 0)),
+                    (Carried::None, Rest::Nothing) => to.copy_from_slice(at(0, silent + 1)),
+                    (Carried::None, Rest::Both) => {
+                        to.copy_from_slice(&buffer[point * columns..(point + 1) * columns]);
+                    }
+                    (Carried::Some, Rest::Both) => {
+                        for (j, weight) in self.tag_scatter.around(point / silent) {
+                            let first = (j * silent + point % silent) * columns;
+                            let from = if j > tags {
+                                at(j, 0)
+                            } else {
+                                &buffer[first..first + columns]
+                            };
+                            add_scaled(to, from, weight);
+                        }
+                    }
+                    (Carried::Some, rest) => {
+                        let m = if rest == Rest::Other { 0 } else { silent + 1 };
+                        for (j, weight) in self.tag_scatter.around(point) {
+                            add_scaled(to, at(j, m), weight);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Kind of marker that a hypothesis describes.
@@ -1131,17 +1356,21 @@ impl FrequencyTable {
 
     /// Log evidence of one hypothesis at one node, with its prior.
     fn log_evidence(&self, hypothesis: &Hypothesis, sums: &TableSums, base: f64) -> f64 {
-        let n_blocks = self.blocks.len();
-        let n_strata = sums.diagonals.len() / n_blocks;
-        let mut value = base + hypothesis.log_prior - n_strata as f64 * hypothesis.log_cells;
-        for stratum in 0..n_strata {
-            value += if hypothesis.linked {
-                sums.blocks[(stratum * n_blocks + hypothesis.x) * n_blocks + hypothesis.y].ln()
-            } else {
-                sums.diagonals[stratum * n_blocks + hypothesis.x].ln()
-            };
-        }
-        value
+        let (x, y) = (&self.blocks[hypothesis.x], &self.blocks[hypothesis.y]);
+        let (sum, exponent) = if hypothesis.linked {
+            let n = self.len();
+            let sum: f64 = (y.points.clone())
+                .map(|row| {
+                    let row = &sums.common[row * n..(row + 1) * n];
+                    row[x.points.clone()].iter().sum::<f64>()
+                })
+                .sum();
+            (sum, sums.common_exponent)
+        } else {
+            let sum = sums.same[x.points.clone()].iter().sum();
+            (sum, sums.same_exponent)
+        };
+        base + hypothesis.log_prior - hypothesis.log_cells + sum.ln() + exponent as f64 * LN_2
     }
 
     /// Log weight of one node over all hypotheses.
@@ -1151,63 +1380,13 @@ impl FrequencyTable {
             .map(|hypothesis| self.log_evidence(hypothesis, sums, base))
             .fold(f64::NEG_INFINITY, log_add)
     }
-
-    /// Quantile of the frequency of the tag for weights on the free points.
-    ///
-    /// Every node stands for an equal part of the prior, which is uniform in
-    /// `asin(sqrt(frequency))`, so the weight is spread evenly over that part.
-    fn frequency_quantile(&self, weights: &[f64], p: f64) -> f64 {
-        let total: f64 = weights.iter().sum();
-        if total <= 0.0 {
-            return f64::NAN;
-        }
-        let n = weights.len() / self.silent_nodes;
-        let mut below = 0.0;
-        for (k, part) in weights.chunks(self.silent_nodes).enumerate() {
-            let here = part.iter().sum::<f64>() / total;
-            if below + here >= p || k + 1 == n {
-                let inside = if here > 0.0 {
-                    ((p - below) / here).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                return ((k as f64 + inside) * PI / (2 * n) as f64).sin().powi(2);
-            }
-            below += here;
-        }
-        1.0
-    }
 }
 
-/// Sum of products that can lie far below the smallest `f64`: `sum * 2^exponent`.
-#[derive(Debug, Clone, Copy)]
-struct Scaled {
-    sum: f64,
-    exponent: i64,
-}
-
-impl Scaled {
-    const ZERO: Scaled = Scaled {
-        sum: 0.0,
-        exponent: i64::MIN / 4,
-    };
-
-    /// Add the values `values[i] * 2^exponents[i]`.
-    fn add(&mut self, values: &[f64], exponents: &[i64]) {
-        let top = exponents.iter().copied().fold(self.exponent, i64::max);
-        if top > self.exponent {
-            self.sum *= power_of_two(self.exponent - top);
-            self.exponent = top;
-        }
-        self.sum += values
-            .iter()
-            .zip(exponents)
-            .map(|(&value, &exponent)| value * power_of_two(exponent - top))
-            .sum::<f64>();
-    }
-
-    fn ln(self) -> f64 {
-        self.sum.ln() + self.exponent as f64 * LN_2
+/// `to += weight * from`.
+#[inline(always)]
+fn add_scaled(to: &mut [f64], from: &[f64], weight: f64) {
+    for (to, from) in to.iter_mut().zip(from) {
+        *to += weight * from;
     }
 }
 
@@ -1217,14 +1396,35 @@ fn power_of_two(exponent: i64) -> f64 {
     f64::from_bits(((exponent.max(-1023) + 1023) as u64) << 52)
 }
 
+/// Binary exponent of a positive normal value.
+#[inline(always)]
+fn exponent_of(value: f64) -> i64 {
+    ((value.to_bits() >> 52) & 0x7ff) as i64 - 1023
+}
+
 /// Move the binary exponents of positive normal values into `exponents`, which
 /// leaves values between 1 and 2.
 #[inline(always)]
 fn split_exponents(values: &mut [f64], exponents: &mut [i64]) {
     for (value, exponent) in values.iter_mut().zip(exponents) {
-        let bits = value.to_bits();
-        *exponent += ((bits >> 52) & 0x7ff) as i64 - 1023;
-        *value = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
+        *exponent += exponent_of(*value);
+        *value = f64::from_bits((value.to_bits() & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
+    }
+}
+
+/// Multiply `product` by `factor` and move the exponent of the largest value into
+/// `exponent`. Values far below it become zero.
+fn multiply_all(product: &mut [f64], factor: &[f64], exponent: &mut i64) {
+    let mut largest = 0.0_f64;
+    for (product, factor) in product.iter_mut().zip(factor) {
+        *product *= factor;
+        largest = largest.max(*product);
+    }
+    if largest > 0.0 {
+        let shift = exponent_of(largest);
+        let scale = 2.0_f64.powi(-shift as i32);
+        product.iter_mut().for_each(|value| *value *= scale);
+        *exponent += shift;
     }
 }
 
@@ -1242,6 +1442,22 @@ fn multiply(row: &mut [f64], table: &FrequencyTable, from_y: [f64; 3], from_two_
     }
 }
 
+/// Quantile of the beta distribution with a given mean and variance.
+fn beta_quantile(mean: f64, variance: f64, p: f64) -> f64 {
+    let total = (mean * (1.0 - mean) / variance - 1.0).max(1e-3);
+    let (a, b) = (mean * total, (1.0 - mean) * total);
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..60 {
+        let middle = 0.5 * (low + high);
+        if stats::betai_pair(middle, 1.0 - middle, a, b) < p {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    0.5 * (low + high)
+}
+
 /// `ln(exp(a) + exp(b))`.
 fn log_add(a: f64, b: f64) -> f64 {
     let (high, low) = if a >= b { (a, b) } else { (b, a) };
@@ -1252,117 +1468,90 @@ fn log_add(a: f64, b: f64) -> f64 {
     }
 }
 
+/// Means of the share of X with the tag, its square, the share of X without
+/// reads, the share of Y with the tag, and its square.
+type Shares = [f64; 5];
+
 /// Sums over a frequency table at one node, and the buffers to fill them.
 struct TableSums {
-    row: Vec<f64>,
+    /// Likelihood of one stratum at every pair of points, rows for X and columns
+    /// for Y.
+    likelihood: Vec<f64>,
     exponents: Vec<i64>,
-    pooled: Vec<f64>,
-    pooled_exponents: Vec<i64>,
-    /// Sum over each pair of blocks, for each stratum.
-    blocks: Vec<Scaled>,
-    /// Sum over the diagonal of each block, for each stratum.
-    diagonals: Vec<Scaled>,
-    /// Weights of the free points on X and on Y with all strata together, in
-    /// units of `2^free_exponent`.
-    on_x: Vec<f64>,
-    on_y: Vec<f64>,
-    free_exponent: i64,
+    averages: Vec<f64>,
+    turned: Vec<f64>,
+    buffer: Vec<f64>,
+    /// Likelihood of all strata at every pair of common frequencies, rows for Y
+    /// and columns for X, in units of `2^common_exponent`.
+    common: Vec<f64>,
+    common_exponent: i64,
+    /// Likelihood of all strata when X and Y have the same frequencies, in units
+    /// of `2^same_exponent`.
+    same: Vec<f64>,
+    same_exponent: i64,
+    /// Shares of the chromosomes of all strata together.
+    shares: Shares,
 }
 
 impl TableSums {
-    fn new(table: &FrequencyTable, n_strata: usize) -> Self {
-        let n_points = table.tag.len();
-        let n_blocks = table.blocks.len();
-        let n_free = table.free().len();
+    fn new(table: &FrequencyTable) -> Self {
+        let n = table.len();
         TableSums {
-            row: vec![1.0; n_points],
-            exponents: vec![0; n_points],
-            pooled: vec![1.0; n_free],
-            pooled_exponents: vec![0; n_free],
-            blocks: vec![Scaled::ZERO; n_strata * n_blocks * n_blocks],
-            diagonals: vec![Scaled::ZERO; n_strata * n_blocks],
-            on_x: vec![0.0; n_free],
-            on_y: vec![0.0; n_free],
-            free_exponent: Scaled::ZERO.exponent,
+            likelihood: vec![1.0; n * n],
+            exponents: vec![0; n * n],
+            averages: vec![0.0; n * n],
+            turned: vec![0.0; n * n],
+            buffer: Vec::new(),
+            common: vec![1.0; n * n],
+            common_exponent: 0,
+            same: vec![1.0; n],
+            same_exponent: 0,
+            shares: [0.0; 5],
         }
-    }
-
-    fn reset(&mut self) {
-        self.blocks.fill(Scaled::ZERO);
-        self.diagonals.fill(Scaled::ZERO);
-        self.on_x.fill(0.0);
-        self.on_y.fill(0.0);
-        self.free_exponent = Scaled::ZERO.exponent;
-    }
-
-    /// Add the pooled row of the free point `x`.
-    fn add_pooled_row(&mut self, x: usize) {
-        let top = self
-            .pooled_exponents
-            .iter()
-            .copied()
-            .fold(self.free_exponent, i64::max);
-        if top > self.free_exponent {
-            let shrink = power_of_two(self.free_exponent - top);
-            self.on_x.iter_mut().for_each(|weight| *weight *= shrink);
-            self.on_y.iter_mut().for_each(|weight| *weight *= shrink);
-            self.free_exponent = top;
-        }
-        let mut sum = 0.0;
-        for ((weight, &value), &exponent) in self
-            .on_y
-            .iter_mut()
-            .zip(&self.pooled)
-            .zip(&self.pooled_exponents)
-        {
-            let here = value * power_of_two(exponent - top);
-            *weight += here;
-            sum += here;
-        }
-        self.on_x[x] += sum;
     }
 }
 
-/// Sums over the lattice for one number of further copies.
-struct PlaceResult {
-    /// Log evidence of each hypothesis with all priors.
-    evidence: Vec<f64>,
-    /// Weights of the free points, in units of `exp(log_scale)`.
-    on_x: Vec<f64>,
-    on_y: Vec<f64>,
+/// Sums over the lattices of depth and bias.
+struct LatticeSums {
+    /// Log evidence of each hypothesis with all priors, for each number of
+    /// further copies.
+    evidence: Vec<Vec<f64>>,
+    /// Sum of the shares with the posterior weights of the nodes, and the sum of
+    /// these weights, both in units of `exp(log_scale)`.
+    shares: Shares,
+    weight: f64,
     log_scale: f64,
 }
 
-impl PlaceResult {
-    fn new(table: &FrequencyTable) -> Self {
-        let n_free = table.free().len();
-        PlaceResult {
-            evidence: vec![f64::NEG_INFINITY; table.hypotheses.len()],
-            on_x: vec![0.0; n_free],
-            on_y: vec![0.0; n_free],
+impl LatticeSums {
+    fn new(table: &FrequencyTable, lattices: usize) -> Self {
+        LatticeSums {
+            evidence: vec![vec![f64::NEG_INFINITY; table.hypotheses.len()]; lattices],
+            shares: [0.0; 5],
+            weight: 0.0,
             log_scale: f64::NEG_INFINITY,
         }
     }
 
-    /// Add one node.
-    fn add(&mut self, table: &FrequencyTable, sums: &TableSums, base: f64) {
-        for (slot, hypothesis) in self.evidence.iter_mut().zip(&table.hypotheses) {
-            *slot = log_add(*slot, table.log_evidence(hypothesis, sums, base));
+    /// Add one node of the lattice number `which`.
+    fn add(&mut self, table: &FrequencyTable, which: usize, sums: &TableSums, base: f64) {
+        let mut log_weight = f64::NEG_INFINITY;
+        for (slot, hypothesis) in self.evidence[which].iter_mut().zip(&table.hypotheses) {
+            let here = table.log_evidence(hypothesis, sums, base);
+            *slot = log_add(*slot, here);
+            log_weight = log_add(log_weight, here);
         }
-        let log_weight = base + sums.free_exponent as f64 * LN_2;
         if log_weight > self.log_scale {
             let shrink = (self.log_scale - log_weight).exp();
-            self.on_x.iter_mut().for_each(|weight| *weight *= shrink);
-            self.on_y.iter_mut().for_each(|weight| *weight *= shrink);
+            self.shares.iter_mut().for_each(|share| *share *= shrink);
+            self.weight *= shrink;
             self.log_scale = log_weight;
         }
-        let scale = (log_weight - self.log_scale).exp();
-        for (to, from) in self.on_x.iter_mut().zip(&sums.on_x) {
-            *to += scale * from;
+        let weight = (log_weight - self.log_scale).exp();
+        for (share, here) in self.shares.iter_mut().zip(sums.shares) {
+            *share += weight * here;
         }
-        for (to, from) in self.on_y.iter_mut().zip(&sums.on_y) {
-            *to += scale * from;
-        }
+        self.weight += weight;
     }
 }
 
@@ -1439,8 +1628,10 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn sums_over_frequencies_are_beta_functions_when_genotypes_are_certain() {
+    /// Evidence that six females `OO` and six males `TO` give to four assumptions:
+    /// the tag is on every Y, on some Y, on every Y and some X, or at the same
+    /// frequency on both. All other chromosomes carry another version.
+    fn y_version_evidence(strata: Vec<Vec<usize>>, strata_fst: f64) -> [f64; 4] {
         const TO: usize = 1;
         const OO: usize = 3;
         let sure = 1e-15;
@@ -1449,7 +1640,8 @@ mod tests {
             heterogametic: (0..12)
                 .map(|i| if i < 6 { sure } else { 1.0 - sure })
                 .collect(),
-            strata: vec![(0..12).collect()],
+            strata,
+            strata_fst,
         };
         let integration = Integration {
             frequency_nodes: 13,
@@ -1464,8 +1656,12 @@ mod tests {
         )
         .unwrap();
         let table = &model.fine;
-        let mut sums = TableSums::new(table, 1);
-        model.sum_table(table, &certain_genotypes(OO, TO), &mut sums);
+        let mut sums = TableSums::new(table);
+        let genotypes = certain_genotypes(OO, TO);
+        let relative: Vec<[f64; GENOTYPES]> = (model.individuals.iter())
+            .map(|individual| genotypes[individual.column])
+            .collect();
+        model.sum_table(table, &relative, &mut sums);
 
         // Every X and Y without the tag carries another version.
         let evidence = |x: Carried, y: Carried, linked: bool| -> f64 {
@@ -1481,22 +1677,94 @@ mod tests {
                 .unwrap();
             (table.log_evidence(hypothesis, &sums, 0.0) - hypothesis.log_prior).exp()
         };
-        let unit = beta(0.5, 0.5);
         use Carried::{All, None, Some};
-        for (value, expected, what) in [
+        [
+            evidence(None, All, true),
+            evidence(None, Some, true),
+            evidence(Some, All, true),
+            evidence(Some, Some, false),
+        ]
+    }
+
+    #[test]
+    fn sums_over_frequencies_are_beta_functions_when_genotypes_are_certain() {
+        let unit = beta(0.5, 0.5);
+        let expected = [
             // Six females `OO` and six males `TO` are certain.
-            (evidence(None, All, true), 1.0, "only and every Y"),
-            (evidence(None, Some, true), beta(6.5, 0.5) / unit, "only Y"),
+            (1.0, "only and every Y"),
+            (beta(6.5, 0.5) / unit, "only Y"),
             // The 18 X chromosomes carry `O` at the frequency `1 - x`.
-            (evidence(Some, All, true), beta(0.5, 18.5) / unit, "some X"),
+            (beta(0.5, 18.5) / unit, "some X"),
             // `2q(1 - q)` for every male and `(1 - q)^2` for every female.
-            (
-                evidence(Some, Some, false),
-                64.0 * beta(6.5, 18.5) / unit,
-                "same frequency",
-            ),
-        ] {
-            assert_close(value, expected, 1e-12, what);
+            (64.0 * beta(6.5, 18.5) / unit, "same frequency"),
+        ];
+        // Strata with an `F_ST` of zero are one population.
+        let halves = vec![(0..12).step_by(2).collect(), (1..12).step_by(2).collect()];
+        for (strata, fst) in [(vec![(0..12).collect()], 0.3), (halves, 0.0)] {
+            for (value, (expected, what)) in y_version_evidence(strata, fst).iter().zip(expected) {
+                assert_close(*value, expected, 1e-12, what);
+            }
+        }
+    }
+
+    #[test]
+    fn related_strata_share_their_common_frequency() {
+        // Three strata with two females and two males each.
+        let strata: Vec<Vec<usize>> = (0..3).map(|s| (s..12).step_by(3).collect()).collect();
+        for fst in [0.03, 0.1, 0.3] {
+            let total = (1.0 - fst) / fst;
+            // The probability that a stratum shows `k` times the one and `n` times
+            // the other version, around the common frequency `q`.
+            let of_stratum = |q: f64, k: i32, n: i32| -> f64 {
+                let rising = |start: f64, steps: i32| -> f64 {
+                    (0..steps).map(|step| start + f64::from(step)).product()
+                };
+                rising(q * total, k) * rising((1.0 - q) * total, n) / rising(total, k + n)
+            };
+            let over_common = |k: i32, n: i32| -> f64 {
+                let nodes = beta_nodes(400);
+                nodes
+                    .iter()
+                    .map(|&q| of_stratum(q, k, n).powi(3))
+                    .sum::<f64>()
+                    / 400.0
+            };
+            let expected = [
+                (1.0, "only and every Y"),
+                (over_common(2, 0), "only Y"),
+                (over_common(0, 6), "some X"),
+                (64.0 * over_common(2, 6), "same frequency"),
+            ];
+            let values = y_version_evidence(strata.clone(), fst);
+            for (value, (expected, what)) in values.iter().zip(expected) {
+                assert_close(*value, expected, 0.01, &format!("{what}, F_ST {fst}"));
+            }
+        }
+    }
+
+    #[test]
+    fn frequencies_of_strata_scatter_around_the_common_one() {
+        let centres = beta_nodes(14);
+        for fst in [0.0, 0.02, 0.1, 0.4] {
+            let scatter = Scatter::new(&centres, fst);
+            for (k, &centre) in centres.iter().enumerate() {
+                let mean = |f: &dyn Fn(f64) -> f64| -> f64 {
+                    let frequency = |j: usize| match j {
+                        0 => 0.0,
+                        15 => 1.0,
+                        j => centres[j - 1],
+                    };
+                    (scatter.around(k))
+                        .map(|(j, weight)| weight * f(frequency(j)))
+                        .sum()
+                };
+                assert_close(mean(&|_| 1.0), 1.0, 1e-12, "sum");
+                assert_close(mean(&|q| q), centre, 1e-12, "mean");
+                let unit = centre * (1.0 - centre);
+                let measured = mean(&|q| (q - centre).powi(2)) / unit;
+                assert!(measured <= 1.001 * fst, "{measured}, F_ST {fst}");
+                assert!(measured >= 0.9 * fst, "{measured}, F_ST {fst}");
+            }
         }
     }
 
@@ -1521,21 +1789,21 @@ mod tests {
             other: [10, 15, 8, 30, 17, 9, 9, 14, 18, 12, 25, 20],
             kind: MarkerKind::YwVersion,
             posterior: [
-                2.187568373004636e-60,
-                0.9579570588563323,
-                0.0011515579799777343,
-                0.03704659041400474,
-                6.007812583202887e-7,
-                0.0038441919684268863,
+                1.6673104483159156e-60,
+                0.8337161332555887,
+                0.0009525063978299651,
+                0.16230420695923797,
+                5.351272863844471e-7,
+                0.0030266182600570454,
             ],
             further_copies: 0,
             numbers: [
-                0.0012438091587708873,
-                0.031162822573161164,
-                0.09296198967341922,
-                0.06608200595179202,
-                0.9343040642493684,
-                0.7128661827488905,
+                0.0011760119069538458,
+                0.0596549692916469,
+                0.17302439535544437,
+                0.07628410984996196,
+                0.8760886542743973,
+                0.6575585916935223,
             ],
         },
         Reference {
@@ -1544,21 +1812,21 @@ mod tests {
             other: [8, 13, 0, 15, 18, 12, 6, 17, 20, 9, 12, 19],
             kind: MarkerKind::Unlinked,
             posterior: [
-                4.1365533924198554e-69,
-                0.004035842568531085,
-                1.0528746051192272e-8,
-                0.16990601077367662,
-                3.7613145989422476e-5,
-                0.8260205229830568,
+                3.727006503438167e-69,
+                0.005262481797470178,
+                1.0242592593205274e-8,
+                0.16921235371020693,
+                3.992037187284133e-5,
+                0.8254852338778574,
             ],
             further_copies: 0,
             numbers: [
-                8.173010539751214e-6,
-                0.1904027349499833,
-                0.33823663449552455,
-                0.055647767605225294,
-                0.9216072918473196,
-                0.6868931244060984,
+                7.495319054961504e-6,
+                0.2070832158194927,
+                0.3978687091455792,
+                0.0744462541512923,
+                0.8419606530456509,
+                0.5569951038250134,
             ],
         },
         Reference {
@@ -1567,21 +1835,21 @@ mod tests {
             other: [0; 12],
             kind: MarkerKind::YwOnly,
             posterior: [
-                0.8976178229679898,
-                0.03184377194992092,
-                7.443088885330893e-20,
-                0.05337667173898069,
-                7.834138233428208e-7,
-                0.017160949929285338,
+                0.6953297420974411,
+                0.11597241903360386,
+                6.557474263151509e-20,
+                0.17527569178092545,
+                7.150780839942867e-7,
+                0.013421432009945562,
             ],
             further_copies: 0,
             numbers: [
-                2.92503599031769e-16,
-                0.04624450722356412,
-                0.22706436478506742,
-                0.8898453204707317,
-                0.9340191178898968,
-                0.7120782125527856,
+                3.5289564612439507e-16,
+                0.0872273481855203,
+                0.24695033146072165,
+                0.8480596739362015,
+                0.8752828856641022,
+                0.655794256476916,
             ],
         },
         Reference {
@@ -1590,21 +1858,21 @@ mod tests {
             other: [50, 88, 70, 130, 75, 90, 60, 120, 150, 45, 110, 85],
             kind: MarkerKind::YwRepeat,
             posterior: [
-                6.749201567540617e-26,
-                1.6944517985363873e-9,
-                0.9549037981992755,
-                0.04001364170751097,
-                1.5487355035243503e-6,
-                0.005081009663258215,
+                2.3471105398188284e-25,
+                1.670293274352673e-9,
+                0.8311826918823809,
+                0.16483657899527482,
+                1.2131643080992079e-6,
+                0.003979514287742901,
             ],
             further_copies: 8,
             numbers: [
-                0.9999999982333433,
-                0.03356783326473136,
-                0.09545456095466004,
-                0.4335039606661134,
-                0.9323726444214341,
-                0.7088366738559485,
+                0.9999999979988898,
+                0.06881484519009155,
+                0.19988917799198894,
+                0.4350743183393501,
+                0.8657195158365147,
+                0.6257344552323889,
             ],
         },
         Reference {
@@ -1613,21 +1881,21 @@ mod tests {
             other: [7, 20, 0, 13, 9, 19, 7, 0, 16, 0, 22, 10],
             kind: MarkerKind::Unlinked,
             posterior: [
-                3.189776108929874e-48,
-                3.55479916080387e-8,
-                1.796507077797049e-15,
-                0.0006013572696810549,
-                0.00016883609971328654,
-                0.9992297710826122,
+                2.656535104255473e-48,
+                2.658072852839514e-8,
+                1.5936718001439797e-15,
+                0.0004600936262975802,
+                0.00013976393666828758,
+                0.9994001158563041,
             ],
             further_copies: 0,
             numbers: [
-                1.3303811998541313e-7,
-                0.472177278100881,
-                0.6749201088789422,
-                0.05895381783696811,
-                0.4104617057369097,
-                0.010113240072209177,
+                1.1891979180026664e-7,
+                0.4530186619660479,
+                0.6757757436144697,
+                0.09343067296484275,
+                0.4568007045787614,
+                0.11381898276250287,
             ],
         },
     ];
@@ -1644,6 +1912,7 @@ mod tests {
                 .map(|i| if males.contains(&i) { 0.95 } else { 0.05 })
                 .collect(),
             strata: vec![(0..5).collect(), (5..12).collect()],
+            strata_fst: 0.25,
         };
         let integration = Integration {
             frequency_nodes: 5,
@@ -1717,16 +1986,16 @@ mod tests {
             strata: (0..2)
                 .map(|s| (0..40).filter(|i| i % 2 == s).collect())
                 .collect(),
+            strata_fst: 0.01,
         }
     }
 
     fn model_of(cohort: &Cohort) -> CopyModel {
-        let largest = cohort.strata.iter().map(Vec::len).max().unwrap_or(0);
         CopyModel::new(
             ReadModel::copies_v1(),
             &CopyPriors::copies_v1(),
             cohort,
-            Integration::for_stratum_of(largest),
+            Integration::for_cohort(cohort),
         )
         .unwrap()
     }
@@ -1757,6 +2026,10 @@ mod tests {
             }
         };
         let x_copies = |i: usize| if male(i) { 1.0 } else { 2.0 };
+        // Sixty X without reads leave room for a rare version of the place, and
+        // for a rare carrier of the tag.
+        let rare = beta(0.5, 60.5) / beta(0.5, 0.5);
+        let without_reads = (1.0 + rare).powi(-2);
         type Copies<'a> = Box<dyn Fn(usize) -> f64 + 'a>;
         let cases: [(MarkerKind, u32, Copies, Copies); 6] = [
             (MarkerKind::YwOnly, 0, Box::new(on_y), Box::new(|_| 0.0)),
@@ -1787,7 +2060,13 @@ mod tests {
                 .unwrap();
             let (best, p) = fit.best();
             assert_eq!(best, kind, "{fit:?}");
-            assert!(p > 0.9, "{kind:?}: {fit:?}");
+            let least = if kind == MarkerKind::YwOnly {
+                without_reads
+            } else {
+                1.0
+            };
+            assert!(p > 0.9 * least, "{kind:?}: {fit:?}");
+            assert!(p < 1.05 * least, "{kind:?}: {fit:?}");
             assert_eq!(fit.further_copies, further_copies, "{kind:?}: {fit:?}");
             let total: f64 = fit.posterior.iter().sum();
             assert!((total - 1.0).abs() < 1e-9, "{kind:?}: {total}");
@@ -1824,6 +2103,31 @@ mod tests {
     }
 
     #[test]
+    fn shares_are_averages_over_strata_that_differ() {
+        // The tag is on every Y. Seven in ten X carry it in one stratum, none in
+        // the other one, and all other X have another version.
+        let cohort = Cohort {
+            strata_fst: 0.3,
+            ..forty()
+        };
+        let on_x = |i: usize| -> f64 {
+            match (i % 2, i < 20) {
+                (1, _) => 0.0,
+                (_, true) => [2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 0.0][i / 2],
+                (_, false) => f64::from(![22, 28, 34].contains(&i)),
+            }
+        };
+        let tag = reads(&cohort, |i| on_x(i) + f64::from(i >= 20));
+        let other = reads(&cohort, |i| if i < 20 { 2.0 } else { 1.0 } - on_x(i));
+        let fit = model_of(&cohort).fit(&tag, &other).unwrap();
+        assert_eq!(fit.best().0, MarkerKind::XzShared, "{fit:?}");
+        assert!((fit.xz_frequency - 21.0 / 60.0).abs() < 0.03, "{fit:?}");
+        assert!(fit.xz_upper95 > 0.4 && fit.xz_upper95 < 0.5, "{fit:?}");
+        assert!(fit.xz_silent < 0.06, "{fit:?}");
+        assert!(fit.yw_frequency > 0.9, "{fit:?}");
+    }
+
+    #[test]
     fn the_order_of_individuals_and_strata_does_not_matter() {
         let cohort = forty();
         let tag = reads(&cohort, |i| f64::from(i >= 20 || i % 9 == 0));
@@ -1840,6 +2144,7 @@ mod tests {
                 .rev()
                 .map(|members| (0..40).filter(|&at| members.contains(&order[at])).collect())
                 .collect(),
+            strata_fst: cohort.strata_fst,
         };
         let pick = |values: &[u32]| -> Vec<u32> { order.iter().map(|&i| values[i]).collect() };
         let second = model_of(&turned).fit(&pick(&tag), &pick(&other)).unwrap();
@@ -1858,7 +2163,7 @@ mod tests {
         assert_eq!(model.fit(&[0; 40], &[0; 40]), None);
 
         let build = |cohort: &Cohort, reads: ReadModel, priors: &CopyPriors| {
-            CopyModel::new(reads, priors, cohort, Integration::for_stratum_of(20)).err()
+            CopyModel::new(reads, priors, cohort, Integration::for_cohort(cohort)).err()
         };
         let (reads, priors) = (ReadModel::copies_v1(), CopyPriors::copies_v1());
         assert_eq!(build(&cohort, reads, &priors), None);
@@ -1873,6 +2178,11 @@ mod tests {
             ..cohort.clone()
         };
         assert!(build(&nobody, reads, &priors).is_some());
+        let unrelated = Cohort {
+            strata_fst: 1.0,
+            ..cohort.clone()
+        };
+        assert!(build(&unrelated, reads, &priors).is_some());
         let no_spread = ReadModel {
             share_spread: 0.0,
             ..reads

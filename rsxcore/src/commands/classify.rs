@@ -150,6 +150,10 @@ pub struct ClassifySummary {
     /// Number of places behind the comparison of two versions, zero for the
     /// default.
     pub version_pairs: usize,
+    /// `F_ST` between the strata. `None` with a single stratum.
+    pub strata_fst: Option<f64>,
+    /// Number of places behind this value, zero for the default.
+    pub strata_places: usize,
 }
 
 /// One line with the number of markers of each kind.
@@ -256,6 +260,8 @@ pub fn run_with_source<S: MarkerStream>(
         read_model: estimates.model,
         depth_tags: estimates.depth_tags,
         version_pairs: estimates.version_pairs,
+        strata_fst: (people.n_strata > 1).then_some(estimates.strata_fst),
+        strata_places: estimates.strata_places,
     };
     for row in &rows {
         match row.kind {
@@ -347,11 +353,12 @@ fn classify_markers<'a, S: MarkerStream>(
     let (of_common, of_pairs) = of_samples.split_at(common.len());
     let estimates = estimate_read_model(people, (&common, of_common), (&pairs, of_pairs));
 
+    let cohort = people.cohort(estimates.strata_fst);
     let model = CopyModel::new(
         estimates.model,
         &params.priors,
-        &people.cohort(),
-        people.integration(),
+        &cohort,
+        Integration::for_cohort(&cohort),
     )?;
     let loci = number_loci(chosen.len(), &found.links);
     let rows = map_all(chosen, |at, marker| {
@@ -662,16 +669,13 @@ impl People {
         strata
     }
 
-    fn cohort(&self) -> Cohort {
+    fn cohort(&self, strata_fst: f64) -> Cohort {
         Cohort {
             library_size: self.members.iter().map(|p| p.library_size).collect(),
             heterogametic: self.members.iter().map(|p| p.probability).collect(),
             strata: self.strata(),
+            strata_fst,
         }
-    }
-
-    fn integration(&self) -> Integration {
-        Integration::for_stratum_of(self.strata().iter().map(Vec::len).max().unwrap_or(0))
     }
 }
 
@@ -1005,7 +1009,13 @@ fn estimate_read_model(
         .map(|(tag, versions)| (tag.reads.as_slice(), versions.reads.as_slice()))
         .collect();
     let sizes: Vec<f64> = people.members.iter().map(|p| p.library_size).collect();
-    let estimates = Estimates::new(&single, &double, &sizes);
+    let estimates = Estimates::new(&single, &double, &sizes, &people.strata());
+    if people.n_strata > 1 && estimates.strata_places == 0 {
+        eprintln!(
+            "warning: classify: the sample has too few places that show how far the strata lie apart; F_ST is taken as {}",
+            estimates.strata_fst
+        );
+    }
     for (found, what) in [
         (estimates.depth_tags, "tags without another version"),
         (estimates.version_pairs, "places with two versions"),
@@ -1174,7 +1184,9 @@ fn settings(
     people: &People,
 ) -> String {
     let (reads, limits, priors) = (&summary.read_model, params.limits, &params.priors);
-    let integration = people.integration();
+    let cohort = people.cohort(summary.strata_fst.unwrap_or(0.0));
+    let integration = Integration::for_cohort(&cohort);
+    let strata_fst = summary.strata_fst.map(|fst| Cg(fst).to_string());
     let further: Vec<String> = priors.further_copies.iter().map(u32::to_string).collect();
     let correction = match params.correction {
         CorrectionMethod::Bonferroni => "bonferroni",
@@ -1216,6 +1228,8 @@ fn settings(
         ("background", Cg(reads.background).to_string()),
         ("version_pairs", summary.version_pairs.to_string()),
         ("errors_to_tag", Cg(reads.errors_to_tag).to_string()),
+        ("strata_fst", strata_fst.unwrap_or("NA".to_string())),
+        ("strata_places", summary.strata_places.to_string()),
         ("frequency_nodes", integration.frequency_nodes.to_string()),
         ("silent_nodes", integration.silent_nodes.to_string()),
     ];
@@ -1550,7 +1564,13 @@ mod tests {
         let recorded = |i: usize| sexes(if i < 3 { N - 1 } else { i });
         params.popmap_file_path =
             popmap(folder.path(), |i| format!("{}\tlake{}", recorded(i), i % 2));
-        run(&params).unwrap();
+        let summary = run(&params).unwrap();
+        // Individuals with even and odd numbers have the same frequencies.
+        assert!(
+            summary.strata_fst.is_some_and(|fst| fst < 0.05),
+            "{summary:?}"
+        );
+        assert!(summary.strata_places >= 50, "{summary:?}");
         let (settings, rows) = read(&params);
         assert!(settings.contains(";n_strata:2;"), "{settings}");
         let p = |rows: &HashMap<String, HashMap<String, String>>| -> f64 {
@@ -1566,14 +1586,17 @@ mod tests {
         params.sexcheck_file_path = Some(save(folder.path(), "sexcheck.tsv", &checked));
         run(&params).unwrap();
         let after = p(&read(&params).1);
-        assert!(after > before && after > 0.95, "{before} and {after}");
+        // Sixty X with another version leave room for a rare one with the tag, so
+        // no table of this size gives more than 0.93.
+        assert!(after > before && after > 0.92, "{before} and {after}");
 
         // A separate file with strata replaces the third column.
         let one: String = (0..N).map(|i| format!("i{i}\tlake\n")).collect();
         params.strata_file_path = Some(save(folder.path(), "strata.tsv", &one));
-        run(&params).unwrap();
+        assert_eq!(run(&params).unwrap().strata_fst, None);
         let (settings, _) = read(&params);
         assert!(settings.contains(";n_strata:1;"), "{settings}");
+        assert!(settings.contains(";strata_fst:NA;"), "{settings}");
 
         params.sexcheck_file_path = Some(save(folder.path(), "sexcheck.tsv", "Sample\tStatus\n"));
         let error = run(&params).unwrap_err().to_string();
