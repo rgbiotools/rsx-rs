@@ -59,6 +59,8 @@ const REAL_VERSION: f64 = 0.02;
 const SHOWN: (u32, f64) = (2, 0.02);
 /// Reads of a marker in the individuals whose share of it is reported.
 const CARRIER_READS: u32 = 5;
+/// Reads of one copy in an average library, enough to see every copy.
+const PERFECT_READS: f64 = 30.0;
 
 /// Arguments for `classify`.
 #[derive(Clone, Debug)]
@@ -154,6 +156,10 @@ pub struct ClassifySummary {
     pub strata_fst: Option<f64>,
     /// Number of places behind this value, zero for the default.
     pub strata_places: usize,
+    /// Largest probabilities of [`MarkerKind::YwOnly`] and
+    /// [`MarkerKind::YwVersion`] that these individuals allow, for a marker that
+    /// every Y carries and no X. `None` without a marker to classify.
+    pub highest: Option<[f64; 2]>,
 }
 
 /// One line with the number of markers of each kind.
@@ -245,12 +251,28 @@ pub fn run_with_source<S: MarkerStream>(
     let heterogametic = heterogametic_group(&chosen, &groups, &params.heterogametic)?;
     let mut people = People::new(source, popmap, strata, &groups, heterogametic, params)?;
 
-    let (estimates, rows) = if chosen.is_empty() {
+    let Classified {
+        estimates,
+        highest,
+        rows,
+    } = if chosen.is_empty() {
         eprintln!("warning: classify: no marker passes the association test");
-        (Estimates::none(), Vec::new())
+        Classified {
+            estimates: Estimates::none(),
+            highest: None,
+            rows: Vec::new(),
+        }
     } else {
         classify_markers(source, &mut people, &chosen, params)?
     };
+    if let Some([highest, _]) = highest
+        && highest < params.min_posterior
+    {
+        eprintln!(
+            "warning: classify: with these individuals the probability of YW-only stays below {}, at about {highest:.2} for the clearest marker; individuals of more populations raise it",
+            params.min_posterior
+        );
+    }
     let mut summary = ClassifySummary {
         heterogametic: heterogametic.to_string(),
         n_individuals: people.members.len(),
@@ -262,6 +284,7 @@ pub fn run_with_source<S: MarkerStream>(
         version_pairs: estimates.version_pairs,
         strata_fst: (people.n_strata > 1).then_some(estimates.strata_fst),
         strata_places: estimates.strata_places,
+        highest,
     };
     for row in &rows {
         match row.kind {
@@ -327,13 +350,21 @@ fn heterogametic_group<'a>(
     Ok(both[usize::from(in_second > in_first)])
 }
 
+/// What passes 3 and 4 give.
+struct Classified<'a> {
+    estimates: Estimates,
+    /// See [`ClassifySummary::highest`].
+    highest: Option<[f64; 2]>,
+    rows: Vec<Row<'a>>,
+}
+
 /// Passes 3 and 4, and the model for every chosen marker.
 fn classify_markers<'a, S: MarkerStream>(
     source: &S,
     people: &mut People,
     chosen: &'a [Chosen],
     params: &ClassifyParams,
-) -> Result<(Estimates, Vec<Row<'a>>), Box<dyn std::error::Error>> {
+) -> Result<Classified<'a>, Box<dyn std::error::Error>> {
     log::info!("classify pass 3: sampling tags for the model of the reads");
     let Samples { common, pairs } = draw_samples(source, people)?;
     let (mut common, mut pairs) = (common.sorted(), pairs.sorted());
@@ -374,7 +405,36 @@ fn classify_markers<'a, S: MarkerStream>(
             params,
         )
     });
-    Ok((estimates, rows))
+    Ok(Classified {
+        estimates,
+        highest: Some(highest_probabilities(&model, people)),
+        rows,
+    })
+}
+
+/// Largest probabilities of "YW-only" and "YW-version" that the individuals
+/// allow. Every Y carries the perfect marker and no X does, and in the second
+/// case every X shows another version. What is missing to 1 is the chance that
+/// some X in the populations carry the marker and none of them was sampled.
+fn highest_probabilities(model: &CopyModel, people: &People) -> [f64; 2] {
+    let reads = |copies: fn(f64) -> f64| -> Vec<u32> {
+        (people.members.iter())
+            .map(|person| {
+                let y = f64::from(u8::from(person.probability > 0.5));
+                (PERFECT_READS * person.library_size * copies(y)).round() as u32
+            })
+            .collect()
+    };
+    let tag = reads(|y| y);
+    [
+        (MarkerKind::YwOnly, reads(|_| 0.0)),
+        (MarkerKind::YwVersion, reads(|y| 2.0 - y)),
+    ]
+    .map(|(kind, other)| {
+        model
+            .fit(&tag, &other)
+            .map_or(0.0, |fit| fit.posterior[kind as usize])
+    })
 }
 
 /// Call `f` for every item, in parallel when possible. Results keep the order.
@@ -1186,7 +1246,7 @@ fn settings(
     let (reads, limits, priors) = (&summary.read_model, params.limits, &params.priors);
     let cohort = people.cohort(summary.strata_fst.unwrap_or(0.0));
     let integration = Integration::for_cohort(&cohort);
-    let strata_fst = summary.strata_fst.map(|fst| Cg(fst).to_string());
+    let known = |value: Option<f64>| value.map_or("NA".to_string(), |value| Cg(value).to_string());
     let further: Vec<String> = priors.further_copies.iter().map(u32::to_string).collect();
     let correction = match params.correction {
         CorrectionMethod::Bonferroni => "bonferroni",
@@ -1214,6 +1274,14 @@ fn settings(
         ("single_place_prior", Cg(priors.single_place).to_string()),
         ("copies_elsewhere", further.join(",")),
         ("min_posterior", Cg(params.min_posterior).to_string()),
+        (
+            "highest_yw_only",
+            known(summary.highest.map(|both| both[0])),
+        ),
+        (
+            "highest_yw_version",
+            known(summary.highest.map(|both| both[1])),
+        ),
         ("max_differences", limits.max_differences.to_string()),
         ("max_gap", limits.max_gap.to_string()),
         (
@@ -1228,7 +1296,7 @@ fn settings(
         ("background", Cg(reads.background).to_string()),
         ("version_pairs", summary.version_pairs.to_string()),
         ("errors_to_tag", Cg(reads.errors_to_tag).to_string()),
-        ("strata_fst", strata_fst.unwrap_or("NA".to_string())),
+        ("strata_fst", known(summary.strata_fst)),
         ("strata_places", summary.strata_places.to_string()),
         ("frequency_nodes", integration.frequency_nodes.to_string()),
         ("silent_nodes", integration.silent_nodes.to_string()),
@@ -1464,8 +1532,29 @@ mod tests {
         assert!(summary.version_pairs >= 50, "{summary:?}");
         let shape = summary.read_model.depth_shape;
         assert!((shape - 3.0).abs() < 0.6, "{summary:?}");
+        // With n X chromosomes, B(1/2, n + 1/2) / B(1/2, 1/2) is the weight of a
+        // version that some X have and none of the sampled ones shows. It counts
+        // for the marker, and for a silent X once more. Here n is 60.
+        let unseen = (1..=60).fold(1.0, |a, n| a * (f64::from(n) - 0.5) / f64::from(n));
+        let highest = summary.highest.unwrap();
+        for (found, expected) in highest
+            .iter()
+            .zip([1.0 / (1.0 + unseen).powi(2), 1.0 / (1.0 + unseen)])
+        {
+            assert!(
+                (found / expected - 1.0).abs() < 0.02,
+                "{found} and {expected}"
+            );
+        }
 
         let (settings, rows) = read(&params);
+        for (marker, kind, highest) in [
+            ("only", "P_YW-only", highest[0]),
+            ("version", "P_YW-version", highest[1]),
+        ] {
+            let p: f64 = rows[marker][kind].parse().unwrap();
+            assert!(p < highest + 0.005, "{marker}: {p} and {highest}");
+        }
         assert!(settings.starts_with("#source:rsx-classify;min_depth:2;"));
         assert!(settings.contains(";correction:bonferroni;test:chisq;n_markers:219;"));
         assert_eq!(rows.len(), 5);
@@ -1609,6 +1698,7 @@ mod tests {
         let params = params(folder.path(), &Table::new(15));
         let summary = run(&params).unwrap();
         assert_eq!((summary.kinds, summary.unresolved), ([0; 6], 0));
+        assert_eq!(summary.highest, None);
         assert!(read(&params).1.is_empty());
     }
 
