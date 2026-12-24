@@ -17,6 +17,25 @@ All notable changes to rsx-rs are documented here.
   same sequence, and the column tells such a place from one with the marker
   itself. The comment line counts the markers without a difference
   (`n_identical`).
+- **`classify` (`rsxcore/src/commands/classify.rs`, `copy_model.rs`,
+  `versions.rs`, `read_model.rs`)**: tells what kind of marker each sex-linked
+  marker is. `signif` shows that one sex has a marker more often. `classify`
+  finds the other versions of the same sequence in the depth table and gives the
+  posterior probability that the marker is on the Y (or W) and the X (or Z)
+  gives no reads there (`YW-only`), is the version that the Y has of a sequence
+  on the X (`YW-version`), is one version of a repeat (`YW-repeat`), is on some
+  X as well (`XZ-shared`), is linked to the X (`XZ-linked`), or is not linked to
+  sex (`unlinked`). A marker without a clear answer is `unresolved`. The model
+  takes the scatter of the reads, stray reads and sequencing errors from the
+  table, allows for wrong labels of sex (`--label-error`, `--sexcheck`) and for
+  populations that differ (`--strata`), and states how sure the panel can be at
+  best (`highest_yw_only`, `highest_yw_version`). It is also the MCP tool
+  `rsx_run_classify`. The page "Kinds of Sex-Linked Markers" explains the model,
+  and `scripts/classify_calibration.py` compares the stated probabilities with
+  simulated tables.
+- **`sexcheck` writes `One_Copy_Rate` (`rsxcore/src/commands/sexcheck.rs`)**: how
+  often the reads of an individual show a sequence of which it has one copy. The
+  comment line states the number of common markers behind it (`n_common_tags`).
 
 ### Fixed
 - **`map` on a table from `signif` or `subset` (`rsxcore/src/commands/map.rs`)**:
@@ -26,6 +45,20 @@ All notable changes to rsx-rs are documented here.
   chosen from 400,000 were corrected for 100 tests.
 - **Help of `map`**: the markers file is a depth table. The help also named
   FASTA, which `map` does not read.
+- **`sexcheck` for individuals with few reads (`rsxcore/src/commands/sexcheck.rs`)**:
+  an absent marker counts as much as the reads of the individual allow. It
+  counted in full before, so a male with few reads was called female with a
+  probability near 1.
+- **`cmh --strata` with a population map of three columns
+  (`rsxcore/src/commands/cmh.rs`)**: the separate file replaces the third column.
+  Every line of the map was skipped before, and the command ended with "Found 0
+  group(s)".
+- **Numbers below 1e-307 in the output tables (`rsxcore/src/stats.rs`)**: they
+  were written as `infe-316`. A number that rounds up to the next power of ten
+  has the right exponent now.
+- **Documentation of the output columns**: the tables of `dosage`, `cmh`,
+  `assoc`, `sexcheck`, `windows`, `alleles`, and `discover` name the columns that
+  the commands write.
 
 ## [0.4.2] - 2026-12-14
 
