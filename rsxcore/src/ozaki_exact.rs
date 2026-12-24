@@ -17,7 +17,7 @@ use crate::stats::BayesFactorModel;
 /// Largest positive integer prior accepted by the exact Bayes factor.
 /// Every integer in `1..=4096` is an exact `f64`, and RAD-seq Beta priors sit
 /// far below this cutoff. Non-integers, including a Jeffreys prior, return
-/// [`None`] so the caller keeps the `lgamma` kernel.
+/// [`None`] so the caller keeps the floating-point kernel.
 pub const MAX_INTEGER_PRIOR: u64 = 4096;
 
 /// A count vector could not be merged.
@@ -835,8 +835,8 @@ fn bayes_ratio(
 /// Returns [`None`] when a prior is not such an integer or a count exceeds its
 /// margin. The uniform `Beta(1, 1)` case is the binomial form
 /// `(N+1)/((n1+1)(n2+1)) * C(N, K)/(C(n1, k1) C(n2, k2))`, which is the
-/// marginal the `lgamma` kernel computes (the binomial coefficient of the
-/// likelihood is not part of that marginal).
+/// marginal the floating-point kernel computes (the binomial coefficient of
+/// the likelihood is not part of that marginal).
 #[must_use]
 pub fn bayes_factor_integer_prior(
     n_g1: u32,

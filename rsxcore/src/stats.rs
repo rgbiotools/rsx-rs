@@ -1111,7 +1111,8 @@ fn gamma_q(a: f64, x: f64) -> f64 {
     }
     if x < a + 1.0 {
         // Series representation for P(a, x), accumulated with compensated Sum2, then Q = 1 - P.
-        // Because x < a + 1, P(a, x) <= 0.632 (for a >= 1), so 1 - P avoids tail cancellation.
+        // chi2_sf calls this with a >= 3/2, where x < a + 1 keeps P(a, x) below 0.83. The
+        // subtraction 1 - P then loses less than three bits.
         let mut ap = a;
         let mut term = 1.0 / a;
         let mut sum = crate::eft::Sum2::from_value(term);
