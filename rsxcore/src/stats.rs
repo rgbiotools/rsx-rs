@@ -1109,6 +1109,8 @@ fn gamma_q(a: f64, x: f64) -> f64 {
     if x <= 0.0 {
         return 1.0;
     }
+    // The series takes the most terms at x = a + 1, where it needs about 8 sqrt(a) of them.
+    let most_terms = 400 + (20.0 * a.sqrt()) as u32;
     if x < a + 1.0 {
         // Series representation for P(a, x), accumulated with compensated Sum2, then Q = 1 - P.
         // chi2_sf calls this with a >= 3/2, where x < a + 1 keeps P(a, x) below 0.83. The
@@ -1116,7 +1118,7 @@ fn gamma_q(a: f64, x: f64) -> f64 {
         let mut ap = a;
         let mut term = 1.0 / a;
         let mut sum = crate::eft::Sum2::from_value(term);
-        for _ in 0..400 {
+        for _ in 0..most_terms {
             ap += 1.0;
             term *= x / ap;
             sum.add(term);
@@ -1133,7 +1135,7 @@ fn gamma_q(a: f64, x: f64) -> f64 {
         let mut c = 1.0 / fpmin;
         let mut d = 1.0 / b;
         let mut h = d;
-        for i in 1..=400 {
+        for i in 1..=most_terms {
             let an = -(i as f64) * (i as f64 - a);
             b += 2.0;
             d = an * d + b;
@@ -2333,6 +2335,21 @@ mod tests {
         // df=10: 18.307038 -> 0.05
         assert!((chi2_sf(18.307038, 10) - 0.05).abs() < 1e-5);
         assert_eq!(chi2_sf(0.0, 4), 1.0);
+        // Many degrees of freedom, below and above x = df + 2, where the sums take the
+        // most terms. The values have 40 digits before they are rounded.
+        for (x, df, exact) in [
+            (40_000.0, 40_000, 0.49905968376625065),
+            (40_003.0, 40_000, 0.4948285175203096),
+            (200_000.0, 200_000, 0.4995794778896348),
+            (2_000_000.0, 2_000_000, 0.4998670192391274),
+            (2_000_003.0, 2_000_000, 0.49926860654160715),
+        ] {
+            let relative = (chi2_sf(x, df) / exact - 1.0).abs();
+            assert!(
+                relative < 5e-9,
+                "df {df}, x {x}: relative error {relative:e}"
+            );
+        }
     }
 
     #[test]

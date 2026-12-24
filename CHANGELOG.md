@@ -74,6 +74,11 @@ All notable changes to rsx-rs are documented here.
   (`rsxcore/src/commands/cmh.rs`)**: the separate file replaces the third column.
   Every line of the map was skipped before, and the command ended with "Found 0
   group(s)".
+- **`Fisher_P` of `windows` for windows with many markers
+  (`rsxcore/src/stats.rs`)**: the incomplete gamma function adds up its series to
+  the end. It stopped after 400 terms, so a window with 20,000 markers could have
+  0.501 instead of 0.499, and one with 100,000 markers 0.602 instead of 0.500. Up
+  to 2,000 markers in a window the values are the same as before.
 - **Numbers below 1e-307 in the output tables (`rsxcore/src/stats.rs`)**: they
   were written as `infe-316`. A number that rounds up to the next power of ten
   has the right exponent now.
