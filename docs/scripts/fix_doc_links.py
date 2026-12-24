@@ -42,7 +42,7 @@ def fix_rust_text(text: str) -> str:
         # Rustdoc can emit one or two backticks on either side of code
         # that contains angle brackets. Keep links and roles as they are.
         line = re.sub(
-            r"(?<![`:\\])`{1,2}([^`\n]+)`{1,2}(?![`_])", r"``\1``", line
+            r"(?<![\w`:\\])`{1,2}([^`\n]+)`{1,2}(?![\w`])", r"``\1``", line
         )
         line = re.sub(r"\\\((.+?)\\\)", r":math:`\1`", line)
         line = re.sub(r"(?<!`)\|([a-zA-Z])\|(?= <= )", r":math:`|\1|`", line)
@@ -58,13 +58,13 @@ def main() -> int:
         return 1
     n = 0
     for path in sorted(ROOT.rglob("*.rst")):
-        if "/xml/" in path.as_posix():
+        if "crates/" in path.as_posix() or "/xml/" in path.as_posix():
             continue
         if path.name.startswith("group__") or path.name.startswith("struct_"):
             continue
         # still fix api/ for author/escape issues
         orig = path.read_text(encoding="utf-8")
-        new = fix_rust_text(orig) if path.is_relative_to(ROOT / "crates") else fix_text(orig)
+        new = fix_text(orig)
         if new != orig:
             path.write_text(new, encoding="utf-8")
             n += 1
