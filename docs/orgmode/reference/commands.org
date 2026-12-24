@@ -395,7 +395,7 @@ and all individuals count the same, when the table has fewer than 50 such tags.
 
 The markers of a sex chromosome are inherited together, so they are not independent
 observations. A posterior close to 0 or 1 states the direction, not the number of
-nines. =rsx classify --sexcheck= limits it by =--label-error= for this reason.
+nines. =rsx classify --sexcheck= limits it by =--sexcheck-error= for this reason.
 
 * windows
 
@@ -446,7 +446,8 @@ X has too, or a version that some X carry as well.
 rsx classify -t <table.tsv> -p <popmap.tsv> -o <kinds.tsv> [-d 1] [-G M,F] \
   [--strata <strata.tsv>] [--sexcheck <sexcheck.tsv>] [--markers <signif.tsv>] \
   [--heterogametic M] [-S 0.05] [--correction bonferroni] [--test chisq] \
-  [--max-differences 5] [--max-gap 15] [--label-error 0.05] [--min-posterior 0.8]
+  [--max-differences 5] [--max-gap 15] [--label-error 0.05] [--sexcheck-error 0.01] \
+  [--min-posterior 0.8]
 #+end_src
 
 | Flag | Default | Description |
@@ -454,7 +455,7 @@ rsx classify -t <table.tsv> -p <popmap.tsv> -o <kinds.tsv> [-d 1] [-G M,F] \
 | =-t=, =--markers-table= | | Depth table from =process=, with /all/ tags. The other versions of a marker are looked up in it, so a table from =signif= or =subset= does not work |
 | =-p=, =--popmap= | | 2-col =individual\tgroup= or 3-col =individual\tgroup\tstratum= |
 | =--strata= | | Separate 2-col =individual\tstratum= TSV. Give strata whenever the individuals come from several populations |
-| =--sexcheck= | | Output of =rsx sexcheck=, whose posterior replaces the reported group |
+| =--sexcheck= | | Output of =rsx sexcheck=, whose posterior replaces the reported group. An individual without a result keeps the reported one |
 | =--markers= | | Classify the markers of this file (column =id=, =Marker_id= or the first one) instead of those that pass the test |
 | =-d=, =--min-depth= | 1 | Depth at which an individual counts as a carrier in the association test. The classification uses every read |
 | =--heterogametic= | most markers | Group with two different sex chromosomes: the males for XY, the females for ZW |
@@ -464,6 +465,7 @@ rsx classify -t <table.tsv> -p <popmap.tsv> -o <kinds.tsv> [-d 1] [-G M,F] \
 | =--max-differences= | 5 | Most substitutions between two versions of a sequence |
 | =--max-gap= | 15 | Longest gap between two versions in bases, 0 for none |
 | =--label-error= | 0.05 | Probability that a reported group is wrong. It must not be smaller than the true share |
+| =--sexcheck-error= | 0.01 | Probability that a group from the =--sexcheck= table is wrong. It replaces =--label-error= for the individuals in that table |
 | =--prior-probability= | 0.01 | Prior probability that a marker is sex-linked |
 | =--min-posterior= | 0.8 | Smallest posterior probability with which a kind is named |
 

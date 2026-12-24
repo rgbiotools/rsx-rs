@@ -79,7 +79,9 @@ another version, or nothing that gives reads.
   of one version into another. The table itself gives the size of all these
   effects, and the first line of the output states them.
 - The reported sex may be wrong, with the probability =--label-error=. A single
-  female with the marker is weak evidence that some X carry it.
+  female with the marker is then weak evidence that some X carry it. It is strong
+  evidence once =rsx sexcheck= has confirmed that she is a female, and
+  =--sexcheck-error= states how sure that is.
 - Other versions may have up to 256 further copies elsewhere in the genome.
 - Individuals can come from several populations, whose frequencies are related but
   not the same.
@@ -126,11 +128,15 @@ the panel allows into the first line of the output (=highest_yw_only=,
   a third column of the population map or with =--strata=. Without strata all
   individuals count as one population, and the probabilities are too high: in one
   panel of four lakes the limit for =YW-only= was 0.92 without and 0.78 with them.
-- *Wrong labels.* =--label-error= must not be smaller than the share of wrong
-  labels. A male that is recorded as a female looks like a female that carries the
-  marker, and with a label error that is too small, markers of the Y become
-  =XZ-shared=. =rsx sexcheck= finds wrong labels, and =--sexcheck= passes its
-  probabilities on.
+- *Wrong labels.* A male that is recorded as a female looks like a female that carries
+  the marker. With a =--label-error= below the share of wrong labels, markers of the Y
+  become =XZ-shared=. With a high one, the few females that do carry a marker pass for
+  wrong labels. =rsx sexcheck= settles both: it finds the sex chromosomes of each
+  individual from all sex-linked markers at once, and =--sexcheck= passes the result
+  on. This result is wrong less often than a reported sex, so it has its own limit,
+  =--sexcheck-error= (0.01). Individuals without a result keep the reported sex and
+  =--label-error= (0.05). *Use =--sexcheck= whenever the table has enough linked markers
+  for it.*
 
 #+begin_src bash
 rsx sexcheck -t markers.tsv -p popmap.tsv -o sexcheck.tsv -G M,F -d 5
@@ -163,7 +169,10 @@ A =YW-only= marker without a place there is a candidate for sequence that only t
 has. One with a place says that the X has the sequence and gives no reads of it, for
 example because a cut site is missing. The second case is common while a Y is young:
 in one panel of 147 brown trout, seven markers were most likely =YW-only=, and all
-seven had a place in the genomes of two females.
+seven had a place in the genomes of two females. With a fifth population (169 fish)
+four of the seven reached the limit and were named =YW-only=, at 0.80 to 0.81. In both
+genomes one of the four has the same bases between cut sites at another distance, one
+lacks a cut site, and two have a version that differs by more than the search allows.
 
 * How often it is right
 
@@ -201,6 +210,21 @@ second set had a stated probability of 0.888 and were right in 0.848.
   2481 places that had none.
 - All markers of one table share the same wrong labels, so that they are not
   independent.
+
+With =--sexcheck= the same tables give more right answers. In each set =sexcheck= found
+all 33 wrong labels among the 864 individuals and called no right one wrong.
+
+| Stated probability | First set: markers | Stated | Right | Second set: markers | Stated | Right |
+|--------------------+--------------------+--------+-------+---------------------+--------+-------|
+| 0.5 to 0.8         |                 48 |   0.70 |  0.56 |                  58 |   0.68 |  0.60 |
+| 0.8 to 0.9         |                478 |   0.87 |  0.86 |                 529 |   0.85 |  0.80 |
+| 0.9 to 0.95        |                928 |   0.93 |  0.93 |                 936 |   0.91 |  0.89 |
+| 0.95 to 0.99       |                 11 |   0.98 |  1.00 |                   9 |   0.98 |  0.78 |
+| 0.99 to 1          |                322 |   1.00 |  1.00 |                 294 |   1.00 |  0.99 |
+| all markers        |               1787 |  0.918 | 0.917 |                1826 |  0.901 | 0.872 |
+
+The main error stays: 21 % of the =XZ-shared= markers in the first set and 33 % in the
+second look like markers of the Y, because no sampled X has them.
 
 The search for other versions was checked against real sequences. For 72 of 110
 markers of the trout panel, a genome of a female shows another version that is also in
