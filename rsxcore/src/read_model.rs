@@ -18,6 +18,11 @@
 
 use crate::copy_model::ReadModel;
 
+/// Shares of the individuals that carry a tag which shows how deep each of them
+/// was sequenced. The first share that enough tags reach is used.
+pub(crate) const COMMON: [f64; 3] = [0.95, 0.8, 0.5];
+/// Fewest of these tags.
+pub(crate) const MIN_COMMON_TAGS: usize = 50;
 /// Fewest tags or places for an estimate.
 const MIN_ESTIMATES: usize = 30;
 /// Fewest reads of a tag, averaged over the individuals, for the depth.

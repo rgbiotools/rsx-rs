@@ -29,8 +29,8 @@ use crate::copy_model::{
 use crate::marker::Marker;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
-use crate::read_model::{Estimates, TagAndOthers, library_sizes};
-use crate::source::MarkerStream;
+use crate::read_model::{COMMON, Estimates, MIN_COMMON_TAGS, TagAndOthers, library_sizes};
+use crate::source::{MarkerStream, fold_markers};
 use crate::stats::{self, Cg};
 use crate::test_method::{AssociationLattice, CorrectionMethod, TestMethod};
 use crate::versions::{VersionDifference, VersionIndex, VersionLimits};
@@ -40,11 +40,6 @@ use std::fmt::{self, Display};
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-/// Shares of the individuals that carry a tag for the library sizes. The first
-/// one that enough tags reach is used.
-const COMMON: [f64; 3] = [0.95, 0.8, 0.5];
-/// Fewest tags for the library sizes.
-const MIN_COMMON_TAGS: usize = 50;
 /// Tags in the sample for library sizes and the spread of the depth.
 const COMMON_SAMPLE: usize = 2_000;
 /// Tags in the sample for places with two versions.
@@ -459,26 +454,6 @@ fn map_all<'a, T: Sync, U: Send>(
             .enumerate()
             .map(|(at, item)| f(at, item))
             .collect()
-    }
-}
-
-/// Fold over all markers, in parallel when possible.
-fn fold_markers<S: MarkerStream, A: Send + Sync + Clone>(
-    source: &S,
-    init: A,
-    fold: impl Fn(&mut A, &Marker) + Send + Sync + Clone,
-    merge: impl Fn(A, A) -> A + Send + Sync,
-) -> std::io::Result<A> {
-    #[cfg(feature = "parallel")]
-    {
-        source.par_fold_reduce(init, fold, merge)
-    }
-    #[cfg(not(feature = "parallel"))]
-    {
-        let _ = merge;
-        let mut all = init;
-        source.for_each(|marker| fold(&mut all, marker))?;
-        Ok(all)
     }
 }
 
