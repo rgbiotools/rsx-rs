@@ -922,12 +922,12 @@ impl<'a> Lattice<'a> {
         depth * self.biases.len() + bias
     }
 
-    fn nodes(&self) -> impl Iterator<Item = Node> + use<> {
+    fn nodes(&self) -> impl Iterator<Item = Node> {
         let n_bias = self.biases.len();
         (0..self.n_depth).flat_map(move |depth| (0..n_bias).map(move |bias| (depth, bias)))
     }
 
-    fn neighbours(&self, (depth, bias): Node) -> impl Iterator<Item = Node> + use<> {
+    fn neighbours(&self, (depth, bias): Node) -> impl Iterator<Item = Node> {
         let (n_depth, n_bias) = (self.n_depth, self.biases.len());
         [
             (depth.wrapping_sub(1), bias),
@@ -1225,7 +1225,7 @@ impl Grid {
     }
 
     /// Points of the grid at which neither a version nor silence is excluded.
-    fn inner(&self) -> impl Iterator<Item = usize> + use<> {
+    fn inner(&self) -> impl Iterator<Item = usize> {
         let (tags, silent) = (self.tag_scatter.centres, self.silent_scatter.centres);
         (1..=tags).flat_map(move |j| (1..=silent).map(move |m| j * (silent + 2) + m))
     }
