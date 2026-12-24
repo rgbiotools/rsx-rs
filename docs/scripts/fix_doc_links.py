@@ -33,7 +33,7 @@ def fix_text(t: str) -> str:
 
 
 def fix_rust_text(text: str) -> str:
-    """Keep Rust literals, inline math and numbered lists intact in reST."""
+    """Keep Rust literals, inline math and lists intact in reST."""
     lines = []
     for line in text.splitlines(keepends=True):
         if line.lstrip().startswith((":layout:", ".. ")):
@@ -46,7 +46,12 @@ def fix_rust_text(text: str) -> str:
         )
         line = re.sub(r"\\\((.+?)\\\)", r":math:`\1`", line)
         line = re.sub(r"(?<!`)\|([a-zA-Z])\|(?= <= )", r":math:`|\1|`", line)
-        if re.match(r"^\s*1\.\s", line) and lines and lines[-1].strip():
+        if (
+            re.match(r"^\s*(?:1\.|-)\s", line)
+            and lines
+            and lines[-1].strip()
+            and not re.match(r"^\s*-\s", lines[-1])
+        ):
             lines.append("\n")
         lines.append(line)
     return "".join(lines)
