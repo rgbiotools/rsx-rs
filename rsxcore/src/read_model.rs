@@ -113,8 +113,9 @@ impl Estimates {
         self.version_pairs = places.len();
         self.model.share_spread = spread.clamp(1e-4, 0.5);
         self.model.bias_sd = bias.max(4e-4).sqrt();
-        // Individuals without a version have two copies of the other one.
-        self.model.background = (2.0 * background).clamp(1e-4, 0.5);
+        // Individuals without the version have two copies of the other one, and
+        // sequencing errors turn some of their reads into it.
+        self.model.background = (2.0 * (background - self.model.errors_to_tag)).clamp(1e-4, 0.5);
     }
 }
 
@@ -128,7 +129,9 @@ struct TwoVersions {
     /// Intraclass correlation of these reads.
     spread: f64,
     log_ratio: f64,
-    /// Share of a version among the reads of individuals without it.
+    /// Share of the first version among the reads of individuals without it. The
+    /// second one can stand for several versions, some of them sequencing errors
+    /// of the first, so its reads tell less.
     background: f64,
 }
 
@@ -149,8 +152,10 @@ impl TwoVersions {
                 both.push((a, n));
             } else if a.min(b) <= ABSENT * n {
                 homozygotes[usize::from(a < b)] += 1;
-                absent += a.min(b);
-                present += n;
+                if a < b {
+                    absent += a;
+                    present += n;
+                }
             }
         }
         if 2 * covered < first.len()
@@ -266,7 +271,8 @@ mod tests {
 
     /// Places with two equally common versions. The share of the first one in
     /// heterozygotes has an intraclass correlation of 1/41 and a log ratio of
-    /// `bias` or `-bias`. Individuals without a version have 0.4 % of its reads.
+    /// `bias` or `-bias`. Individuals without the first version have 0.4 % of its
+    /// reads. Two reads of it in a hundred count for the second one.
     fn double(random: &mut Random, n: usize, bias: f64) -> Vec<(Vec<u32>, Vec<u32>)> {
         let sizes = sizes();
         (0..n)
@@ -283,7 +289,7 @@ mod tests {
                                 let (a, b) = (random.gamma(20) * odds, random.gamma(20));
                                 a / (a + b)
                             }
-                            _ => 0.996,
+                            _ => 0.98,
                         };
                         (
                             random.poisson(depth * share),
@@ -329,7 +335,8 @@ mod tests {
         assert_near(model.errors_from_tag, 0.02, 0.001, "errors");
         assert_near(model.share_spread, 1.0 / 41.0, 0.003, "spread");
         assert_near(model.bias_sd, 0.2, 0.02, "bias");
-        assert_near(model.background, 0.008, 0.001, "background");
+        let background = 2.0 * (0.004 - model.errors_to_tag);
+        assert_near(model.background, background, 0.001, "background");
         assert_eq!(model.errors_to_tag, ReadModel::copies_v1().errors_to_tag);
         model.validate().unwrap();
     }
