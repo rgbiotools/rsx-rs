@@ -12,52 +12,34 @@ pub struct Cg(pub f64);
 
 impl fmt::Display for Cg {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // %g with 6 significant digits, strip trailing zeros.
-        // Exponent computed safely to avoid log10() floor off-by-one on
-        // powers of 10 and values near them (common fp hazard).
         let val = self.0;
         if val == 0.0 {
             return write!(f, "0");
         }
-        let abs = val.abs();
-        let exp = safe_float_exponent(abs);
-        if (-4..6).contains(&exp) {
-            // Fixed notation
-            let precision = (5 - exp).max(0) as usize;
-            let formatted = format!("{:.*}", precision, val);
-            if formatted.contains('.') {
-                let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-                write!(f, "{trimmed}")
-            } else {
-                write!(f, "{formatted}")
-            }
+        // The conversion to six digits gives the exponent, because rounding can
+        // raise it. Dividing by a power of ten would fail below 1e-307, where
+        // that power is no normal number.
+        let scientific = format!("{val:.5e}");
+        let Some((mantissa, exponent)) = scientific.split_once('e') else {
+            return write!(f, "{val}"); // NaN or infinite
+        };
+        let exponent: i32 = exponent.parse().map_err(|_| fmt::Error)?;
+        if (-4..6).contains(&exponent) {
+            let precision = (5 - exponent) as usize;
+            write!(f, "{}", trim_zeros(&format!("{val:.precision$}")))
         } else {
-            // Scientific notation
-            let mantissa = val / 10f64.powi(exp);
-            let formatted = format!("{:.5}", mantissa);
-            let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-            write!(f, "{trimmed}e{exp:+03}")
+            write!(f, "{}e{exponent:+03}", trim_zeros(mantissa))
         }
     }
 }
 
-/// Robust base-10 exponent for %g-style formatting.
-/// Uses log10 + explicit boundary check/adjustment to handle
-/// cases where f64 log10(10^k) != k exactly.
-#[inline]
-fn safe_float_exponent(abs: f64) -> i32 {
-    if abs == 0.0 || !abs.is_finite() {
-        return 0;
+/// `number` without the zeros that end its decimal places.
+fn trim_zeros(number: &str) -> &str {
+    if number.contains('.') {
+        number.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        number
     }
-    let mut e = abs.log10().floor() as i32;
-    // Verify 10^e <= abs < 10^(e+1), adjust for fp error
-    if 10f64.powi(e) > abs && e > i32::MIN {
-        e -= 1;
-    }
-    if 10f64.powi(e + 1) <= abs {
-        e += 1;
-    }
-    e
 }
 
 /// Chi-squared statistic with Yates continuity correction for a 2x2 table.
@@ -2434,6 +2416,26 @@ mod tests {
         // Small scientific that must not become 0.000099999...
         let s = format!("{}", Cg(9.99999e-5));
         assert!(s == "9.99999e-05" || s == "0.0001" || s.starts_with("1e-04"));
+    }
+
+    #[test]
+    fn test_cg_agrees_with_c_at_the_borders() {
+        // Expected: printf("%g") of C.
+        for (value, expected) in [
+            (1e-310, "1e-310"),
+            (3.4e-316, "3.4e-316"),
+            (5e-324, "4.94066e-324"),
+            (f64::MIN_POSITIVE, "2.22507e-308"),
+            (f64::MAX, "1.79769e+308"),
+            (1e300, "1e+300"),
+            (-2.5e-7, "-2.5e-07"),
+            (999999.9, "1e+06"),
+            (99999.95, "99999.9"),
+            (9.9999999e-6, "1e-05"),
+            (9.999999e-5, "0.0001"),
+        ] {
+            assert_eq!(format!("{}", Cg(value)), expected);
+        }
     }
 
     #[test]
