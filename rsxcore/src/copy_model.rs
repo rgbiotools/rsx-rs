@@ -27,8 +27,10 @@
 //!
 //! The reads at the place are negative binomial with a mean proportional to the
 //! library size and the number of copies. The share of the tag among them is
-//! beta-binomial. The reported sex of an individual is wrong with a given
-//! probability, so each individual is a mixture of the two karyotypes.
+//! beta-binomial, around a value that depends on the copies and on a bias of the
+//! place: one version can give more reads than another. The reported sex of an
+//! individual is wrong with a given probability, so each individual is a mixture
+//! of the two karyotypes.
 //!
 //! # Evaluation
 //!
@@ -56,10 +58,20 @@ const FLOOR: f64 = 1e-60;
 const RESCALE_EVERY: usize = 4;
 /// Spacing of the lattice in posterior standard deviations.
 const LATTICE_SPACING: f64 = 1.5;
-/// Range of the bias on either side of zero, in prior standard deviations.
-const BIAS_RANGE: f64 = 6.5;
-/// Limits of the spacing of the bias.
-const BIAS_STEP: (f64, f64) = (0.02, 0.1);
+/// Distribution of the bias between places: a share of the places, and their
+/// standard deviation in units of [`ReadModel::bias_sd`]. Both versions give
+/// nearly the same number of reads in most places, and one of them gives far
+/// more in a few. The shape is that of 3701 places with two versions in a
+/// double-digest RAD-seq table; together the parts have the variance 0.96.
+const BIAS_PARTS: [(f64, f64); 2] = [(0.9, 0.25), (0.1, 3.0)];
+/// Range of the bias on either side of zero, in standard deviations of the wide
+/// part.
+const BIAS_RANGE: f64 = 3.5;
+/// Number of nodes from the middle after which the spacing of the bias has gone
+/// half the way from that of the narrow part to that of the wide one.
+const BIAS_TURN: f64 = 8.0;
+/// Finest resolution of the bias.
+const BIAS_RESOLUTION: f64 = 0.0125;
 /// Nodes by which the coarse table may misjudge the weight of a lattice node,
 /// in units of the log posterior.
 const COARSE_MARGIN: f64 = 3.0;
@@ -73,7 +85,8 @@ pub struct ReadModel {
     /// Spread of the share of one version in heterozygotes, as the intraclass
     /// correlation of its reads.
     pub share_spread: f64,
-    /// Standard deviation of the log ratio at which two versions give reads.
+    /// Standard deviation of the log ratio at which two versions give reads,
+    /// between places.
     pub bias_sd: f64,
     /// Reads of a version in an individual without it, in units of one copy.
     pub background: f64,
@@ -92,12 +105,12 @@ impl ReadModel {
     /// estimate of its own.
     pub const fn copies_v1() -> Self {
         ReadModel {
-            depth_shape: 2.5,
-            share_spread: 0.006,
-            bias_sd: 0.1,
-            background: 0.0065,
+            depth_shape: 3.0,
+            share_spread: 0.01,
+            bias_sd: 0.14,
+            background: 0.0035,
             errors_to_tag: 3e-4,
-            errors_from_tag: 3e-4,
+            errors_from_tag: 0.0065,
         }
     }
 
@@ -120,12 +133,42 @@ impl ReadModel {
         Ok(())
     }
 
-    /// Log density of the bias: one half as wide as `bias_sd`, one half three
-    /// times as wide, because the observed ratios have heavy tails.
+    /// Log density of the bias.
     fn log_bias(&self, bias: f64) -> f64 {
-        let narrow = -0.5 * (bias / self.bias_sd).powi(2);
-        let wide = -0.5 * (bias / (3.0 * self.bias_sd)).powi(2) - 3f64.ln();
-        log_add(narrow, wide) - (2.0 * self.bias_sd * (2.0 * PI).sqrt()).ln()
+        BIAS_PARTS
+            .iter()
+            .map(|&(share, width)| {
+                let sd = width * self.bias_sd;
+                (share / (sd * (2.0 * PI).sqrt())).ln() - 0.5 * (bias / sd).powi(2)
+            })
+            .fold(f64::NEG_INFINITY, log_add)
+    }
+
+    /// Nodes for a sum over the bias when the reads of a place tell it with the
+    /// standard deviation `resolution`: the bias and the log of its weight.
+    ///
+    /// The spacing follows the narrow part of the distribution near zero and the
+    /// wide part outside, in a smooth way, so that the sum stays as exact as one
+    /// over even steps.
+    fn bias_nodes(&self, resolution: f64) -> Vec<(f64, f64)> {
+        let [narrow, wide] = BIAS_PARTS.map(|(_, width)| {
+            let precision = (width * self.bias_sd).powi(-2) + resolution.powi(-2);
+            LATTICE_SPACING / precision.sqrt()
+        });
+        let bias =
+            |step: f64| wide * step - (wide - narrow) * BIAS_TURN * (step / BIAS_TURN).atan();
+        let spacing =
+            |step: f64| narrow + (wide - narrow) * step * step / (step * step + BIAS_TURN.powi(2));
+        let end = BIAS_RANGE * BIAS_PARTS[1].1 * self.bias_sd;
+        let last = (1..)
+            .find(|&step| bias(f64::from(step)) >= end)
+            .unwrap_or(1);
+        (-last..=last)
+            .map(|step| {
+                let step = f64::from(step);
+                (bias(step), self.log_bias(bias(step)) + spacing(step).ln())
+            })
+            .collect()
     }
 }
 
@@ -659,7 +702,8 @@ struct PlaceReads {
     /// among the individuals with reads.
     rate: (f64, f64),
     step_depth: f64,
-    step_bias: f64,
+    /// Nodes of the bias with the log of their weight.
+    biases: Vec<(f64, f64)>,
 }
 
 impl PlaceReads {
@@ -699,16 +743,16 @@ impl PlaceReads {
         let n_covered = rates.len() as f64;
         let step_depth =
             LATTICE_SPACING * ((1.0 / shape + 1.0 / mean_reads.max(1.0)) / n_covered).sqrt();
-        let step_bias = LATTICE_SPACING
-            * ((4.0 / mean_reads.max(1.0) + 4.0 * model.reads.share_spread) / both.max(1) as f64)
-                .sqrt();
+        let resolution = ((4.0 / mean_reads.max(1.0) + 4.0 * model.reads.share_spread)
+            / both.max(1) as f64)
+            .sqrt();
         Some(PlaceReads {
             tag: tags,
             all,
             constant,
             rate: (quantile(0.1).min(mean_rate), quantile(0.9).max(mean_rate)),
             step_depth,
-            step_bias: step_bias.clamp(BIAS_STEP.0, BIAS_STEP.1),
+            biases: model.reads.bias_nodes(resolution.max(BIAS_RESOLUTION)),
         })
     }
 }
@@ -734,7 +778,7 @@ struct Lattice<'a> {
 
 /// Terms of the likelihood that depend on the bias but not on the depth.
 struct BiasNode {
-    log_density: f64,
+    log_weight: f64,
     /// Copies of both versions in each genotype, and their logarithm.
     copies: [f64; GENOTYPES],
     log_copies: [f64; GENOTYPES],
@@ -751,11 +795,11 @@ impl<'a> Lattice<'a> {
     ) -> Self {
         let reads = &model.reads;
         let further = f64::from(further_copies);
-        let half_width = (BIAS_RANGE * reads.bias_sd / place.step_bias).ceil() as i32;
         let together = beta_total(reads.share_spread);
-        let biases = (-half_width..=half_width)
-            .map(|step| {
-                let bias = f64::from(step) * place.step_bias;
+        let biases = place
+            .biases
+            .iter()
+            .map(|&(bias, log_weight)| {
                 let (more, less) = ((0.5 * bias).exp(), (-0.5 * bias).exp());
                 let mut copies = [0.0; GENOTYPES];
                 let mut log_copies = [0.0; GENOTYPES];
@@ -788,7 +832,7 @@ impl<'a> Lattice<'a> {
                     })
                     .collect();
                 BiasNode {
-                    log_density: reads.log_bias(bias),
+                    log_weight,
                     copies,
                     log_copies,
                     share,
@@ -852,11 +896,11 @@ impl<'a> Lattice<'a> {
 
     /// Fill `relative` with the likelihoods relative to the best genotype of
     /// every individual. Returns the log of what was divided out, with the
-    /// density of the bias.
+    /// weight of the bias.
     fn relative_likelihoods(&self, (depth, bias): Node, relative: &mut [[f64; GENOTYPES]]) -> f64 {
         let depth = self.first_depth + depth as f64 * self.place.step_depth;
         let bias = &self.biases[bias];
-        let mut base = bias.log_density;
+        let mut base = bias.log_weight;
         for (i, slot) in relative.iter_mut().enumerate() {
             let value = self.log_likelihood(i, depth, bias);
             let peak = value.into_iter().fold(f64::NEG_INFINITY, f64::max);
@@ -878,7 +922,7 @@ impl<'a> Lattice<'a> {
                     .fold(f64::NEG_INFINITY, f64::max)
             })
             .sum::<f64>()
-            + bias.log_density
+            + bias.log_weight
     }
 
     /// Peaks of the bound on every second node, highest first.
@@ -1349,6 +1393,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn bias_nodes_have_the_moments_of_the_distribution() {
+        let model = ReadModel::copies_v1();
+        // The middle of the distribution without anything that the reads tell,
+        // and with reads that tell less or more than its narrow part.
+        for resolution in [10.0, 0.2, 0.05, 0.0125] {
+            let nodes = model.bias_nodes(resolution);
+            let moment = |power: i32| -> f64 {
+                nodes
+                    .iter()
+                    .map(|(bias, log_weight)| log_weight.exp() * bias.powi(power))
+                    .sum()
+            };
+            assert_close(moment(0), 1.0, 1e-3, "sum");
+            assert!(moment(1).abs() < 1e-12);
+            let variance = (0.9 * 0.0625 + 0.1 * 9.0) * model.bias_sd.powi(2);
+            assert_close(moment(2), variance, 0.01, "variance");
+            // Product with reads that favour the bias 0.1.
+            let sum: f64 = nodes
+                .iter()
+                .map(|(bias, log_weight)| {
+                    (log_weight - 0.5 * ((bias - 0.1) / resolution).powi(2)).exp()
+                })
+                .sum();
+            let expected: f64 = BIAS_PARTS
+                .iter()
+                .map(|(share, width)| {
+                    let variance = (width * model.bias_sd).powi(2) + resolution * resolution;
+                    share * resolution / variance.sqrt() * (-0.005 / variance).exp()
+                })
+                .sum();
+            assert_close(sum, expected, 0.01, "product with the reads");
+        }
+    }
+
     /// Six individuals of each sex, whose genotypes are certain.
     fn certain_genotypes(homogametic: usize, heterogametic: usize) -> Vec<[f64; GENOTYPES]> {
         (0..12)
@@ -1442,21 +1521,21 @@ mod tests {
             other: [10, 15, 8, 30, 17, 9, 9, 14, 18, 12, 25, 20],
             kind: MarkerKind::YwVersion,
             posterior: [
-                6.102339074419993e-76,
-                0.956485049824621,
-                0.0025646101796293025,
-                0.03707909302552449,
-                6.049542248382668e-7,
-                0.003870642016000411,
+                2.187568373004636e-60,
+                0.9579570588563323,
+                0.0011515579799777343,
+                0.03704659041400474,
+                6.007812583202887e-7,
+                0.0038441919684268863,
             ],
             further_copies: 0,
             numbers: [
-                0.002779350780863859,
-                0.031198717247007623,
-                0.09299630230967694,
-                0.06741450097675031,
-                0.934286908522722,
-                0.712832219335432,
+                0.0012438091587708873,
+                0.031162822573161164,
+                0.09296198967341922,
+                0.06608200595179202,
+                0.9343040642493684,
+                0.7128661827488905,
             ],
         },
         Reference {
@@ -1465,21 +1544,21 @@ mod tests {
             other: [8, 13, 0, 15, 18, 12, 6, 17, 20, 9, 12, 19],
             kind: MarkerKind::Unlinked,
             posterior: [
-                1.8295933084293974e-81,
-                0.004252334638571084,
-                9.708417074554069e-9,
-                0.1698647413063951,
-                3.798456034588933e-5,
-                0.8258449297862708,
+                4.1365533924198554e-69,
+                0.004035842568531085,
+                1.0528746051192272e-8,
+                0.16990601077367662,
+                3.7613145989422476e-5,
+                0.8260205229830568,
             ],
             further_copies: 0,
             numbers: [
-                1.0112820848434969e-5,
-                0.19023597296852945,
-                0.33822400767482963,
-                0.05581339830629963,
-                0.9215418698186734,
-                0.6867883240262324,
+                8.173010539751214e-6,
+                0.1904027349499833,
+                0.33823663449552455,
+                0.055647767605225294,
+                0.9216072918473196,
+                0.6868931244060984,
             ],
         },
         Reference {
@@ -1488,21 +1567,21 @@ mod tests {
             other: [0; 12],
             kind: MarkerKind::YwOnly,
             posterior: [
-                0.8906665067070351,
-                0.03192050676103918,
-                4.532496923514701e-29,
-                0.05590711461570744,
-                9.27063338720029e-7,
-                0.021504944852879564,
+                0.8976178229679898,
+                0.03184377194992092,
+                7.443088885330893e-20,
+                0.05337667173898069,
+                7.834138233428208e-7,
+                0.017160949929285338,
             ],
             further_copies: 0,
             numbers: [
-                2.332495386566992e-20,
-                0.04911325182005573,
-                0.24067951008801458,
-                0.8871630322190555,
-                0.9338786295178961,
-                0.7117664043599714,
+                2.92503599031769e-16,
+                0.04624450722356412,
+                0.22706436478506742,
+                0.8898453204707317,
+                0.9340191178898968,
+                0.7120782125527856,
             ],
         },
         Reference {
@@ -1511,21 +1590,21 @@ mod tests {
             other: [50, 88, 70, 130, 75, 90, 60, 120, 150, 45, 110, 85],
             kind: MarkerKind::YwRepeat,
             posterior: [
-                4.053536011053224e-28,
-                3.838090227447611e-21,
-                0.9545839020926584,
-                0.04019496713165467,
-                1.5488409942968405e-6,
-                0.005219581934692628,
+                6.749201567540617e-26,
+                1.6944517985363873e-9,
+                0.9549037981992755,
+                0.04001364170751097,
+                1.5487355035243503e-6,
+                0.005081009663258215,
             ],
             further_copies: 8,
             numbers: [
-                1.0,
-                0.03376723285551899,
-                0.09869251045683154,
-                0.4411357477886966,
-                0.9323716875770058,
-                0.7088331783038538,
+                0.9999999982333433,
+                0.03356783326473136,
+                0.09545456095466004,
+                0.4335039606661134,
+                0.9323726444214341,
+                0.7088366738559485,
             ],
         },
         Reference {
@@ -1534,30 +1613,26 @@ mod tests {
             other: [7, 20, 0, 13, 9, 19, 7, 0, 16, 0, 22, 10],
             kind: MarkerKind::Unlinked,
             posterior: [
-                7.790120155235592e-61,
-                3.018789314417887e-8,
-                7.0846647188399e-16,
-                0.0006015424030469177,
-                0.0001541364785916797,
-                0.9992442909304676,
+                3.189776108929874e-48,
+                3.55479916080387e-8,
+                1.796507077797049e-15,
+                0.0006013572696810549,
+                0.00016883609971328654,
+                0.9992297710826122,
             ],
             further_copies: 0,
             numbers: [
-                1.1229335711558455e-7,
-                0.4726781734443157,
-                0.6726619973214458,
-                0.05853673128363153,
-                0.4186764977956415,
-                0.011574666043322792,
+                1.3303811998541313e-7,
+                0.472177278100881,
+                0.6749201088789422,
+                0.05895381783696811,
+                0.4104617057369097,
+                0.010113240072209177,
             ],
         },
     ];
 
     fn small_model(window: f64) -> CopyModel {
-        let reads = ReadModel {
-            errors_from_tag: 0.002,
-            ..ReadModel::copies_v1()
-        };
         let priors = CopyPriors {
             further_copies: vec![2, 8],
             ..CopyPriors::copies_v1()
@@ -1575,7 +1650,7 @@ mod tests {
             silent_nodes: 3,
             window,
         };
-        CopyModel::new(reads, &priors, &cohort, integration).unwrap()
+        CopyModel::new(ReadModel::copies_v1(), &priors, &cohort, integration).unwrap()
     }
 
     fn numbers(fit: &CopyFit) -> [f64; 6] {

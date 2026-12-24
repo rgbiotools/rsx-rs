@@ -22,13 +22,15 @@ from mpmath import mp, mpf
 
 mp.dps = 30
 
-# Read model `copies_v1`, but with two different shares of sequencing errors.
-SHAPE = mpf("2.5")
-SPREAD = mpf("0.006")
-BIAS_SD = mpf("0.1")
-BACKGROUND = mpf("0.0065")
+# Read model `copies_v1`.
+SHAPE = mpf("3")
+SPREAD = mpf("0.01")
+BIAS_SD = mpf("0.14")
+BACKGROUND = mpf("0.0035")
 ERRORS_TO_TAG = mpf("0.0003")
-ERRORS_FROM_TAG = mpf("0.002")
+ERRORS_FROM_TAG = mpf("0.0065")
+# Nine places in ten have a small bias, one in ten a large one.
+BIAS_PARTS = [(mpf("0.9"), BIAS_SD / 4), (mpf("0.1"), 3 * BIAS_SD)]
 
 # Priors, with fewer numbers of further copies than the default.
 LINKED = mpf("0.01")
@@ -108,8 +110,20 @@ def log_beta_binomial(k, n, p):
     return mp.log(mp.binomial(n, k)) + mp.log(mp.beta(k + a, n - k + b)) - mp.log(mp.beta(a, b))
 
 
+def bias_lattice(resolution):
+    """Biases with their spacing: narrow steps in the middle, wide ones outside."""
+    narrow, wide = (mpf("1.5") / mp.sqrt(sd**-2 + resolution**-2) for _, sd in BIAS_PARTS)
+    end = mpf("3.5") * BIAS_PARTS[1][1]
+    half = [(mpf(0), narrow)]
+    while half[-1][0] < end:
+        k = len(half)
+        spacing = narrow + (wide - narrow) * k**2 / mpf(k**2 + 64)
+        half.append((wide * k - 8 * (wide - narrow) * mp.atan(mpf(k) / 8), spacing))
+    return [(-bias, spacing) for bias, spacing in half[:0:-1]] + half
+
+
 def lattice(tag, other, sizes, further):
-    """Depths and biases of the complete lattice."""
+    """Depths of the complete lattice, and its biases with their spacing."""
     total = [t + o for t, o in zip(tag, other)]
     rates = sorted(n / s for n, s in zip(total, sizes) if n > 0)
     covered = len(rates)
@@ -119,17 +133,15 @@ def lattice(tag, other, sizes, further):
     low, high = min(low, mean_rate), max(high, mean_rate)
     both = max(1, sum(t >= 2 and o >= 2 for t, o in zip(tag, other)))
     step_depth = mpf("1.5") * mp.sqrt((1 / SHAPE + 1 / max(mean_reads, 1)) / covered)
-    step_bias = mpf("1.5") * mp.sqrt((4 / max(mean_reads, 1) + 4 * SPREAD) / both)
-    step_bias = min(max(step_bias, mpf("0.02")), mpf("0.1"))
+    resolution = mp.sqrt((4 / max(mean_reads, 1) + 4 * SPREAD) / both)
     first = mp.log(low) - mp.log(further + 2) - 1
     last = mp.log(high) - mp.log(max(1, further)) + 1
     depths = [first + i * step_depth for i in range(int(mp.ceil((last - first) / step_depth)) + 1)]
-    half = int(mp.ceil(mpf("6.5") * BIAS_SD / step_bias))
-    return depths, [i * step_bias for i in range(-half, half + 1)]
+    return depths, bias_lattice(max(resolution, mpf("0.0125")))
 
 
 def bias_density(bias):
-    return (mp.npdf(bias, 0, BIAS_SD) + mp.npdf(bias, 0, 3 * BIAS_SD)) / 2
+    return sum(share * mp.npdf(bias, 0, sd) for share, sd in BIAS_PARTS)
 
 
 def genotype_likelihoods(t, o, size, further, depth, bias):
@@ -170,8 +182,8 @@ def evaluate(tag, other):
         joint = {}
         depths, biases = lattice(tag, other, sizes, further)
         for depth in depths:
-            for bias in biases:
-                base, relative = mp.log(bias_density(bias)), []
+            for bias, spacing in biases:
+                base, relative = mp.log(bias_density(bias) * spacing), []
                 for t, o, size in zip(tag, other, sizes):
                     values = genotype_likelihoods(t, o, size, further, depth, bias)
                     best = max(values)
