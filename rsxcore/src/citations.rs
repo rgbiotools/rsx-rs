@@ -434,6 +434,27 @@ pub const LIU_XIE_ACAT_PAPER: CitationEntry = CitationEntry {
 }",
 };
 
+/// Sex-linked and autosomal segregation compared by posterior probability
+/// (Käfer et al., 2021).
+pub const KAFER_SDPOP_PAPER: CitationEntry = CitationEntry {
+    key: "Kafer2021sdpop",
+    method: "Posterior probability of sex-linked segregation types",
+    short: "Käfer J et al. (2021), Genetics 218(2):iyab053",
+    doi: "10.1093/genetics/iyab053",
+    bibtex: "\
+@article{Kafer2021sdpop,
+  title   = {Detecting sex-linked genes using genotyped individuals sampled in natural populations},
+  author  = {K{\\\"a}fer, Jos and Lartillot, Nicolas and Marais, Gabriel A. B. and Picard, Franck},
+  journal = {Genetics},
+  volume  = {218},
+  number  = {2},
+  pages   = {iyab053},
+  year    = {2021},
+  doi     = {10.1093/genetics/iyab053},
+  url     = {https://doi.org/10.1093/genetics/iyab053}
+}",
+};
+
 /// All peer-reviewed references known to the `rsx` citation registry.
 pub const ALL_CITATIONS: &[&CitationEntry] = &[
     &RSX_PAPER,
@@ -456,6 +477,7 @@ pub const ALL_CITATIONS: &[&CitationEntry] = &[
     &PRICE_PCA_GWAS_PAPER,
     &DEMPSTER_EM_PAPER,
     &LIU_XIE_ACAT_PAPER,
+    &KAFER_SDPOP_PAPER,
 ];
 
 /// Return `true` when universal Meerkat / `rsx` opt-out environment variables
@@ -580,6 +602,7 @@ pub fn for_methods(
             | "depth"
             | "map"
             | "subset"
+            | "classify"
             | "discover"
     );
     if is_radsex_workflow {
@@ -628,6 +651,7 @@ pub fn for_methods(
             push_unique(&mut entries, &FISHER_EXACT_PAPER);
             push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
         }
+        "classify" => push_unique(&mut entries, &KAFER_SDPOP_PAPER),
         _ => {}
     }
 
@@ -897,5 +921,22 @@ mod tests {
         let a_keys: Vec<&str> = alleles.entries.iter().map(|e| e.key).collect();
         assert!(a_keys.contains(&FISHER_EXACT_PAPER.key));
         assert!(a_keys.contains(&BENJAMINI_HOCHBERG_PAPER.key));
+
+        let classify = for_methods(
+            "classify",
+            Some(TestMethod::GTest),
+            Some(CorrectionMethod::None),
+            false,
+        );
+        let c_keys: Vec<&str> = classify.entries.iter().map(|e| e.key).collect();
+        assert_eq!(
+            c_keys,
+            [
+                RSX_PAPER.key,
+                RADSEX_PAPER.key,
+                WOOLF_GTEST_PAPER.key,
+                KAFER_SDPOP_PAPER.key
+            ]
+        );
     }
 }
