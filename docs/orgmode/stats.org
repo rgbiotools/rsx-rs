@@ -53,8 +53,8 @@ Machine-readable snapshot (including longitudinal history): [[https://rsx.rgoswa
 
 | Channel | Package / Artifact | Latest | Total Downloads | Recent / Notes |
 |---------+--------------------+--------+-----------------+----------------|
-| [[https://crates.io/crates/rsxcore][crates.io]] | =rsxcore= | =0.4.2= | 180 | 82 (90d), 8 versions |
-| [[https://crates.io/crates/rsx-cli][crates.io]] | =rsx-cli= | =0.4.2= | 74 | 17 (90d), 7 versions |
+| [[https://crates.io/crates/rsxcore][crates.io (rsxcore)]] | =rsxcore= | =0.4.2= | 180 | 82 (90d), 8 versions |
+| [[https://crates.io/crates/rsx-cli][crates.io (rsx-cli)]] | =rsx-cli= | =0.4.2= | 74 | 17 (90d), 7 versions |
 | [[https://pypi.org/project/pyrsx/][PyPI]] | =pyrsx= | =0.4.2= | 2,054 | 679 (30d), 10 releases |
 | [[https://github.com/rgbiotools/rsx-rs/releases][GitHub Releases]] | =Release assets & installers= | =v0.4.2= | 272 | 10 tagged releases |
 | [[https://github.com/EESSI/software-layer/pull/1681][EESSI 2026.06]] | =rsx/0.2.10-GCCcore-15.2.0= | =0.2.10= | HPC CVMFS | Contributed by Ruhila Goswami (EasyBuild #26973) |
