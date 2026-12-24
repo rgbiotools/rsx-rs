@@ -41,6 +41,7 @@ pub mod ozaki_ii;
 pub mod popmap;
 #[cfg(test)]
 mod random;
+mod read_model;
 pub mod run_profile;
 pub mod source;
 pub mod stats;

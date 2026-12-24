@@ -5,6 +5,7 @@
 
 pub mod alleles;
 pub mod assoc;
+pub mod classify;
 pub mod cmh;
 pub mod depth;
 pub mod discover;
