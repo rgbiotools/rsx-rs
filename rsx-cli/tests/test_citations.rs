@@ -179,6 +179,15 @@ fn novel_subcommands_emit_method_specific_citations_and_bib() {
     assert!(windows_cite.status.success());
     let w_stdout = String::from_utf8_lossy(&windows_cite.stdout);
     assert!(w_stdout.contains("@article{Liu2020acat"), "{w_stdout}");
+
+    let classify_cite = rsx()
+        .args(["cite", "--command", "classify", "--format", "bibtex"])
+        .output()
+        .unwrap();
+    assert!(classify_cite.status.success());
+    let c_stdout = String::from_utf8_lossy(&classify_cite.stdout);
+    assert!(c_stdout.contains("@article{Kafer2021sdpop"), "{c_stdout}");
+    assert!(c_stdout.contains("@article{Yates1934chisq"), "{c_stdout}");
 }
 
 #[test]

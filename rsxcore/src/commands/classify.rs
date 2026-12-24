@@ -36,7 +36,7 @@ use crate::test_method::{AssociationLattice, CorrectionMethod, TestMethod};
 use crate::versions::{VersionDifference, VersionIndex, VersionLimits};
 use ahash::{AHashMap, AHashSet};
 use std::collections::{BinaryHeap, HashMap};
-use std::fmt::Display;
+use std::fmt::{self, Display};
 use std::io::{BufRead, Write};
 use std::path::Path;
 
@@ -103,6 +103,32 @@ pub struct ClassifyParams {
     pub group2: String,
 }
 
+impl ClassifyParams {
+    /// Default settings for a marker depth table, a population map and the file
+    /// to write.
+    pub fn new(markers_table: String, popmap: String, output_file: String) -> Self {
+        ClassifyParams {
+            markers_table_path: markers_table,
+            popmap_file_path: popmap,
+            strata_file_path: None,
+            sexcheck_file_path: None,
+            markers_file_path: None,
+            output_file_path: output_file,
+            min_depth: 1,
+            signif_threshold: 0.05,
+            correction: CorrectionMethod::Bonferroni,
+            test_method: TestMethod::ChiSquared,
+            limits: VersionLimits::versions_v1(),
+            label_error: 0.05,
+            priors: CopyPriors::copies_v1(),
+            min_posterior: 0.8,
+            heterogametic: String::new(),
+            group1: String::new(),
+            group2: String::new(),
+        }
+    }
+}
+
 /// What `classify` found.
 #[derive(Clone, Debug)]
 pub struct ClassifySummary {
@@ -123,6 +149,22 @@ pub struct ClassifySummary {
     /// Number of places behind the comparison of two versions, zero for the
     /// default.
     pub version_pairs: usize,
+}
+
+/// One line with the number of markers of each kind.
+impl Display for ClassifySummary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let markers = self.kinds.iter().sum::<usize>() + self.unresolved;
+        write!(
+            f,
+            "{markers} markers, heterogametic group {}",
+            self.heterogametic
+        )?;
+        for (kind, count) in MarkerKind::ALL.iter().zip(self.kinds) {
+            write!(f, ", {count} {}", kind.label())?;
+        }
+        write!(f, ", {} unresolved", self.unresolved)
+    }
 }
 
 /// Run `classify` from file paths in `params`.
@@ -1358,27 +1400,16 @@ mod tests {
     }
 
     fn params(folder: &Path, table: &Table) -> ClassifyParams {
+        let output = folder.join("out.tsv").to_str().unwrap().to_string();
         ClassifyParams {
-            markers_table_path: table.write(folder),
-            popmap_file_path: popmap(folder, sexes),
-            strata_file_path: None,
-            sexcheck_file_path: None,
-            markers_file_path: None,
-            output_file_path: folder.join("out.tsv").to_str().unwrap().to_string(),
             min_depth: 2,
-            signif_threshold: 0.05,
-            correction: CorrectionMethod::Bonferroni,
-            test_method: TestMethod::ChiSquared,
-            limits: VersionLimits::versions_v1(),
-            label_error: 0.05,
             priors: CopyPriors {
                 further_copies: vec![2, 8, 32],
                 ..CopyPriors::copies_v1()
             },
-            min_posterior: 0.8,
-            heterogametic: String::new(),
             group1: "M".to_string(),
             group2: "F".to_string(),
+            ..ClassifyParams::new(table.write(folder), popmap(folder, sexes), output)
         }
     }
 
@@ -1410,6 +1441,11 @@ mod tests {
         assert_eq!((summary.n_markers, summary.n_individuals), (219, N));
         assert_eq!(summary.kinds, [1, 2, 1, 1, 0, 0], "{summary:?}");
         assert_eq!((summary.unresolved, summary.depth_tags), (0, 90));
+        assert_eq!(
+            summary.to_string(),
+            "5 markers, heterogametic group M, 1 YW-only, 2 YW-version, 1 YW-repeat, \
+             1 XZ-shared, 0 XZ-linked, 0 unlinked, 0 unresolved"
+        );
         assert!(summary.version_pairs >= 50, "{summary:?}");
         let shape = summary.read_model.depth_shape;
         assert!((shape - 3.0).abs() < 0.6, "{summary:?}");

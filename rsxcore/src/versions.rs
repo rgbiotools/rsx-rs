@@ -46,6 +46,17 @@ impl VersionLimits {
             max_differences_with_gap: 3,
         }
     }
+
+    /// Up to `max_differences` substitutions, or a gap of up to `max_gap` bases
+    /// with no more substitutions beside it than in [`Self::versions_v1`].
+    pub fn up_to(max_differences: u32, max_gap: u32) -> Self {
+        let with_gap = Self::versions_v1().max_differences_with_gap;
+        VersionLimits {
+            max_differences,
+            max_gap,
+            max_differences_with_gap: with_gap.min(max_differences),
+        }
+    }
 }
 
 /// How a version differs from the tag that it belongs to.
@@ -437,6 +448,12 @@ mod tests {
             }
             assert!(n_found > 80, "{n_found} versions of {length} bases");
         }
+    }
+
+    #[test]
+    fn a_gap_never_allows_more_substitutions_than_no_gap() {
+        assert_eq!(VersionLimits::up_to(5, 15), LIMITS);
+        assert_eq!(VersionLimits::up_to(1, 15).max_differences_with_gap, 1);
     }
 
     #[test]

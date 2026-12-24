@@ -1,3 +1,5 @@
+mod common;
+
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -82,7 +84,7 @@ fn mcp_handshake_lists_tools_resources_and_prompts() {
     assert_eq!(responses[1]["result"], json!({}));
 
     let tools = responses[2]["result"]["tools"].as_array().unwrap();
-    assert!(tools.len() >= 17);
+    assert!(tools.len() >= 18);
     assert!(tools.iter().any(|t| t["name"] == "rsx_version"));
     assert!(tools.iter().any(|t| t["name"] == "rsx_run_triage"));
     assert!(tools.iter().any(|t| t["name"] == "rsx_run_pca"));
@@ -92,6 +94,7 @@ fn mcp_handshake_lists_tools_resources_and_prompts() {
     assert!(tools.iter().any(|t| t["name"] == "rsx_run_sexcheck"));
     assert!(tools.iter().any(|t| t["name"] == "rsx_run_windows"));
     assert!(tools.iter().any(|t| t["name"] == "rsx_run_alleles"));
+    assert!(tools.iter().any(|t| t["name"] == "rsx_run_classify"));
     assert!(tools.iter().any(|t| t["name"] == "rsx_run_discover"));
 
     let resources = responses[3]["result"]["resources"].as_array().unwrap();
@@ -307,6 +310,60 @@ fn mcp_reads_resources_prompts_and_runs_small_panel_analysis() {
     assert_eq!(responses[9]["result"]["isError"], true);
 
     let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn mcp_classify_has_the_defaults_of_the_command_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let (markers, popmap) = common::write_kinds_panel(folder.path());
+    let from_cli = folder.path().join("cli.tsv");
+    let from_mcp = folder.path().join("mcp.tsv");
+    let status = Command::new(rsx_bin())
+        .args(["classify", "-t", markers.to_str().unwrap()])
+        .args(["-p", popmap.to_str().unwrap()])
+        .args(["-o", from_cli.to_str().unwrap()])
+        .status()
+        .expect("run rsx classify");
+    assert!(status.success());
+
+    let call = |id: u32, more: Value| {
+        let mut arguments = json!({
+            "markers_table": markers.to_str().unwrap(),
+            "popmap": popmap.to_str().unwrap(),
+            "output_file": from_mcp.to_str().unwrap()
+        });
+        let more = more.as_object().unwrap().clone();
+        arguments.as_object_mut().unwrap().extend(more);
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": { "name": "rsx_run_classify", "arguments": arguments }
+        })
+    };
+    let responses = send_mcp_requests(&[
+        call(20, json!({})),
+        call(21, json!({ "correction": "fdr" })),
+        call(22, json!({ "max_gap": 4_294_967_296_u64 })),
+    ]);
+    let text = |at: usize| {
+        let content = &responses[at]["result"]["content"][0];
+        content["text"].as_str().unwrap().to_string()
+    };
+    assert_eq!(responses[0]["result"]["isError"], false, "{}", text(0));
+    assert!(
+        text(0).contains("1 YW-only, 1 YW-version, 0 YW-repeat, 1 XZ-shared"),
+        "{}",
+        text(0)
+    );
+    assert_eq!(
+        fs::read_to_string(&from_mcp).unwrap(),
+        fs::read_to_string(&from_cli).unwrap()
+    );
+    assert_eq!(responses[1]["result"]["isError"], true);
+    assert!(text(1).contains("fdr is not supported"), "{}", text(1));
+    assert_eq!(responses[2]["result"]["isError"], true);
+    assert!(text(2).contains("'max_gap' is too large"), "{}", text(2));
 }
 
 #[test]
