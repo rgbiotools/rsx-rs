@@ -299,7 +299,7 @@ def _read_rust_source(app, docname, source):
 
 
 def setup(app):
-    sys.path.insert(0, os.path.abspath("../scripts"))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
     app.connect("source-read", _read_rust_source)
 
     # priority > default so we load *after* doxyrest-pygments.css (which paints
