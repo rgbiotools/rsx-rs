@@ -39,14 +39,15 @@ All notable changes to rsx-rs are documented here.
   comment line states the number of common markers behind it (`n_common_tags`).
 
 ### Changed
-- **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
-  logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
-  beta function, Student's t, compensated sums, and the kernels of the Gram
-  matrices. `rsxcore` had its own versions of some of them and took the others from
-  the crate `libm` and from the mathematical library of the platform, whose last bits
-  differ between systems. The functions of `rgsafemath-core` give the same bits
-  everywhere. The names in `rsxcore::eft` and `rsxcore::ozaki_ii` stay. `clippy.toml`
-  refuses the functions of the platform.
+- **The numerics come from `rgsafemath-core` 0.13 (`rsxcore/Cargo.toml`)**:
+  logarithms, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
+  gamma function, incomplete beta function and its inverse, Student's t,
+  compensated sums, and the kernels of the Gram matrices. `rsxcore` had its own
+  versions of some of them and took the others from the crate `libm` and from the
+  mathematical library of the platform, whose last bits differ between systems.
+  The functions of `rgsafemath-core` give the same bits everywhere. The names in
+  `rsxcore::eft` and `rsxcore::ozaki_ii` stay. `clippy.toml` refuses the functions
+  of the platform.
 - **What this changes in the output**: on a table of 432,469 markers no p-value
   differs from 0.4.2. A Bayes factor or an eigenvalue of `pca` can differ in its
   last printed digits, and a score that is zero but for rounding can take another
@@ -75,10 +76,11 @@ All notable changes to rsx-rs are documented here.
   Every line of the map was skipped before, and the command ended with "Found 0
   group(s)".
 - **`Fisher_P` of `windows` for windows with many markers
-  (`rsxcore/src/stats.rs`)**: the incomplete gamma function adds up its series to
-  the end. It stopped after 400 terms, so a window with 20,000 markers could have
-  0.501 instead of 0.499, and one with 100,000 markers 0.602 instead of 0.500. Up
-  to 2,000 markers in a window the values are the same as before.
+  (`rsxcore/src/stats.rs`)**: the incomplete gamma function of `rgsafemath-core` is
+  right for any number of markers. The series before it stopped after 400 terms, so
+  a window with 20,000 markers could have 0.501 instead of 0.499, and one with
+  100,000 markers 0.602 instead of 0.500. Up to 2,000 markers in a window the
+  values are the same as before.
 - **Numbers below 1e-307 in the output tables (`rsxcore/src/stats.rs`)**: they
   were written as `infe-316`. A number that rounds up to the next power of ten
   has the right exponent now.

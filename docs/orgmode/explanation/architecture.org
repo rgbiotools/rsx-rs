@@ -198,7 +198,7 @@ are inherently streaming.
 * Statistics
 
 - The elementary and special functions (logarithm, exponential, =erfc=, log-gamma,
-  incomplete beta, Student's /t/) and the compensated sums come from
+  incomplete gamma, incomplete beta, Student's /t/) and the compensated sums come from
   [[https://github.com/OmniPotentRPC/rgsafemath][rgsafemath-core]]. A result has the same bits on every platform, which the
   mathematics library of the platform does not promise. =clippy.toml= refuses the
   methods of =f64= that call that library.

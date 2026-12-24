@@ -10,9 +10,10 @@
 use std::fmt;
 
 use rgsafemath_core::{
-    erfc_certified, erfcx_certified, exp_certified, half_minus_atan_over_pi, ln_beta_certified,
-    ln_certified, ln_gamma_certified, ln1p_certified, log_add_exp_certified, normal_sf_certified,
-    sincospi_certified, solve_quadratic_real, student_t_sf_certified, welford_stats,
+    erfc_certified, erfcx_certified, exp_certified, gamma_inc_certified, half_minus_atan_over_pi,
+    ln_beta_certified, ln_certified, ln_gamma_certified, ln1p_certified, log_add_exp_certified,
+    normal_sf_certified, sincospi_certified, solve_quadratic_real, student_t_sf_certified,
+    welford_stats,
 };
 
 /// Format a float like C++ operator<< default: %g with 6 significant digits.
@@ -1088,9 +1089,8 @@ pub fn broken_stick_significant_pcs(eigenvalues_desc: &[f64]) -> usize {
 
 /// Upper-tail survival function \(P(\chi^2_{\text{df}} \ge x)\) for any `df >= 1`.
 ///
-/// Uses exact `erfc` for `df == 1`, exact exponential series for `df == 2`,
-/// and regularized upper incomplete gamma \(Q(\text{df}/2, x/2)\) (series for
-/// \(x/2 < a+1\), Lentz continued fraction for \(x/2 \ge a+1\)) for general `df`.
+/// It is `erfc` for `df == 1`, the exponential function for `df == 2`, and the
+/// regularized upper incomplete gamma function \(Q(\text{df}/2, x/2)\) for other `df`.
 pub fn chi2_sf(x: f64, df: u32) -> f64 {
     if !x.is_finite() || x <= 0.0 || df == 0 {
         return 1.0;
@@ -1101,68 +1101,7 @@ pub fn chi2_sf(x: f64, df: u32) -> f64 {
     if df == 2 {
         return exp_certified(-0.5 * x).clamp(0.0, 1.0);
     }
-    gamma_q(0.5 * df as f64, 0.5 * x).clamp(0.0, 1.0)
-}
-
-/// Regularized upper incomplete gamma \(Q(a, x) = \Gamma(a, x) / \Gamma(a)\).
-fn gamma_q(a: f64, x: f64) -> f64 {
-    if x <= 0.0 {
-        return 1.0;
-    }
-    // The series takes the most terms at x = a + 1, where it needs about 8 sqrt(a) of them.
-    let most_terms = 400 + (20.0 * a.sqrt()) as u32;
-    if x < a + 1.0 {
-        // Series representation for P(a, x), accumulated with compensated Sum2, then Q = 1 - P.
-        // chi2_sf calls this with a >= 3/2, where x < a + 1 keeps P(a, x) below 0.83. The
-        // subtraction 1 - P then loses less than three bits.
-        let mut ap = a;
-        let mut term = 1.0 / a;
-        let mut sum = crate::eft::Sum2::from_value(term);
-        for _ in 0..most_terms {
-            ap += 1.0;
-            term *= x / ap;
-            sum.add(term);
-            if term.abs() < sum.value().abs() * 1e-15 {
-                break;
-            }
-        }
-        let p = sum.value() * gamma_factor(a, x);
-        (1.0 - p).clamp(0.0, 1.0)
-    } else {
-        // Modified Lentz continued fraction for Q(a, x).
-        let fpmin = 1e-300_f64;
-        let mut b = x + 1.0 - a;
-        let mut c = 1.0 / fpmin;
-        let mut d = 1.0 / b;
-        let mut h = d;
-        for i in 1..=most_terms {
-            let an = -(i as f64) * (i as f64 - a);
-            b += 2.0;
-            d = an * d + b;
-            if d.abs() < fpmin {
-                d = fpmin;
-            }
-            c = b + an / c;
-            if c.abs() < fpmin {
-                c = fpmin;
-            }
-            d = 1.0 / d;
-            let del = d * c;
-            h *= del;
-            if (del - 1.0).abs() < 1e-15 {
-                break;
-            }
-        }
-        (gamma_factor(a, x) * h).clamp(0.0, 1.0)
-    }
-}
-
-/// \(x^a e^{-x} / \Gamma(a)\), the factor of both forms of [`gamma_q`].
-fn gamma_factor(a: f64, x: f64) -> f64 {
-    let mut exponent = crate::eft::Sum2::from_value(-x);
-    exponent.add_prod(a, ln_certified(x));
-    exponent.add(-ln_gamma_certified(a));
-    exp_certified(exponent.value())
+    gamma_inc_certified(0.5 * df as f64, 0.5 * x).1
 }
 
 /// Two-sided Student-t p-value \(P(|T_{\text{df}}| \ge |t|)\).
@@ -2335,8 +2274,8 @@ mod tests {
         // df=10: 18.307038 -> 0.05
         assert!((chi2_sf(18.307038, 10) - 0.05).abs() < 1e-5);
         assert_eq!(chi2_sf(0.0, 4), 1.0);
-        // Many degrees of freedom, below and above x = df + 2, where the sums take the
-        // most terms. The values have 40 digits before they are rounded.
+        // Many degrees of freedom, next to the centre of the distribution. The values have
+        // 40 digits before they are rounded.
         for (x, df, exact) in [
             (40_000.0, 40_000, 0.49905968376625065),
             (40_003.0, 40_000, 0.4948285175203096),
@@ -2344,11 +2283,7 @@ mod tests {
             (2_000_000.0, 2_000_000, 0.4998670192391274),
             (2_000_003.0, 2_000_000, 0.49926860654160715),
         ] {
-            let relative = (chi2_sf(x, df) / exact - 1.0).abs();
-            assert!(
-                relative < 5e-9,
-                "df {df}, x {x}: relative error {relative:e}"
-            );
+            assert_eq!(chi2_sf(x, df), exact, "df {df}, x {x}");
         }
     }
 
