@@ -501,6 +501,7 @@ fn tool_definitions() -> Value {
                     "max_differences": { "type": "integer", "minimum": 0, "maximum": 20, "default": 5, "description": "Most substitutions between two versions of a sequence" },
                     "max_gap": { "type": "integer", "minimum": 0, "maximum": 100, "default": 15, "description": "Longest gap between two versions in bases" },
                     "label_error": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 0.5, "default": 0.05, "description": "Probability that a reported group is wrong; it must not be smaller than the true share" },
+                    "sexcheck_error": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 0.5, "default": 0.01, "description": "Probability that the group of an individual in the `sexcheck` table is wrong; replaces label_error for these individuals" },
                     "prior_probability": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 1.0, "default": 0.01, "description": "Prior probability that a marker is sex-linked" },
                     "min_posterior": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.8, "description": "Posterior probability at which a kind is named" }
                 },
@@ -1249,6 +1250,7 @@ fn call_run_classify(args: &Value) -> Result<String, String> {
         limit("max_gap", params.limits.max_gap)?,
     );
     params.label_error = opt_f64(args, "label_error", params.label_error)?;
+    params.sexcheck_error = opt_f64(args, "sexcheck_error", params.sexcheck_error)?;
     params.priors.linked = opt_f64(args, "prior_probability", params.priors.linked)?;
     params.min_posterior = opt_f64(args, "min_posterior", params.min_posterior)?;
 

@@ -316,21 +316,26 @@ fn mcp_reads_resources_prompts_and_runs_small_panel_analysis() {
 fn mcp_classify_has_the_defaults_of_the_command_line() {
     let folder = tempfile::tempdir().unwrap();
     let (markers, popmap) = common::write_kinds_panel(folder.path());
-    let from_cli = folder.path().join("cli.tsv");
-    let from_mcp = folder.path().join("mcp.tsv");
-    let status = Command::new(rsx_bin())
-        .args(["classify", "-t", markers.to_str().unwrap()])
-        .args(["-p", popmap.to_str().unwrap()])
-        .args(["-o", from_cli.to_str().unwrap()])
-        .status()
-        .expect("run rsx classify");
-    assert!(status.success());
+    let checked = common::write_checked_sexes(folder.path());
+    let output = |name: &str| folder.path().join(name);
+    let run = |name: &str, more: &[&str]| {
+        let status = Command::new(rsx_bin())
+            .args(["classify", "-t", markers.to_str().unwrap()])
+            .args(["-p", popmap.to_str().unwrap()])
+            .args(["-o", output(name).to_str().unwrap()])
+            .args(more)
+            .status()
+            .expect("run rsx classify");
+        assert!(status.success());
+    };
+    run("reported.cli", &[]);
+    run("checked.cli", &["--sexcheck", checked.to_str().unwrap()]);
 
-    let call = |id: u32, more: Value| {
+    let call = |id: u32, name: &str, more: Value| {
         let mut arguments = json!({
             "markers_table": markers.to_str().unwrap(),
             "popmap": popmap.to_str().unwrap(),
-            "output_file": from_mcp.to_str().unwrap()
+            "output_file": output(name).to_str().unwrap()
         });
         let more = more.as_object().unwrap().clone();
         arguments.as_object_mut().unwrap().extend(more);
@@ -342,9 +347,14 @@ fn mcp_classify_has_the_defaults_of_the_command_line() {
         })
     };
     let responses = send_mcp_requests(&[
-        call(20, json!({})),
-        call(21, json!({ "correction": "fdr" })),
-        call(22, json!({ "max_gap": 4_294_967_296_u64 })),
+        call(20, "reported.mcp", json!({})),
+        call(21, "refused", json!({ "correction": "fdr" })),
+        call(22, "refused", json!({ "max_gap": 4_294_967_296_u64 })),
+        call(
+            23,
+            "checked.mcp",
+            json!({ "sexcheck": checked.to_str().unwrap() }),
+        ),
     ]);
     let text = |at: usize| {
         let content = &responses[at]["result"]["content"][0];
@@ -356,10 +366,11 @@ fn mcp_classify_has_the_defaults_of_the_command_line() {
         "{}",
         text(0)
     );
-    assert_eq!(
-        fs::read_to_string(&from_mcp).unwrap(),
-        fs::read_to_string(&from_cli).unwrap()
-    );
+    assert_eq!(responses[3]["result"]["isError"], false, "{}", text(3));
+    let read = |name: &str| fs::read_to_string(output(name)).unwrap();
+    assert_eq!(read("reported.mcp"), read("reported.cli"));
+    assert_eq!(read("checked.mcp"), read("checked.cli"));
+    assert_ne!(read("checked.cli"), read("reported.cli"));
     assert_eq!(responses[1]["result"]["isError"], true);
     assert!(text(1).contains("fdr is not supported"), "{}", text(1));
     assert_eq!(responses[2]["result"]["isError"], true);

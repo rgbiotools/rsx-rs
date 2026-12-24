@@ -88,6 +88,9 @@ pub struct ClassifyParams {
     pub limits: VersionLimits,
     /// Probability that the reported group of an individual is wrong.
     pub label_error: f64,
+    /// Probability that the group of an individual in the `sexcheck` table is wrong.
+    /// It limits the posterior of these individuals in place of `label_error`.
+    pub sexcheck_error: f64,
     /// Prior probabilities of the copy model.
     pub priors: CopyPriors,
     /// A kind is named when its posterior probability reaches this value.
@@ -118,6 +121,7 @@ impl ClassifyParams {
             test_method: TestMethod::ChiSquared,
             limits: VersionLimits::versions_v1(),
             label_error: 0.05,
+            sexcheck_error: 0.01,
             priors: CopyPriors::copies_v1(),
             min_posterior: 0.8,
             heterogametic: String::new(),
@@ -300,11 +304,15 @@ fn check(params: &ClassifyParams) -> Result<(), String> {
                 .to_string(),
         );
     }
-    if !(params.label_error > 0.0 && params.label_error < 0.5) {
-        return Err(format!(
-            "classify: --label-error must lie between 0 and 0.5, got {}",
-            params.label_error
-        ));
+    for (option, error) in [
+        ("--label-error", params.label_error),
+        ("--sexcheck-error", params.sexcheck_error),
+    ] {
+        if !(error > 0.0 && error < 0.5) {
+            return Err(format!(
+                "classify: {option} must lie between 0 and 0.5, got {error}"
+            ));
+        }
     }
     if !(params.min_posterior >= 0.0 && params.min_posterior <= 1.0) {
         return Err(format!(
@@ -611,11 +619,14 @@ impl People {
             };
             let is_heterogametic = group == heterogametic;
             let mut probability = f64::from(is_heterogametic);
+            let mut error = params.label_error;
             if let Some(checked) = &checked {
-                match checked.get(name) {
-                    Some(first) if heterogametic == groups.group1 => probability = *first,
-                    Some(first) => probability = 1.0 - first,
-                    None => unchecked.push(name.as_str()),
+                if let Some(&first) = checked.get(name) {
+                    let in_first = heterogametic == groups.group1;
+                    probability = if in_first { first } else { 1.0 - first };
+                    error = params.sexcheck_error;
+                } else {
+                    unchecked.push(name.as_str());
                 }
             }
             let next = numbers.len();
@@ -624,13 +635,13 @@ impl People {
                 name: name.clone(),
                 second: group == groups.group2,
                 heterogametic: is_heterogametic,
-                probability: probability.clamp(params.label_error, 1.0 - params.label_error),
+                probability: probability.clamp(error, 1.0 - error),
                 stratum: *numbers.entry(stratum).or_insert(next),
                 library_size: 1.0,
             });
         }
         warn_of(&without_stratum, "left out, no stratum");
-        warn_of(&unchecked, "not in the sexcheck table, reported group used");
+        warn_of(&unchecked, "no result of sexcheck, reported group used");
         let n_strata = numbers.len();
         let people = People { members, n_strata };
         people.require_both_groups()?;
@@ -721,7 +732,8 @@ fn warn_of(names: &[&str], what: &str) {
 }
 
 /// Posterior probability of the first group for each individual, from the output
-/// of `sexcheck`.
+/// of `sexcheck`. Individuals that it calls `undetermined` are left out, because
+/// their posterior is a placeholder.
 fn read_sexcheck(path: &Path, groups: &GroupConfig) -> Result<HashMap<String, f64>, String> {
     let lines = lines_of(path, "sexcheck table")?;
     let mut rows = lines
@@ -738,21 +750,23 @@ fn read_sexcheck(path: &Path, groups: &GroupConfig) -> Result<HashMap<String, f6
             groups.group1
         ));
     };
-    rows.map(|row| {
-        let field = |at: usize| row.get(at).copied().unwrap_or_default();
-        match field(posterior).parse::<f64>() {
-            Ok(p) if (0.0..=1.0).contains(&p) => Ok((
-                field(sample).to_string(),
-                if first.is_some() { p } else { 1.0 - p },
-            )),
-            _ => Err(format!(
-                "classify: {}: \"{}\" is no probability",
-                path.display(),
-                field(posterior)
-            )),
-        }
-    })
-    .collect()
+    let status = find("Status".to_string());
+    rows.filter(|row| status.and_then(|at| row.get(at)) != Some(&"undetermined"))
+        .map(|row| {
+            let field = |at: usize| row.get(at).copied().unwrap_or_default();
+            match field(posterior).parse::<f64>() {
+                Ok(p) if (0.0..=1.0).contains(&p) => Ok((
+                    field(sample).to_string(),
+                    if first.is_some() { p } else { 1.0 - p },
+                )),
+                _ => Err(format!(
+                    "classify: {}: \"{}\" is no probability",
+                    path.display(),
+                    field(posterior)
+                )),
+            }
+        })
+        .collect()
 }
 
 /// A tag drawn for the library sizes or for the model of the reads.
@@ -1245,6 +1259,10 @@ fn settings(
         ("group2", groups.group2.clone()),
         ("heterogametic", summary.heterogametic.clone()),
         ("label_error", Cg(params.label_error).to_string()),
+        (
+            "sexcheck_error",
+            known((params.sexcheck_file_path.as_ref()).map(|_| params.sexcheck_error)),
+        ),
         ("linkage_prior", Cg(priors.linked).to_string()),
         ("single_place_prior", Cg(priors.single_place).to_string()),
         ("copies_elsewhere", further.join(",")),
@@ -1637,6 +1655,10 @@ mod tests {
         assert!(summary.strata_places >= 50, "{summary:?}");
         let (settings, rows) = read(&params);
         assert!(settings.contains(";n_strata:2;"), "{settings}");
+        assert!(
+            settings.contains(";label_error:0.05;sexcheck_error:NA;"),
+            "{settings}"
+        );
         let p = |rows: &HashMap<String, HashMap<String, String>>| -> f64 {
             rows["version"]["P_YW-version"].parse().unwrap()
         };
@@ -1649,7 +1671,9 @@ mod tests {
         }
         params.sexcheck_file_path = Some(save(folder.path(), "sexcheck.tsv", &checked));
         run(&params).unwrap();
-        let after = p(&read(&params).1);
+        let (settings, rows) = read(&params);
+        assert!(settings.contains(";sexcheck_error:0.01;"), "{settings}");
+        let after = p(&rows);
         // Sixty X with another version leave room for a rare one with the tag, so
         // no table of this size gives more than 0.93.
         assert!(after > before && after > 0.92, "{before} and {after}");
@@ -1665,6 +1689,37 @@ mod tests {
         params.sexcheck_file_path = Some(save(folder.path(), "sexcheck.tsv", "Sample\tStatus\n"));
         let error = run(&params).unwrap_err().to_string();
         assert!(error.contains("Posterior_M"), "{error}");
+    }
+
+    #[test]
+    fn checked_and_reported_groups_have_their_own_error() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut params = params(folder.path(), &Table::new(17));
+        (params.label_error, params.sexcheck_error) = (0.1, 0.02);
+        // Individuals 0 to 3 are recorded as males. The first is a female, the
+        // second has few reads, and the others have no result.
+        params.sexcheck_file_path = Some(save(
+            folder.path(),
+            "sexcheck.tsv",
+            "Sample\tStatus\tPosterior_M\n\
+             i0\tdiscordant_swap\t0\ni1\tambiguous\t0.4\ni2\tundetermined\t0.5\n",
+        ));
+        let popmap = Popmap::from_file(Path::new(&params.popmap_file_path)).unwrap();
+        let table = Path::new(&params.markers_table_path);
+        let source =
+            MarkersTableStream::open(table, Some(&popmap), ParserConfig::default()).unwrap();
+        let groups = GroupConfig {
+            group1: "M".to_string(),
+            group2: "F".to_string(),
+        };
+        for (heterogametic, expected) in
+            [("M", [0.02, 0.4, 0.9, 0.9]), ("F", [0.98, 0.6, 0.1, 0.1])]
+        {
+            let people =
+                People::new(&source, &popmap, None, &groups, heterogametic, &params).unwrap();
+            let found = people.members[..4].iter().map(|person| person.probability);
+            assert_eq!(found.collect::<Vec<_>>(), expected, "{heterogametic}");
+        }
     }
 
     #[test]
@@ -1693,6 +1748,7 @@ mod tests {
                 "--markers",
             ),
             (error(&|p| p.label_error = 0.5), "--label-error"),
+            (error(&|p| p.sexcheck_error = 0.0), "--sexcheck-error"),
             (error(&|p| p.min_posterior = 1.5), "--min-posterior"),
             (error(&|p| p.limits.max_gap = 101), "at most 100 bases"),
             (error(&|p| p.priors.linked = 0.0), "prior of linkage"),

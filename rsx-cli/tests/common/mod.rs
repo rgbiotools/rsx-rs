@@ -68,6 +68,19 @@ pub fn write_kinds_panel(folder: &Path) -> (PathBuf, PathBuf) {
     paths
 }
 
+/// Write what `sexcheck` could say about the individuals of the panel, and return
+/// the path. The last female has no result.
+pub fn write_checked_sexes(folder: &Path) -> PathBuf {
+    let mut table = "Sample\tStatus\tPosterior_M\n".to_string();
+    for i in 0..ALL - 1 {
+        let (sex, posterior) = if i < MALES { ('M', 1) } else { ('F', 0) };
+        writeln!(table, "{sex}{i}\tconcordant\t{posterior}").unwrap();
+    }
+    let path = folder.join("sexcheck.tsv");
+    std::fs::write(&path, table).unwrap();
+    path
+}
+
 /// The sequence with this number, 80 bases long.
 fn sequence(number: usize) -> String {
     let base = |at: usize| "ACGT".as_bytes()[mixed(80 * number + at) as usize % 4] as char;

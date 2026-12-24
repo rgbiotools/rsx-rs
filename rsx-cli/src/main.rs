@@ -7,6 +7,9 @@
 //! command's arguments and the table it writes. Failures are printed to
 //! stderr as `error: ...` and exit with status 1.
 
+// The list of MCP tools is one `json!` macro, which expands entry by entry.
+#![recursion_limit = "256"]
+
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -1112,6 +1115,15 @@ versions are looked up in it. --groups takes exactly two names, for example M,F.
         /// below the true share, markers of Y or W look as if some X or Z had them
         #[arg(long = "label-error", default_value = "0.05", value_name = "P")]
         label_error: f64,
+        /// Probability that the group of an individual in the --sexcheck table is
+        /// wrong. It rests on all sex-linked markers and is wrong less often
+        #[arg(
+            long = "sexcheck-error",
+            default_value = "0.01",
+            value_name = "P",
+            requires = "sexcheck"
+        )]
+        sexcheck_error: f64,
         /// Prior probability that a marker is sex-linked
         #[arg(long = "prior-probability", default_value = "0.01", value_name = "P")]
         linkage_prior: f64,
@@ -1487,6 +1499,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             max_differences,
             max_gap,
             label_error,
+            sexcheck_error,
             linkage_prior,
             min_posterior,
         } => {
@@ -1509,6 +1522,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             params.test_method = test_method;
             params.limits = rsx_core::versions::VersionLimits::up_to(max_differences, max_gap);
             params.label_error = label_error;
+            params.sexcheck_error = sexcheck_error;
             params.priors.linked = linkage_prior;
             params.min_posterior = min_posterior;
             let summary = commands::classify::run(&params)?;

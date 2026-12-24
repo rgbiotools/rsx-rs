@@ -624,10 +624,15 @@ fn classify_tells_the_kind_of_every_marker() {
     assert_eq!(listed, kinds);
 
     // The other values of the options reach the settings of the output.
-    let (changed, _) = run(
+    let checked = common::write_checked_sexes(dir.path());
+    let (changed, messages) = run(
         "classify",
         "changed.tsv",
         &[
+            "--sexcheck",
+            path_str(&checked),
+            "--sexcheck-error",
+            "0.004",
             "-d",
             "3",
             "-S",
@@ -650,9 +655,14 @@ fn classify_tells_the_kind_of_every_marker() {
             "0.9",
         ],
     );
+    assert!(
+        messages.contains("no result of sexcheck, reported group used: F31"),
+        "{messages}"
+    );
     let settings = changed.lines().next().unwrap();
     for setting in [
         "min_depth:3",
+        "sexcheck_error:0.004",
         "signif_threshold:0.01",
         "correction:none",
         "test:fisher",
@@ -668,18 +678,19 @@ fn classify_tells_the_kind_of_every_marker() {
     }
 
     let output = dir.path().join("refused.tsv");
-    fail(&[
-        "classify",
-        "-t",
-        path_str(&markers),
-        "-p",
-        path_str(&popmap),
-        "-o",
-        path_str(&output),
-        "--correction",
-        "fdr",
-    ]);
-    assert!(!output.exists());
+    for refused in [["--correction", "fdr"], ["--sexcheck-error", "0.004"]] {
+        let input = [
+            "classify",
+            "-t",
+            path_str(&markers),
+            "-p",
+            path_str(&popmap),
+            "-o",
+            path_str(&output),
+        ];
+        fail(&[&input[..], &refused].concat());
+        assert!(!output.exists(), "{refused:?}");
+    }
 }
 
 #[cfg(feature = "map")]
