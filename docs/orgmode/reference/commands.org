@@ -380,10 +380,22 @@ rsx sexcheck -t <table.tsv> -p <popmap.tsv> -o <sexcheck.tsv> [-d 1] [-G M,F] \
 
 Prints the inferred system summary to =stderr= and writes one row per individual:
 =Sample=, =Reported_Group=, =Inferred_Group=, =Status=, the number of markers of
-each group that it carries (=<group>_Markers_Present=), =LogLR_<group1>_vs_<group2>=
-and =Posterior_<group1>=. =Status= is =concordant=, =discordant_swap=,
-=ambiguous=, =undetermined= (the table has fewer linked markers than
-=--min-informative=) or =unassigned= (not in the population map).
+each group that it carries (=<group>_Markers_Present=), =LogLR_<group1>_vs_<group2>=,
+=Posterior_<group1>= and =One_Copy_Rate=. =Status= is =concordant=,
+=discordant_swap=, =ambiguous=, =undetermined= (the table has fewer linked markers
+than =--min-informative=) or =unassigned= (not in the population map).
+
+=One_Copy_Rate= is the share of single-copy sequences that an individual shows at
+=--min-depth=. An individual with few reads misses markers that it has, and the
+absence of a marker then says little. Each marker therefore counts as much as this
+rate allows, so that such an individual becomes =ambiguous= and does not look like
+one of the other sex. The rate is estimated from tags that nearly all /other/
+individuals carry (=n_common_tags= in the first line of the output). It is =NA=,
+and all individuals count the same, when the table has fewer than 50 such tags.
+
+The markers of a sex chromosome are inherited together, so they are not independent
+observations. A posterior close to 0 or 1 states the direction, not the number of
+nines. =rsx classify --sexcheck= limits it by =--label-error= for this reason.
 
 * windows
 
@@ -424,6 +436,73 @@ shares at least one exact half), verifies 1-bp divergence via bit-parallel
 =XOR= + =popcount=, and tests differential co-occurrence (heterozygosity)
 between groups with Fisher's exact test + BH FDR.
 
+* classify
+
+Tell what kind of marker each sex-linked tag is: a tag of the Y (or W) at whose
+place the X (or Z) gives no reads, the version that the Y has of a sequence that the
+X has too, or a version that some X carry as well.
+
+#+begin_src bash
+rsx classify -t <table.tsv> -p <popmap.tsv> -o <kinds.tsv> [-d 1] [-G M,F] \
+  [--strata <strata.tsv>] [--sexcheck <sexcheck.tsv>] [--markers <signif.tsv>] \
+  [--heterogametic M] [-S 0.05] [--correction bonferroni] [--test chisq] \
+  [--max-differences 5] [--max-gap 15] [--label-error 0.05] [--min-posterior 0.8]
+#+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-t=, =--markers-table= | | Depth table from =process=, with /all/ tags. The other versions of a marker are looked up in it, so a table from =signif= or =subset= does not work |
+| =-p=, =--popmap= | | 2-col =individual\tgroup= or 3-col =individual\tgroup\tstratum= |
+| =--strata= | | Separate 2-col =individual\tstratum= TSV. Give strata whenever the individuals come from several populations |
+| =--sexcheck= | | Output of =rsx sexcheck=, whose posterior replaces the reported group |
+| =--markers= | | Classify the markers of this file (column =id=, =Marker_id= or the first one) instead of those that pass the test |
+| =-d=, =--min-depth= | 1 | Depth at which an individual counts as a carrier in the association test. The classification uses every read |
+| =--heterogametic= | most markers | Group with two different sex chromosomes: the males for XY, the females for ZW |
+| =-S=, =--signif-threshold= | 0.05 | P-value cutoff before correction |
+| =--correction= | =bonferroni= | =bonferroni= or =none=. For FDR, pass the table of =signif --correction fdr= with =--markers= |
+| =--test= | =chisq= | Association test (=chisq=, =fisher=, =gtest=) |
+| =--max-differences= | 5 | Most substitutions between two versions of a sequence |
+| =--max-gap= | 15 | Longest gap between two versions in bases, 0 for none |
+| =--label-error= | 0.05 | Probability that a reported group is wrong. It must not be smaller than the true share |
+| =--prior-probability= | 0.01 | Prior probability that a marker is sex-linked |
+| =--min-posterior= | 0.8 | Smallest posterior probability with which a kind is named |
+
+Writes one row per marker and the number of markers of each kind to =stderr=. In the
+names of kinds and columns =YW= stands for the chromosome that only the
+heterogametic sex has, =XZ= for the one that both sexes have.
+
+| Column | Contents |
+|--------+----------|
+| =id=, =sequence= | The marker |
+| =<group>_Present=, =P=, =CorrectedP= | Carriers in each group and the association test |
+| =Locus= | Same number for markers that are versions of one sequence |
+| =Kind= | =YW-only=, =YW-version=, =YW-repeat=, =XZ-shared=, =XZ-linked=, =unlinked= or =unresolved= |
+| =Kind_Posterior=, =P_<kind>= | Probability of the most likely kind, and of every kind |
+| =XZ_Frequency=, =XZ_Upper95= | Share of the X (Z) chromosomes with the marker, and its upper limit |
+| =XZ_Silent= | Share of the X (Z) that give no reads at the place, =NA= with further copies elsewhere |
+| =YW_Frequency=, =YW_Lower95= | Share of the Y (W) chromosomes with the marker, and its lower limit |
+| =Copies_Elsewhere=, =P_Copies_Elsewhere= | Most likely number of further copies, and the probability of any |
+| =Versions=, =Nearest_Version=, =Nearest_Substitutions=, =Nearest_Gap= | Other versions in the table, and the nearest of them |
+| =Read_Share= | Share of the marker among the reads of its carriers |
+| =<group>_Tag_Alone=, =_Both=, =_Other_Alone=, =_Neither= | Individuals that show only the marker, both versions, only another version, or none |
+
+The first line of the output holds all settings, the measured model of the reads,
+F_ST between the strata, and the highest probabilities of =YW-only= and =YW-version=
+that these individuals allow (=highest_yw_only=, =highest_yw_version=).
+
+=sexcheck= reads a population map with two columns, so pass strata by =--strata= when
+both commands share one:
+
+#+begin_src bash
+rsx sexcheck -t markers.tsv -p popmap.tsv -o sexcheck.tsv -G M,F -d 5
+rsx classify -t markers.tsv -p popmap.tsv --strata lakes.tsv \
+  --sexcheck sexcheck.tsv -o kinds.tsv -G M,F -d 5
+#+end_src
+
+#+begin_export rst
+See :doc:`../explanation/marker-kinds` for the meaning of the kinds, the model, and how sure a panel can be.
+#+end_export
+
 * discover
 
 Unsupervised, popmap-free sex-cluster discovery via parallel bitset linkage
@@ -451,12 +530,12 @@ rsx mcp
 #+end_src
 
 Speaks newline-delimited JSON-RPC 2.0 on =stdin=/=stdout= (MCP =2025-11-25=)
-and exposes 17 tools (=rsx_version=, =rsx_inspect_popmap=,
+and exposes 18 tools (=rsx_version=, =rsx_inspect_popmap=,
 =rsx_inspect_markers_header=, =rsx_validate_profile=, =rsx_run_freq=,
 =rsx_run_depth=, =rsx_run_distrib=, =rsx_run_signif=, =rsx_run_triage=,
 =rsx_run_pca=, =rsx_run_dosage=, =rsx_run_cmh=, =rsx_run_assoc=,
-=rsx_run_sexcheck=, =rsx_run_windows=, =rsx_run_alleles=, =rsx_run_discover=),
-documentation resources, and guided analysis prompts.
+=rsx_run_sexcheck=, =rsx_run_windows=, =rsx_run_alleles=, =rsx_run_classify=,
+=rsx_run_discover=), documentation resources, and guided analysis prompts.
 
 #+begin_export rst
 See :doc:`../howto/mcp` for JSON/TOML stdio client configuration, the full tool catalog, and pairing ``rsx mcp`` with ``ookcite-mcp``.
@@ -475,11 +554,11 @@ rsx cite --command windows --format bibtex
 
 | Flag | Default | Description |
 |------+---------+-------------|
-| =-c=, =--command= | =rsx= | Resolve citations for any of the 17 analysis commands (=process=, =signif=, =dosage=, =cmh=, =assoc=, =sexcheck=, =windows=, =alleles=, =discover=, ...) |
+| =-c=, =--command= | =rsx= | Resolve citations for any of the 18 analysis commands (=process=, =signif=, =dosage=, =cmh=, =assoc=, =sexcheck=, =windows=, =alleles=, =classify=, =discover=, ...) |
 | =--test= | command default | Association test (=chisq=, =fisher=, =gtest=) |
 | =--correction= | command default | Multiple-testing correction (=bonferroni=, =fdr=, =none=) |
 | =--bayes= | false | Include Bayes-factor citation |
-| =--all= | false | Print every reference in the ~rsx~ citation registry (20 verified entries) |
+| =--all= | false | Print every reference in the ~rsx~ citation registry (21 verified entries) |
 | =-f=, =--format= | =text= | Output format: =text= or =bibtex= |
 
 Every successful analysis command also prints a compact citation notice to

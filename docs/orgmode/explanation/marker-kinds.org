@@ -1,0 +1,219 @@
+#+TITLE: Kinds of Sex-Linked Markers
+#+AUTHOR: [[https://rgoswami.me][Rohit Goswami]], Ruhila Goswami
+#+EMAIL: rgoswami@ieee.org
+#+OPTIONS: toc:t num:nil ^:nil author:nil
+
+
+=rsx signif= and =rsx triage= ask whether a marker is more common in one sex.
+=rsx classify= asks what kind of marker it is. This page explains the kinds, how
+the command tells them apart, and when it has to leave a marker unresolved.
+
+* A marker is one version of a sequence
+
+A marker of a depth table is one exact sequence. A place in the genome with two
+versions gives two markers. When the Y has one version of a sequence and the X
+has another one, the version of the Y is a perfect male marker, although every
+female has the same sequence with a few other bases.
+
+Such a marker finds a place in the genome of a female. =rsx map= reports the best
+alignment, and an alignment allows differences. A position in a female genome
+says that the X has this sequence, not that females carry the marker.
+=rsx map --differences= appends the number of bases in which marker and genome
+differ, which separates the marker itself (0) from another version of it.
+
+A marker can also be in the genome of a female without any difference. The genome
+is that of one individual, and three things put the exact sequence into it:
+
+- some X chromosomes carry the marker, and this individual has one of them,
+- the sequence is a repeat, and one of its many copies is identical,
+- the bases are there, but one of the two cut sites is not, so that the place
+  gives no reads.
+
+A genome shows what one individual has. The reads of many individuals show which
+chromosomes carry the marker, and what the others carry in its place.
+
+* The kinds
+
+Y stands for the chromosome that only the heterogametic sex has (Y or W), and X
+for the one that both sexes have (X or Z).
+
+| Kind         | Y carries                                  | X carries                                                   |
+|--------------+--------------------------------------------+-------------------------------------------------------------|
+| =YW-only=    | the marker                                 | nothing that gives reads                                    |
+| =YW-version= | the marker                                 | another version of the sequence                             |
+| =YW-repeat=  | the marker, one version of a repeat        | other versions, in many places                              |
+| =XZ-shared=  | the marker                                 | the marker on some chromosomes                              |
+| =XZ-linked=  | the marker on some chromosomes, or on none | the marker on every chromosome, or on some when no Y has it |
+| =unlinked=   | the marker as often as X                   | the marker as often as Y                                    |
+| =unresolved= | no kind reaches =--min-posterior=          |                                                             |
+
+Only at =YW-only= markers does the X give no reads. A primer pair on a =YW-version=
+marker amplifies both sexes unless a primer ends on the difference, and an =XZ-shared=
+marker names some females as males.
+
+* What tells the kinds apart
+
+Counts of carriers do not separate =YW-only= from =YW-version=: both are in every
+male and in no female. The reads of the /other/ versions do.
+
+| Kind         | Reads of the marker            | Reads of other versions           |
+|--------------+--------------------------------+-----------------------------------|
+| =YW-only=    | one copy in males              | none                              |
+| =YW-version= | one copy in males              | one copy in males, two in females |
+| =YW-repeat=  | one copy in males              | many copies in everybody          |
+| =XZ-shared=  | males, and the females with it | what is left of the two copies    |
+
+=classify= looks up every tag that differs from the marker in at most five bases
+(=--max-differences=), or by one gap of at most 15 bases (=--max-gap=) with up to
+three substitutions beside it, and adds up their reads for each individual. The
+table therefore has to list all tags. A table from =signif= or =subset= has lost
+the other versions.
+
+A model then compares which versions the chromosomes can carry: the marker,
+another version, or nothing that gives reads.
+
+- The reads at a place scatter around the library size times the number of copies
+  (negative binomial), and the share of the marker among them around the share of
+  its copies (beta-binomial). One version may give more reads than another, stray
+  reads turn up in individuals without a version, and sequencing errors turn reads
+  of one version into another. The table itself gives the size of all these
+  effects, and the first line of the output states them.
+- The reported sex may be wrong, with the probability =--label-error=. A single
+  female with the marker is weak evidence that some X carry it.
+- Other versions may have up to 256 further copies elsewhere in the genome.
+- Individuals can come from several populations, whose frequencies are related but
+  not the same.
+
+All sums are deterministic. The same table gives the same answer, whatever the
+order of its rows or the number of threads.
+
+* How sure a panel can be
+
+That no X in the panel carries a marker does not prove that no X in the population
+does. For one population with n X chromosomes the highest possible probabilities
+have a closed form. With the prior Beta(1/2, 1/2) for the share of X chromosomes
+with the marker, and a = B(1/2, n + 1/2) / B(1/2, 1/2), which is about
+1/sqrt(pi n), they are 1/(1 + a) for =YW-version= and 1/(1 + a)^2 for =YW-only=,
+where both the marker and another version of the place could sit on X chromosomes
+that were not sampled.
+
+| X chromosomes in the panel |    20 |    40 |    60 |    90 |   150 |   225 |   400 |  1000 |
+|----------------------------+-------+-------+-------+-------+-------+-------+-------+-------|
+| =YW-only=, at most         | 0.790 | 0.843 | 0.869 | 0.891 | 0.914 | 0.929 | 0.946 | 0.965 |
+| =YW-version=, at most      | 0.889 | 0.918 | 0.932 | 0.944 | 0.956 | 0.964 | 0.973 | 0.982 |
+
+A male counts for one X chromosome and a female for two. The limits for =YW-only= are
+upper ones: a male with the marker on both chromosomes differs from a male with one
+copy only in the number of reads, so that the X of a male counts for less than that
+of a female. In real panels from one population, 9 individuals of each sex gave at
+most 0.799 and 10 of each sex 0.807. Smaller panels cannot reach 0.8 for =YW-only=.
+
+Several populations tell less than one of the same total size, because an allele
+can be missing from a whole population by chance. Within a population each further
+fish adds less: with the distance F_ST between the populations and
+t = (1 - F_ST) / F_ST, a population with n X chromosomes counts like
+t (psi(t + n) - psi(t)) independent ones. At an F_ST of 0.46, 35 X chromosomes
+count like about five. *Individuals of more populations help, more individuals of the
+same population soon do not.*
+
+=classify= measures F_ST from the table and writes the highest probabilities that
+the panel allows into the first line of the output (=highest_yw_only=,
+=highest_yw_version=). It warns when =YW-only= cannot reach =--min-posterior=.
+
+* What it needs to know
+
+- *Populations.* Give the stratum of each individual (a lake, a river, a family) in
+  a third column of the population map or with =--strata=. Without strata all
+  individuals count as one population, and the probabilities are too high: in one
+  panel of four lakes the limit for =YW-only= was 0.92 without and 0.78 with them.
+- *Wrong labels.* =--label-error= must not be smaller than the share of wrong
+  labels. A male that is recorded as a female looks like a female that carries the
+  marker, and with a label error that is too small, markers of the Y become
+  =XZ-shared=. =rsx sexcheck= finds wrong labels, and =--sexcheck= passes its
+  probabilities on.
+
+#+begin_src bash
+rsx sexcheck -t markers.tsv -p popmap.tsv -o sexcheck.tsv -G M,F -d 5
+rsx classify -t markers.tsv -p popmap.tsv --strata lakes.tsv \
+  --sexcheck sexcheck.tsv -o kinds.tsv -G M,F -d 5
+#+end_src
+
+* What it cannot tell
+
+- Whether the X of a population that was not sampled carries the marker.
+- Whether the X lacks the sequence, or only a cut site at the right distance. Both
+  give no reads. The genome of a homogametic individual answers this (see below).
+- Whether the X has a version that differs from the marker by more than the search
+  allows. Such a version is not counted, and the marker looks like =YW-only=.
+- Whether the X has a copy of a repeat at the same place as the Y.
+- Whether two markers are independent. The two ends of one fragment give two
+  markers, and markers on one chromosome are inherited together. The column
+  =Locus= joins the versions of one sequence and nothing beyond that.
+
+* Together with a genome
+
+=YW-only= is a statement about reads. To see whether the X lacks the sequence, place
+the markers on the genome of a homogametic individual and count the differences:
+
+#+begin_src bash
+rsx map -t markers.tsv -p popmap.tsv -g female.fa -o map.tsv -G M,F -d 5 --differences
+#+end_src
+
+A =YW-only= marker without a place there is a candidate for sequence that only the Y
+has. One with a place says that the X has the sequence and gives no reads of it, for
+example because a cut site is missing. The second case is common while a Y is young:
+in one panel of 147 brown trout, seven markers were most likely =YW-only=, and all
+seven had a place in the genomes of two females.
+
+* How often it is right
+
+Of the markers with a stated probability of 0.9, nine in ten should have the kind
+that is named. =scripts/classify_calibration.py= checks this on depth tables of 144
+individuals from four populations. It knows the true kind of every marker, and one
+individual in twenty has a wrong label. The tables of the first set follow the model.
+In the second set the reads scatter differently from place to place, the populations
+form pairs at different distances, X and Y differ more between populations than other
+chromosomes do, and the number of further copies varies between individuals. The
+model knows none of this.
+
+| Stated probability | First set: markers | Stated | Right | Second set: markers | Stated | Right |
+|--------------------+--------------------+--------+-------+---------------------+--------+-------|
+| 0.5 to 0.8         |                 95 |   0.71 |  0.56 |                 135 |   0.72 |  0.67 |
+| 0.8 to 0.9         |                618 |   0.86 |  0.87 |                 798 |   0.86 |  0.82 |
+| 0.9 to 0.95        |                771 |   0.92 |  0.93 |                 617 |   0.91 |  0.90 |
+| 0.95 to 0.99       |                 12 |   0.98 |  1.00 |                  16 |   0.98 |  0.94 |
+| 0.99 to 1          |                290 |   1.00 |  1.00 |                 257 |   1.00 |  0.98 |
+| all markers        |               1787 |  0.900 | 0.902 |                1826 |  0.884 | 0.858 |
+
+These are the markers that pass the test of =classify= in six tables of each set, and
+the last line includes four markers below 0.5. With the looser test
+=--correction none --signif-threshold 0.01=, 1223 markers in three tables of the
+second set had a stated probability of 0.888 and were right in 0.848.
+
+- Most errors are of one sort: a marker that few X carry looks like a marker of the
+  Y. Either no sampled X has it, or the few individuals with it pass for wrong labels.
+  This happened to 23 % of the =XZ-shared= markers in the first set and to 33 % in the
+  second. It is the reason why the three kinds of the Y stayed below 0.94 in these
+  tables. =XZ-shared= can reach 1, because reads of the marker from an X prove it.
+- The upper limit =XZ_Upper95= held for 98 % of the markers in both sets, and the lower
+  limit =YW_Lower95= for 97 %.
+- Further copies were named at 1131 of the 1132 places that had them, and at one of the
+  2481 places that had none.
+- All markers of one table share the same wrong labels, so that they are not
+  independent.
+
+The search for other versions was checked against real sequences. For 72 of 110
+markers of the trout panel, a genome of a female shows another version that is also in
+the depth table. =classify= had found versions for all 72.
+
+* Related methods
+
+SDpop (Käfer et al., 2021, /Genetics/ 218:iyab053, doi:10.1093/genetics/iyab053)
+compares models of sex linkage for genotypes of individuals from a population. It
+needs genotypes that were called from reads on a reference. =classify= works on the
+depth table without a reference, and uses the number of reads, chromosomes that
+give no reads, further copies, wrong labels and related populations.
+
+#+begin_export rst
+See :doc:`../reference/commands` for the options and columns of ``rsx classify``.
+#+end_export

@@ -80,10 +80,13 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
   - =sexcheck= (Empirical Bayes EM XY/ZW/ESD inference & swap/sex-reversal QC)
   - =windows= (genomic SDR sliding-window scanner with ACAT Cauchy & Kadane peaks)
   - =alleles= (exact Hamming-1 pigeonhole gametolog SNP pairs)
+  - =classify= (kind of each sex-linked marker: a tag of the Y or W where X or Z gives
+    none, its version of a sequence that X or Z has too, or a version that some of
+    them share)
   - =discover= (popmap-free bitset LD sex-cluster discovery & sample partition)
 - =merge= (external sort for 75M+ tables), streaming =pca=, method-aware =cite=
   (audited via [[https://ookcite.turtletech.us/][OokCite]] and tracked with
-  [[https://meerkat.turtletech.us/][Meerkat]]), and 17-tool stdio =mcp= server
+  [[https://meerkat.turtletech.us/][Meerkat]]), and 18-tool stdio =mcp= server
 - Byte-identical TSV to C++ RADSex when groups are specified explicitly
 - Bounded-memory streaming on multi-GB tables; =rayon= parallelism, rolling
   2-bit canonical k-mer minimizers, 256-entry LUT unpacking, lazy presence-only
@@ -142,6 +145,7 @@ rsx triage -t markers.tsv -p popmap.tsv -o triage.tsv -d 10 -G M,F
 
    news
    stats
+   explanation/marker-kinds
    explanation/architecture
    explanation/benchmarks
    explanation/citation

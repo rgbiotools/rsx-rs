@@ -21,6 +21,9 @@ rsx-rs/
       ozaki_ii.rs     Ozaki Scheme II INT8 modular and AVX2/AVX-512 Gram kernels
       ln_reduced.rs   Sollya-certified panelled ln(1 + t) reduction
       popmap.rs       Population map (individual -> group)
+      versions.rs     Other versions of a tag: few substitutions, or one gap
+      read_model.rs   Spread of depth, shares and strata, measured from a depth table
+      copy_model.rs   Which versions of a sequence the two sex chromosomes carry
       marker.rs       Marker struct (sequence + depths + bitset presence)
       markers_table.rs  Streaming mmap + memchr parser (parallel per-thread fold/reduce)
       io/
@@ -43,8 +46,9 @@ rsx-rs/
         sexcheck.rs   3-component Directional Empirical Bayes EM sex-system & swap QC
         windows.rs    O(M) sliding-window genomic SDR scanner (ACAT Cauchy, Fisher, Kadane)
         alleles.rs    Exact Hamming-1 pigeonhole half-key 2-bit DNA gametolog SNP clustering
+        classify.rs   Kind of each sex-linked marker from the reads of its other versions
         discover.rs   Unsupervised popmap-free parallel bitset LD sex-cluster discovery
-      citations.rs    Method-aware citation registry (20 OokCite-verified references; synced with citations.toml)
+      citations.rs    Method-aware citation registry (21 OokCite-verified references; synced with citations.toml)
       c_api/
         types.rs      Opaque handles, constructors, destructors
         commands.rs   extern "C" wrappers for each command
@@ -86,6 +90,7 @@ cargo build --manifest-path rsxcore/Cargo.toml --features gen-header
 #+begin_example
 FASTQ files --[process]--> markers.tsv --[distrib/signif/freq/depth/subset]--> analysis.tsv
                                        --[map + genome.fa]--> aligned.tsv
+                                       --[sexcheck]--> sexcheck.tsv --[classify + markers.tsv]--> kinds.tsv
 #+end_example
 
 The =process= command is the only one that reads raw sequence files. All
