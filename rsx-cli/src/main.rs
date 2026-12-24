@@ -873,7 +873,17 @@ structure confounding without discrete stratum labels.")]
 Fits a 3-component Directional Empirical Bayes EM mixture to infer the sex
 system (XY, ZW, or undifferentiated/ESD), then computes per-individual
 log-likelihood ratios across high-posterior sex-linked markers to flag
-mislabelled or sex-reversed individuals (XX male / XY female / sample swaps).")]
+mislabelled or sex-reversed individuals (XX male / XY female / sample swaps).
+
+Writes one row per individual. Columns:
+  Sample Reported_Group Inferred_Group Status
+  <group1>_Markers_Present <group2>_Markers_Present
+  LogLR_<group1>_vs_<group2> Posterior_<group1> One_Copy_Rate
+
+One_Copy_Rate is the share of single-copy sequences that an individual shows at
+--min-depth. An individual with few reads misses markers that it has, so a missing
+marker counts only as much as this rate allows. NA: the table has too few common
+tags to tell, and all individuals count the same.")]
     Sexcheck {
         /// Marker depth table from `process`
         #[arg(short = 't', long = "markers-table", value_name = "FILE")]
@@ -1048,7 +1058,9 @@ versions are looked up in it. --groups takes exactly two names, for example M,F.
         /// Reads the column `id` or `Marker_id`, or the first column without a header
         #[arg(long = "markers", value_name = "FILE")]
         markers: Option<String>,
-        /// Optional two-column file with the stratum (lake, family) of each individual
+        /// Two-column file with the stratum (lake, river, family) of each individual.
+        /// Give strata when individuals come from several populations: without them
+        /// all count as one population, and the probabilities are too high
         #[arg(long = "strata", value_name = "FILE")]
         strata: Option<String>,
         /// Output of `sexcheck`. Its posterior replaces the reported group of each individual
@@ -1096,7 +1108,8 @@ versions are looked up in it. --groups takes exactly two names, for example M,F.
         /// substitutions beside it. 0 allows no gap
         #[arg(long = "max-gap", default_value = "15", value_name = "BASES")]
         max_gap: u32,
-        /// Probability that the reported group of an individual is wrong
+        /// Probability that the reported group of an individual is wrong. With a value
+        /// below the true share, markers of Y or W look as if some X or Z had them
         #[arg(long = "label-error", default_value = "0.05", value_name = "P")]
         label_error: f64,
         /// Prior probability that a marker is sex-linked

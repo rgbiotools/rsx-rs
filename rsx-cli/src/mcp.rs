@@ -429,7 +429,7 @@ fn tool_definitions() -> Value {
         {
             "name": "rsx_run_sexcheck",
             "title": "Infer XY/ZW/ESD System & Flag Sex-Reversed Samples",
-            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer XY/ZW/undifferentiated sex determination and flag mislabelled or sex-reversed individuals.",
+            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer XY/ZW/undifferentiated sex determination and flag mislabelled or sex-reversed individuals. Individuals with too few reads for a decision come out as ambiguous (One_Copy_Rate).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -490,7 +490,7 @@ fn tool_definitions() -> Value {
                     "popmap": { "type": "string", "description": "Population map TSV, with the stratum in an optional third column" },
                     "output_file": { "type": "string" },
                     "markers": { "type": "string", "description": "Optional table with the ids of the markers to classify, e.g. from `rsx signif`; without it the association test chooses them" },
-                    "strata": { "type": "string", "description": "Optional two-column individual<TAB>stratum TSV" },
+                    "strata": { "type": "string", "description": "Two-column individual<TAB>stratum TSV. Give strata (here or in the third column of the popmap) when individuals come from several populations; without them the probabilities are too high" },
                     "sexcheck": { "type": "string", "description": "Optional output of `rsx sexcheck`; its posterior replaces the reported group of each individual" },
                     "min_depth": { "type": "integer", "minimum": 0, "default": 1, "description": "Minimum depth in the association test; the classification uses every read" },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
@@ -500,7 +500,7 @@ fn tool_definitions() -> Value {
                     "test": { "type": "string", "enum": ["chisq", "fisher", "gtest"], "default": "chisq" },
                     "max_differences": { "type": "integer", "minimum": 0, "maximum": 20, "default": 5, "description": "Most substitutions between two versions of a sequence" },
                     "max_gap": { "type": "integer", "minimum": 0, "maximum": 100, "default": 15, "description": "Longest gap between two versions in bases" },
-                    "label_error": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 0.5, "default": 0.05, "description": "Probability that a reported group is wrong" },
+                    "label_error": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 0.5, "default": 0.05, "description": "Probability that a reported group is wrong; it must not be smaller than the true share" },
                     "prior_probability": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 1.0, "default": 0.01, "description": "Prior probability that a marker is sex-linked" },
                     "min_posterior": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.8, "description": "Posterior probability at which a kind is named" }
                 },
