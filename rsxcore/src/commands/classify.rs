@@ -4,10 +4,10 @@
 //! `classify` command: what kind of marker each sex-linked tag is.
 //!
 //! A tag of a depth table is one exact sequence, so a place with two versions
-//! gives two tags. A tag that is more common in one sex can lie on a sequence
-//! that only this sex has, it can be the version that the Y has of a sequence
-//! that the X has too, or a version that some X carry as well. Presence and
-//! absence do not tell these apart. The reads of the other versions do.
+//! gives two tags. A tag that is more common in one sex can come from a place of
+//! the Y at which the X gives no tag, it can be the version that the Y has of a
+//! sequence that the X has too, or a version that some X carry as well. Presence
+//! and absence do not tell these apart. The reads of the other versions do.
 //!
 //! The command makes four passes over the table:
 //!

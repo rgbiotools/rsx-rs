@@ -482,7 +482,7 @@ fn tool_definitions() -> Value {
         {
             "name": "rsx_run_classify",
             "title": "Tell the Kind of Each Sex-Linked Marker",
-            "description": "Run `rsx classify` to tell what kind of marker each sex-linked tag is: a sequence that only Y or W has (YW-only), the Y or W version of a sequence that X or Z has too (YW-version), such a version with further copies elsewhere (YW-repeat), or a version that some X or Z carry as well (XZ-shared). Compares the reads of the tag with those of its other versions in the depth table, without a genome, and writes a posterior probability for every kind.",
+            "description": "Run `rsx classify` to tell what kind of marker each sex-linked tag is: a tag of Y or W at whose place X or Z gives no reads (YW-only), the Y or W version of a sequence that X or Z has too (YW-version), such a version with further copies elsewhere (YW-repeat), or a version that some X or Z carry as well (XZ-shared). Compares the reads of the tag with those of its other versions in the depth table, without a genome, and writes a posterior probability for every kind.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
