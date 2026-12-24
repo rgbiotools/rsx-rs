@@ -378,9 +378,12 @@ rsx sexcheck -t <table.tsv> -p <popmap.tsv> -o <sexcheck.tsv> [-d 1] [-G M,F] \
   [--posterior-threshold 0.9] [--linked-probability 0.9] [--min-informative 3]
 #+end_src
 
-Prints the inferred system summary to =stderr= and writes per-individual
-=Reported_Group=, =Inferred_Group=, =LLR_Group1_vs_Group2=, =N_G1_Hits=,
-=N_G2_Hits=, and =Flag= (=OK= / =SWAP_OR_SEX_REVERSAL= / =AMBIGUOUS=) to TSV.
+Prints the inferred system summary to =stderr= and writes one row per individual:
+=Sample=, =Reported_Group=, =Inferred_Group=, =Status=, the number of markers of
+each group that it carries (=<group>_Markers_Present=), =LogLR_<group1>_vs_<group2>=
+and =Posterior_<group1>=. =Status= is =concordant=, =discordant_swap=,
+=ambiguous=, =undetermined= (the table has fewer linked markers than
+=--min-informative=) or =unassigned= (not in the population map).
 
 * windows
 
