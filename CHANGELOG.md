@@ -27,15 +27,36 @@ All notable changes to rsx-rs are documented here.
   X as well (`XZ-shared`), is linked to the X (`XZ-linked`), or is not linked to
   sex (`unlinked`). A marker without a clear answer is `unresolved`. The model
   takes the scatter of the reads, stray reads and sequencing errors from the
-  table, allows for wrong labels of sex (`--label-error`, `--sexcheck`) and for
-  populations that differ (`--strata`), and states how sure the panel can be at
-  best (`highest_yw_only`, `highest_yw_version`). It is also the MCP tool
+  table, allows for wrong labels of sex (`--label-error`), takes checked ones from
+  `sexcheck` (`--sexcheck`, `--sexcheck-error`), allows for populations that
+  differ (`--strata`), and states how sure the panel can be at best
+  (`highest_yw_only`, `highest_yw_version`). It is also the MCP tool
   `rsx_run_classify`. The page "Kinds of Sex-Linked Markers" explains the model,
   and `scripts/classify_calibration.py` compares the stated probabilities with
   simulated tables.
 - **`sexcheck` writes `One_Copy_Rate` (`rsxcore/src/commands/sexcheck.rs`)**: how
   often the reads of an individual show a sequence of which it has one copy. The
   comment line states the number of common markers behind it (`n_common_tags`).
+
+### Changed
+- **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
+  logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
+  beta function, Student's t, compensated sums, and the kernels of the Gram
+  matrices. `rsxcore` had its own versions of some of them and took the others from
+  the crate `libm` and from the mathematical library of the platform, whose last bits
+  differ between systems. The functions of `rgsafemath-core` give the same bits
+  everywhere. The names in `rsxcore::eft` and `rsxcore::ozaki_ii` stay. `clippy.toml`
+  refuses the functions of the platform.
+- **What this changes in the output**: on a table of 432,469 markers no p-value
+  differs from 0.4.2. A Bayes factor or an eigenvalue of `pca` can differ in its
+  last printed digits, and a score that is zero but for rounding can take another
+  value of that size.
+- **Fisher's exact test in floating point (`rsxcore/src/stats.rs`)**: the largest
+  relative error on 23,820 tables is 5.0e-14 (1.5e-13 before). One table takes 1.4
+  to 1.8 times as long, which stays below 3 microseconds. No command became more
+  than 7 % slower.
+- **Rust 1.89 is the oldest version that builds rsx**, because `rgsafemath-core`
+  needs it.
 
 ### Fixed
 - **`map` on a table from `signif` or `subset` (`rsxcore/src/commands/map.rs`)**:
