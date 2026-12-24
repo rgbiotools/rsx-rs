@@ -32,6 +32,31 @@ def fix_text(t: str) -> str:
     return t
 
 
+def fix_rust_text(text: str) -> str:
+    """Keep Rust literals, inline math and lists intact in reST."""
+    lines = []
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith((":layout:", ".. ")):
+            lines.append(line)
+            continue
+        # Rustdoc can emit one or two backticks on either side of code
+        # that contains angle brackets. Keep links and roles as they are.
+        line = re.sub(
+            r"(?<![\w`:\\])`{1,2}([^`\n]+)`{1,2}(?![\w`])", r"``\1``", line
+        )
+        line = re.sub(r"\\\((.+?)\\\)", r":math:`\1`", line)
+        line = re.sub(r"(?<!`)\|([a-zA-Z])\|(?= <= )", r":math:`|\1|`", line)
+        if (
+            re.match(r"^\s*(?:1\.|-)\s", line)
+            and lines
+            and lines[-1].strip()
+            and not re.match(r"^\s*-\s", lines[-1])
+        ):
+            lines.append("\n")
+        lines.append(line)
+    return "".join(lines)
+
+
 def main() -> int:
     if not ROOT.is_dir():
         print(f"fix_doc_links: missing {ROOT}", file=sys.stderr)

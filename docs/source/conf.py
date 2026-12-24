@@ -290,7 +290,18 @@ def _rsx_page_meta(app, pagename, templatename, context, doctree):
         context["rsx_canonical_url"] = "https://rsx.rgoswami.me/" + pagename + ".html"
 
 
+def _read_rust_source(app, docname, source):
+    """Normalize generated reST after the Rust extensions run."""
+    if docname.startswith("crates/"):
+        from fix_doc_links import fix_rust_text
+
+        source[0] = fix_rust_text(source[0])
+
+
 def setup(app):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+    app.connect("source-read", _read_rust_source)
+
     # priority > default so we load *after* doxyrest-pygments.css (which paints
     # many Pygments names #000 !important and wins on equal/earlier cascade).
     app.add_css_file("custom.css", priority=1000)
