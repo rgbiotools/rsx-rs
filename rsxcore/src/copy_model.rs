@@ -90,6 +90,9 @@ const COARSE_MARGIN: f64 = 3.0;
 /// Smallest `F_ST` that the nodes can show. Below it all strata have the same
 /// frequencies.
 const MIN_FST: f64 = 1e-3;
+/// Most nodes for the share of silent chromosomes among the Y without the tag.
+/// What these Y carry never decides the kind of a marker, so a few nodes do.
+const SILENT_NODES_Y: usize = 5;
 
 /// How reads arise from copies of a sequence.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -261,7 +264,7 @@ pub struct Cohort {
 pub struct Integration {
     /// Nodes for the frequency of the tag on one kind of chromosome.
     pub frequency_nodes: usize,
-    /// Nodes for the share of silent chromosomes among those without the tag.
+    /// Nodes for the share of silent chromosomes among the X without the tag.
     pub silent_nodes: usize,
     /// Nodes of depth and bias are left out when their log weight lies this
     /// far below the best one. Infinity sums the complete lattice.
@@ -280,9 +283,10 @@ impl Integration {
             .map(|size| size / (1.0 + 2.0 * size * cohort.strata_fst))
             .sum();
         let nodes = (2.25 * largest.max(together).sqrt()).ceil() as usize;
+        let nodes = nodes.clamp(9, 65);
         Integration {
-            frequency_nodes: nodes.clamp(9, 65),
-            silent_nodes: 9,
+            frequency_nodes: nodes,
+            silent_nodes: nodes,
             window: 12.0,
         }
     }
@@ -465,23 +469,25 @@ impl CopyModel {
             .frequency_nodes
             .div_ceil(2)
             .max(9.min(integration.frequency_nodes));
+        let silent_nodes = integration.silent_nodes;
+        let table = |tag_nodes: usize, silent_x: usize, silent_y: usize| FrequencyTable {
+            x: Grid::new(tag_nodes, silent_x, fst),
+            y: Grid::new(tag_nodes, silent_y, fst),
+            hypotheses: Vec::new(),
+        };
         Ok(CopyModel {
             reads,
             places: priors.places(),
             individuals,
             strata,
-            coarse: FrequencyTable::new(
-                coarse_nodes,
-                integration.silent_nodes.min(3),
-                priors.linked,
-                fst,
-            ),
-            fine: FrequencyTable::new(
+            coarse: table(coarse_nodes, silent_nodes.min(3), silent_nodes.min(3))
+                .with_hypotheses(priors.linked),
+            fine: table(
                 integration.frequency_nodes,
-                integration.silent_nodes,
-                priors.linked,
-                fst,
-            ),
+                silent_nodes,
+                silent_nodes.min(SILENT_NODES_Y),
+            )
+            .with_hypotheses(priors.linked),
             window: integration.window,
         })
     }
@@ -619,7 +625,7 @@ impl CopyModel {
         relative: &[[f64; GENOTYPES]],
         sums: &mut TableSums,
     ) {
-        let n = table.len();
+        let (n_x, n_y) = (table.x.len(), table.y.len());
         sums.common.fill(1.0);
         sums.same.fill(1.0);
         (sums.common_exponent, sums.same_exponent) = (0, 0);
@@ -630,20 +636,21 @@ impl CopyModel {
             sums.common_exponent += exponent;
             sums.same_exponent += exponent;
 
-            // X and Y with the same frequencies.
-            let diagonal: Vec<f64> = (0..n).map(|x| sums.likelihood[x * n + x]).collect();
-            table.average(&diagonal, &mut sums.averages[..n], &mut sums.buffer);
-            multiply_all(&mut sums.same, &sums.averages[..n], &mut sums.same_exponent);
-
-            // Average over the frequencies on X, then over those on Y.
-            table.average(&sums.likelihood, &mut sums.averages, &mut sums.buffer);
-            for (x, row) in sums.averages.chunks(n).enumerate() {
+            // Average over the frequencies on X, then over those on Y. The last
+            // column has Y chromosomes with the frequencies of X and is complete
+            // after the first step.
+            let averages = &mut sums.averages;
+            (table.x).average(&sums.likelihood, averages, &mut sums.buffer);
+            for (x, row) in averages.chunks(n_y + 1).enumerate() {
                 for (y, &value) in row.iter().enumerate() {
-                    sums.turned[y * n + x] = value;
+                    sums.turned[y * n_x + x] = value;
                 }
             }
-            table.average(&sums.turned, &mut sums.averages, &mut sums.buffer);
-            multiply_all(&mut sums.common, &sums.averages, &mut sums.common_exponent);
+            let (linked, same) = sums.turned.split_at(n_y * n_x);
+            let averages = &mut averages[..n_y * n_x];
+            table.y.average(linked, averages, &mut sums.buffer);
+            multiply_all(&mut sums.common, averages, &mut sums.common_exponent);
+            multiply_all(&mut sums.same, same, &mut sums.same_exponent);
 
             let [tag_x, square_x, silent_x, tag_y, square_y] = table.shares(&sums.likelihood);
             let (of_x, of_y) = (stratum.of_x, stratum.of_y);
@@ -658,7 +665,7 @@ impl CopyModel {
     }
 
     /// Fill `sums.likelihood` with the likelihood of one stratum at every pair of
-    /// frequencies, and return the binary exponent that all values share.
+    /// points, and return the binary exponent that all values share.
     fn likelihood_of(
         &self,
         stratum: &Stratum,
@@ -666,10 +673,11 @@ impl CopyModel {
         relative: &[[f64; GENOTYPES]],
         sums: &mut TableSums,
     ) -> i64 {
-        let n = table.len();
-        let rows = sums.likelihood.chunks_mut(n);
-        for (x, (row, exponents)) in rows.zip(sums.exponents.chunks_mut(n)).enumerate() {
-            let (tag, other, nothing) = (table.tag[x], table.other[x], table.nothing[x]);
+        let n_y = table.y.len();
+        let rows = sums.likelihood.chunks_mut(n_y + 1);
+        for (x, (row, exponents)) in rows.zip(sums.exponents.chunks_mut(n_y + 1)).enumerate() {
+            let on_x = &table.x;
+            let (tag, other, nothing) = (on_x.tag[x], on_x.other[x], on_x.nothing[x]);
             row.fill(1.0);
             exponents.fill(0);
             for (count, i) in stratum.members.clone().enumerate() {
@@ -681,11 +689,13 @@ impl CopyModel {
                 let two_x = tag * with_tag + other * with_other + nothing * with_nothing;
                 let p = self.individuals[i].heterogametic;
                 multiply(
-                    row,
-                    table,
+                    &mut row[..n_y],
+                    &table.y,
                     [p * with_tag, p * with_other, p * with_nothing],
                     (1.0 - p) * two_x + FLOOR,
                 );
+                // With equal frequencies it does not matter where an allele is from.
+                row[n_y] *= two_x + FLOOR;
                 if count % RESCALE_EVERY == RESCALE_EVERY - 1 {
                     split_exponents(row, exponents);
                 }
@@ -1047,12 +1057,12 @@ struct Block {
     points: Range<usize>,
 }
 
-/// Assumption on X and Y together.
+/// Assumption on X and Y together: numbers of blocks in both grids.
 struct Hypothesis {
     x: usize,
     y: usize,
     /// False when X and Y have the same frequencies, so that `x == y` and only
-    /// the diagonal of the table counts.
+    /// the points of X count.
     linked: bool,
     log_prior: f64,
     /// Log number of common frequencies, or of pairs of them.
@@ -1145,44 +1155,42 @@ impl Scatter {
     }
 }
 
-/// Frequencies on X and Y at which the likelihood is summed.
+/// Frequencies on one kind of chromosome at which the likelihood is summed.
 ///
-/// The likelihood of a stratum is needed on a grid that all assumptions share:
-/// the frequency of the tag, and the share of silent chromosomes among those
-/// without it, both from 0 to 1. The last point stands for chromosomes that all
-/// carry the tag. Averages over the frequencies of a stratum turn this grid into
-/// one of common frequencies, with the same number of points.
-struct FrequencyTable {
+/// All assumptions share the grid. It has the frequency of the tag, and the share
+/// of silent chromosomes among those without it, both from 0 to 1. The last point
+/// stands for chromosomes that all carry the tag. Averages over the frequencies of
+/// a stratum turn this grid into one of common frequencies, with the same number
+/// of points.
+struct Grid {
     tag: Vec<f64>,
     other: Vec<f64>,
     nothing: Vec<f64>,
     tag_scatter: Scatter,
     silent_scatter: Scatter,
     blocks: Vec<Block>,
-    hypotheses: Vec<Hypothesis>,
 }
 
-impl FrequencyTable {
-    fn new(frequency_nodes: usize, silent_nodes: usize, linked: f64, fst: f64) -> Self {
+impl Grid {
+    fn new(frequency_nodes: usize, silent_nodes: usize, fst: f64) -> Self {
         let (tags, silent) = (beta_nodes(frequency_nodes), beta_nodes(silent_nodes));
-        let mut table = FrequencyTable {
+        let mut grid = Grid {
             tag: Vec::new(),
             other: Vec::new(),
             nothing: Vec::new(),
             tag_scatter: Scatter::new(&tags, fst),
             silent_scatter: Scatter::new(&silent, fst),
             blocks: Vec::new(),
-            hypotheses: Vec::new(),
         };
         for tag in std::iter::once(0.0).chain(tags) {
             for share in std::iter::once(0.0)
                 .chain(silent.iter().copied())
                 .chain(std::iter::once(1.0))
             {
-                table.add_point(tag, share);
+                grid.add_point(tag, share);
             }
         }
-        table.add_point(1.0, 0.0);
+        grid.add_point(1.0, 0.0);
 
         let mut first = 0;
         for (carried, rest, points) in [
@@ -1194,47 +1202,15 @@ impl FrequencyTable {
             (Carried::Some, Rest::Both, frequency_nodes * silent_nodes),
             (Carried::All, Rest::Other, 1),
         ] {
-            table.blocks.push(Block {
+            grid.blocks.push(Block {
                 carried,
                 rest,
                 points: first..first + points,
             });
             first += points;
         }
-        debug_assert_eq!(first, table.len());
-
-        let with = |blocks: &[Block], carried: Carried| -> Vec<usize> {
-            (0..blocks.len())
-                .filter(|&b| blocks[b].carried == carried)
-                .collect()
-        };
-        let size = |blocks: &[Block], b: usize| blocks[b].points.len() as f64;
-        for (on_x, on_y) in LINKED_PATTERNS {
-            let (x_blocks, y_blocks) = (with(&table.blocks, on_x), with(&table.blocks, on_y));
-            let prior = linked / (LINKED_PATTERNS.len() * x_blocks.len() * y_blocks.len()) as f64;
-            for &x in &x_blocks {
-                for &y in &y_blocks {
-                    table.hypotheses.push(Hypothesis {
-                        x,
-                        y,
-                        linked: true,
-                        log_prior: prior.ln(),
-                        log_cells: (size(&table.blocks, x) * size(&table.blocks, y)).ln(),
-                    });
-                }
-            }
-        }
-        let shared = with(&table.blocks, Carried::Some);
-        for &block in &shared {
-            table.hypotheses.push(Hypothesis {
-                x: block,
-                y: block,
-                linked: false,
-                log_prior: ((1.0 - linked) / shared.len() as f64).ln(),
-                log_cells: size(&table.blocks, block).ln(),
-            });
-        }
-        table
+        debug_assert_eq!(first, grid.len());
+        grid
     }
 
     fn add_point(&mut self, tag: f64, silent: f64) {
@@ -1254,34 +1230,11 @@ impl FrequencyTable {
         (1..=tags).flat_map(move |j| (1..=silent).map(move |m| j * (silent + 2) + m))
     }
 
-    /// Shares of the chromosomes of a stratum when nothing is excluded, from its
-    /// likelihood at every pair of points.
-    fn shares(&self, likelihood: &[f64]) -> Shares {
-        let mut sum = 0.0;
-        let mut shares = [0.0; 5];
-        for x in self.inner() {
-            let row = &likelihood[x * self.len()..(x + 1) * self.len()];
-            let (mut of_row, mut tag_y, mut square_y) = (0.0, 0.0, 0.0);
-            for y in self.inner() {
-                let (value, tag) = (row[y], self.tag[y]);
-                of_row += value;
-                tag_y += value * tag;
-                square_y += value * tag * tag;
-            }
-            let tag = self.tag[x];
-            let parts = [
-                tag * of_row,
-                tag * tag * of_row,
-                self.nothing[x] * of_row,
-                tag_y,
-                square_y,
-            ];
-            for (share, part) in shares.iter_mut().zip(parts) {
-                *share += part;
-            }
-            sum += of_row;
-        }
-        shares.map(|share| share / sum)
+    /// Numbers of the blocks in which this many chromosomes carry the tag.
+    fn blocks_with(&self, carried: Carried) -> Vec<usize> {
+        (0..self.blocks.len())
+            .filter(|&block| self.blocks[block].carried == carried)
+            .collect()
     }
 
     /// Average the rows of a matrix, one for each point of the grid, over the
@@ -1338,13 +1291,84 @@ impl FrequencyTable {
             }
         }
     }
+}
+
+/// Frequencies on X and Y, and the assumptions on both together.
+struct FrequencyTable {
+    x: Grid,
+    y: Grid,
+    hypotheses: Vec<Hypothesis>,
+}
+
+impl FrequencyTable {
+    /// Add every assumption with its prior probability.
+    fn with_hypotheses(mut self, linked: f64) -> Self {
+        let size = |grid: &Grid, block: usize| grid.blocks[block].points.len() as f64;
+        for (on_x, on_y) in LINKED_PATTERNS {
+            let (x_blocks, y_blocks) = (self.x.blocks_with(on_x), self.y.blocks_with(on_y));
+            let prior = linked / (LINKED_PATTERNS.len() * x_blocks.len() * y_blocks.len()) as f64;
+            for &x in &x_blocks {
+                for &y in &y_blocks {
+                    self.hypotheses.push(Hypothesis {
+                        x,
+                        y,
+                        linked: true,
+                        log_prior: prior.ln(),
+                        log_cells: (size(&self.x, x) * size(&self.y, y)).ln(),
+                    });
+                }
+            }
+        }
+        let shared = self.x.blocks_with(Carried::Some);
+        for &block in &shared {
+            self.hypotheses.push(Hypothesis {
+                x: block,
+                y: block,
+                linked: false,
+                log_prior: ((1.0 - linked) / shared.len() as f64).ln(),
+                log_cells: size(&self.x, block).ln(),
+            });
+        }
+        self
+    }
+
+    /// Shares of the chromosomes of a stratum when nothing is excluded, from its
+    /// likelihood at every pair of points.
+    fn shares(&self, likelihood: &[f64]) -> Shares {
+        let mut sum = 0.0;
+        let mut shares = [0.0; 5];
+        let columns = self.y.len() + 1;
+        for x in self.x.inner() {
+            let row = &likelihood[x * columns..(x + 1) * columns];
+            let (mut of_row, mut tag_y, mut square_y) = (0.0, 0.0, 0.0);
+            for y in self.y.inner() {
+                let (value, tag) = (row[y], self.y.tag[y]);
+                of_row += value;
+                tag_y += value * tag;
+                square_y += value * tag * tag;
+            }
+            let tag = self.x.tag[x];
+            let parts = [
+                tag * of_row,
+                tag * tag * of_row,
+                self.x.nothing[x] * of_row,
+                tag_y,
+                square_y,
+            ];
+            for (share, part) in shares.iter_mut().zip(parts) {
+                *share += part;
+            }
+            sum += of_row;
+        }
+        shares.map(|share| share / sum)
+    }
 
     /// Kind of marker that a hypothesis describes.
     fn kind(&self, hypothesis: &Hypothesis, further_copies: u32) -> MarkerKind {
         if !hypothesis.linked {
             return MarkerKind::Unlinked;
         }
-        let (x, y) = (&self.blocks[hypothesis.x], &self.blocks[hypothesis.y]);
+        let (x, y) = (&self.x.blocks[hypothesis.x], &self.y.blocks[hypothesis.y]);
         match (x.carried, y.carried) {
             (_, Carried::None) | (Carried::All, _) => MarkerKind::XzLinked,
             (Carried::Some, _) => MarkerKind::XzShared,
@@ -1356,9 +1380,9 @@ impl FrequencyTable {
 
     /// Log evidence of one hypothesis at one node, with its prior.
     fn log_evidence(&self, hypothesis: &Hypothesis, sums: &TableSums, base: f64) -> f64 {
-        let (x, y) = (&self.blocks[hypothesis.x], &self.blocks[hypothesis.y]);
+        let (x, y) = (&self.x.blocks[hypothesis.x], &self.y.blocks[hypothesis.y]);
         let (sum, exponent) = if hypothesis.linked {
-            let n = self.len();
+            let n = self.x.len();
             let sum: f64 = (y.points.clone())
                 .map(|row| {
                     let row = &sums.common[row * n..(row + 1) * n];
@@ -1428,15 +1452,16 @@ fn multiply_all(product: &mut [f64], factor: &[f64], exponent: &mut i64) {
     }
 }
 
-/// Multiply every column of a row by the likelihood of one individual.
+/// Multiply a row, with one value for each point of Y, by the likelihood of one
+/// individual.
 #[inline(always)]
-fn multiply(row: &mut [f64], table: &FrequencyTable, from_y: [f64; 3], from_two_x: f64) {
+fn multiply(row: &mut [f64], on_y: &Grid, from_y: [f64; 3], from_two_x: f64) {
     let [with_tag, with_other, with_nothing] = from_y;
     for (((value, &tag), &other), &nothing) in row
         .iter_mut()
-        .zip(&table.tag)
-        .zip(&table.other)
-        .zip(&table.nothing)
+        .zip(&on_y.tag)
+        .zip(&on_y.other)
+        .zip(&on_y.nothing)
     {
         *value *= with_tag * tag + with_other * other + with_nothing * nothing + from_two_x;
     }
@@ -1475,7 +1500,7 @@ type Shares = [f64; 5];
 /// Sums over a frequency table at one node, and the buffers to fill them.
 struct TableSums {
     /// Likelihood of one stratum at every pair of points, rows for X and columns
-    /// for Y.
+    /// for Y. One more column has Y chromosomes with the frequencies of X.
     likelihood: Vec<f64>,
     exponents: Vec<i64>,
     averages: Vec<f64>,
@@ -1495,16 +1520,16 @@ struct TableSums {
 
 impl TableSums {
     fn new(table: &FrequencyTable) -> Self {
-        let n = table.len();
+        let (n_x, n_y) = (table.x.len(), table.y.len());
         TableSums {
-            likelihood: vec![1.0; n * n],
-            exponents: vec![0; n * n],
-            averages: vec![0.0; n * n],
-            turned: vec![0.0; n * n],
+            likelihood: vec![1.0; n_x * (n_y + 1)],
+            exponents: vec![0; n_x * (n_y + 1)],
+            averages: vec![0.0; n_x * (n_y + 1)],
+            turned: vec![0.0; n_x * (n_y + 1)],
             buffer: Vec::new(),
-            common: vec![1.0; n * n],
+            common: vec![1.0; n_x * n_y],
             common_exponent: 0,
-            same: vec![1.0; n],
+            same: vec![1.0; n_x],
             same_exponent: 0,
             shares: [0.0; 5],
         }
@@ -1617,73 +1642,95 @@ mod tests {
         }
     }
 
-    /// Six individuals of each sex, whose genotypes are certain.
-    fn certain_genotypes(homogametic: usize, heterogametic: usize) -> Vec<[f64; GENOTYPES]> {
-        (0..12)
-            .map(|i| {
+    const TO: usize = 1;
+    const TN: usize = 2;
+    const OO: usize = 3;
+    const NN: usize = 5;
+
+    /// What X and Y carry, and whether the tag is linked to sex.
+    type Assumption = ((Carried, Rest), (Carried, Rest), bool);
+
+    /// Individuals whose sex is certain, the first half of them females.
+    fn certain_sexes(individuals: usize, strata: Vec<Vec<usize>>, strata_fst: f64) -> Cohort {
+        let sure = 1e-15;
+        Cohort {
+            library_size: vec![1.0; individuals],
+            heterogametic: (0..individuals)
+                .map(|i| {
+                    if 2 * i < individuals {
+                        sure
+                    } else {
+                        1.0 - sure
+                    }
+                })
+                .collect(),
+            strata,
+            strata_fst,
+        }
+    }
+
+    /// Evidence for some assumptions, without their prior, when all females have
+    /// one genotype and all males another one.
+    fn certain_evidence<const N: usize>(
+        cohort: &Cohort,
+        integration: Integration,
+        (females, males): (usize, usize),
+        assumptions: [Assumption; N],
+    ) -> [f64; N] {
+        let model = CopyModel::new(
+            ReadModel::copies_v1(),
+            &CopyPriors::copies_v1(),
+            cohort,
+            integration,
+        )
+        .unwrap();
+        let table = &model.fine;
+        let mut sums = TableSums::new(table);
+        let relative: Vec<[f64; GENOTYPES]> = (model.individuals.iter())
+            .map(|individual| {
                 let mut value = [0.0; GENOTYPES];
-                value[if i < 6 { homogametic } else { heterogametic }] = 1.0;
+                let is_male = individual.heterogametic > 0.5;
+                value[if is_male { males } else { females }] = 1.0;
                 value
             })
-            .collect()
+            .collect();
+        model.sum_table(table, &relative, &mut sums);
+        assumptions.map(|(x, y, linked)| {
+            let hypothesis = (table.hypotheses.iter())
+                .find(|h| {
+                    let (on_x, on_y) = (&table.x.blocks[h.x], &table.y.blocks[h.y]);
+                    h.linked == linked
+                        && (on_x.carried, on_x.rest) == x
+                        && (on_y.carried, on_y.rest) == y
+                })
+                .unwrap();
+            (table.log_evidence(hypothesis, &sums, 0.0) - hypothesis.log_prior).exp()
+        })
     }
 
     /// Evidence that six females `OO` and six males `TO` give to four assumptions:
     /// the tag is on every Y, on some Y, on every Y and some X, or at the same
     /// frequency on both. All other chromosomes carry another version.
     fn y_version_evidence(strata: Vec<Vec<usize>>, strata_fst: f64) -> [f64; 4] {
-        const TO: usize = 1;
-        const OO: usize = 3;
-        let sure = 1e-15;
-        let cohort = Cohort {
-            library_size: vec![1.0; 12],
-            heterogametic: (0..12)
-                .map(|i| if i < 6 { sure } else { 1.0 - sure })
-                .collect(),
-            strata,
-            strata_fst,
-        };
         let integration = Integration {
             frequency_nodes: 13,
             silent_nodes: 3,
             window: f64::INFINITY,
         };
-        let model = CopyModel::new(
-            ReadModel::copies_v1(),
-            &CopyPriors::copies_v1(),
-            &cohort,
-            integration,
-        )
-        .unwrap();
-        let table = &model.fine;
-        let mut sums = TableSums::new(table);
-        let genotypes = certain_genotypes(OO, TO);
-        let relative: Vec<[f64; GENOTYPES]> = (model.individuals.iter())
-            .map(|individual| genotypes[individual.column])
-            .collect();
-        model.sum_table(table, &relative, &mut sums);
-
-        // Every X and Y without the tag carries another version.
-        let evidence = |x: Carried, y: Carried, linked: bool| -> f64 {
-            let hypothesis = table
-                .hypotheses
-                .iter()
-                .find(|h| {
-                    let (on_x, on_y) = (&table.blocks[h.x], &table.blocks[h.y]);
-                    h.linked == linked
-                        && (on_x.carried, on_x.rest) == (x, Rest::Other)
-                        && (on_y.carried, on_y.rest) == (y, Rest::Other)
-                })
-                .unwrap();
-            (table.log_evidence(hypothesis, &sums, 0.0) - hypothesis.log_prior).exp()
+        let with_version = |x: Carried, y: Carried, linked: bool| -> Assumption {
+            ((x, Rest::Other), (y, Rest::Other), linked)
         };
-        use Carried::{All, None, Some};
-        [
-            evidence(None, All, true),
-            evidence(None, Some, true),
-            evidence(Some, All, true),
-            evidence(Some, Some, false),
-        ]
+        certain_evidence(
+            &certain_sexes(12, strata, strata_fst),
+            integration,
+            (OO, TO),
+            [
+                with_version(Carried::None, Carried::All, true),
+                with_version(Carried::None, Carried::Some, true),
+                with_version(Carried::Some, Carried::All, true),
+                with_version(Carried::Some, Carried::Some, false),
+            ],
+        )
     }
 
     #[test]
@@ -1705,6 +1752,25 @@ mod tests {
                 assert_close(*value, expected, 1e-12, what);
             }
         }
+    }
+
+    #[test]
+    fn the_nodes_resolve_rare_versions_in_a_large_population() {
+        // 75 females `NN` and 75 males `TN`: 225 X chromosomes that give no reads.
+        let cohort = certain_sexes(150, vec![(0..150).collect()], 0.0);
+        let every_y = (Carried::All, Rest::Other);
+        let values = certain_evidence(
+            &cohort,
+            Integration::for_cohort(&cohort),
+            (NN, TN),
+            [
+                ((Carried::None, Rest::Both), every_y, true),
+                ((Carried::Some, Rest::Nothing), every_y, true),
+            ],
+        );
+        let expected = beta(0.5, 225.5) / beta(0.5, 0.5);
+        assert_close(values[0], expected, 1e-4, "another version on some X");
+        assert_close(values[1], expected, 1e-4, "the tag on some X");
     }
 
     #[test]
