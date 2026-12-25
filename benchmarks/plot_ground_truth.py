@@ -51,6 +51,14 @@ CLASS_NAMES = {
     "p60": "60% of males",
     "leaky": "90% of males,\n10% of females",
 }
+SPECIES_NAMES = {
+    "medaka": "Medaka",
+    "cod": "Atlantic cod",
+    "tench": "Tench",
+    "notothenia": "Marbled rockcod",
+    "carp": "Common carp",
+    "ayu": "Ayu",
+}
 SCENARIO_NAMES = {
     "one": "One library, no effect",
     "zw": "The same in a ZW species",
@@ -284,7 +292,7 @@ def species_table(results: Path) -> str:
     body = []
     for species in dict.fromkeys(row["species"] for row in rows):
         for kind, text in (
-            ("", species),
+            ("", SPECIES_NAMES[species]),
             ("corrected_", "- without its wrongly labelled fish"),
         ):
             line = [text]
@@ -308,7 +316,7 @@ def shuffled_table(results: Path) -> str:
         (r["tool"], r["command"], r["rule"], r["min_depth"]) for r in rows
     )
     header = ["Method", "Rounds", "plain", "library by sex", "one sex shallow"]
-    header += ["finds: all males", "80%", "60%"]
+    header += ["planted, all males", "80%", "60%"]
     body = []
     for tool, command, rule, d in methods:
         own = [
