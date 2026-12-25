@@ -195,15 +195,16 @@ def speedup_plot(summary: pd.DataFrame) -> ggplot:
             data=ends,
             color="#333333",
             size=8,
-            nudge_y=0.17,
+            ha="left",
+            nudge_x=0.13,
             show_legend=False,
         )
         + facet_wrap("kernel", ncol=3)
-        + scale_x_log10(labels=count_breaks)
+        + scale_x_log10(breaks=[1e3, 1e5, 1e7], labels=count_breaks)
         + scale_y_log10(
             breaks=[1, 10, 100, 1000], labels=lambda v: [f"{x:g}x" for x in v]
         )
-        + expand_limits(y=1000)
+        + expand_limits(x=4.0e8, y=1000)
         + scale_color_manual(values=DEVICE_COLORS)
         + labs(
             x="Markers in the batch",
