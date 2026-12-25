@@ -161,7 +161,8 @@ not save more than that, so each tag keeps its block. Unpacking gzip takes 33% t
 The largest demand for memory came from the output: the text of the whole table was
 formatted before the first byte was written. With one window formatted while the last
 one is written, the peak falls from 11.8 to 9.3 GiB for /D. albolineatus/ with 16 threads,
-and from 11.7 to 8.2 GiB with one.
+and from 11.7 to 8.2 GiB with one. For /P. altivelis/ it falls from 3.5 to 2.8 GiB with one
+thread. With more threads the merge of the counts sets the peak there, and it stays at 3.3 GiB.
 
 * Workload definition (fixed)
 

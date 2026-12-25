@@ -19,6 +19,8 @@ RAYON_NUM_THREADS=8 rsx signif -t markers.tsv -p popmap.tsv -o signif.tsv -d 10
 
 One thread reads a table with at most 4 MiB of rows, whatever the number is. The Python
 and R packages read the variable when the first command runs, so set it before that.
+=process=, =signif=, =distrib=, =freq= and =depth= write the same bytes with 1, 2, 4, 8 and
+16 threads on two full RAD panels (see the benchmarks).
 
 * process
 

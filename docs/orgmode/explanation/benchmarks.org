@@ -197,6 +197,77 @@ pixi run -e benchmark merge-literature-slurm-results
 pixi run -e benchmark plot-literature-benchmarks
 #+end_src
 
+** Versions and numbers of threads
+
+Three versions on the full tables of two panels: /P. altivelis/ with 7,338,124 markers and
+/D. albolineatus/ with 29,357,812. =signif=, =distrib= and =freq= ran at depth 10, and
+=depth= has no threshold. Each number is the median of five runs in seconds, on one
+socket of an AMD EPYC 7713 with nothing else on the node. "New" is commit 6e56bfc.
+=benchmarks/thread_sweep.py --pin --warm= made the runs, and =RAYON_NUM_THREADS= set the
+number of threads.
+
+| /P. altivelis/ | Version | 1 | 2 | 4 | 8 | 16 | 1 to 16 |
+|-+-+-+-+-+-+-+-|
+| signif | v0.2.9 | 6.66 | 6.66 | 7.44 | 7.43 | 7.75 | 0.9x |
+| signif | v0.5.0 | 1.67 | 0.98 | 0.61 | 0.38 | 0.30 | 5.6x |
+| signif | new | 1.13 | 0.67 | 0.44 | 0.31 | 0.26 | 4.4x |
+| distrib | v0.2.9 | 2.99 | 1.57 | 0.96 | 0.76 | 0.51 | 5.8x |
+| distrib | v0.5.0 | 1.01 | 0.58 | 0.39 | 0.33 | 0.25 | 4.1x |
+| distrib | new | 0.71 | 0.44 | 0.30 | 0.26 | 0.20 | 3.6x |
+| freq | v0.2.9 | 2.83 | 1.49 | 0.88 | 0.73 | 0.45 | 6.3x |
+| freq | v0.5.0 | 1.00 | 0.57 | 0.37 | 0.33 | 0.24 | 4.2x |
+| freq | new | 0.72 | 0.43 | 0.32 | 0.27 | 0.18 | 3.9x |
+| depth | v0.2.9 | 3.64 | 1.91 | 1.09 | 0.89 | 0.58 | 6.3x |
+| depth | v0.5.0 | 1.64 | 0.89 | 0.54 | 0.47 | 0.32 | 5.1x |
+| depth | new | 0.98 | 0.57 | 0.37 | 0.34 | 0.24 | 4.0x |
+
+| /D. albolineatus/ | Version | 1 | 2 | 4 | 8 | 16 | 1 to 16 |
+|-+-+-+-+-+-+-+-|
+| signif | v0.2.9 | 23.7 | 24.5 | 24.5 | 24.6 | 24.5 | 1.0x |
+| signif | v0.5.0 | 5.87 | 3.19 | 2.14 | 1.58 | 0.98 | 6.0x |
+| signif | new | 3.85 | 2.16 | 1.33 | 1.15 | 0.82 | 4.7x |
+| distrib | v0.2.9 | 10.6 | 5.65 | 3.08 | 1.87 | 1.47 | 7.2x |
+| distrib | v0.5.0 | 3.48 | 2.04 | 1.27 | 0.91 | 0.73 | 4.8x |
+| distrib | new | 2.36 | 1.45 | 1.15 | 0.87 | 0.66 | 3.6x |
+| freq | v0.2.9 | 10.00 | 5.42 | 2.94 | 1.80 | 1.40 | 7.2x |
+| freq | v0.5.0 | 3.50 | 2.00 | 1.22 | 0.96 | 0.78 | 4.5x |
+| freq | new | 2.37 | 1.46 | 1.06 | 0.79 | 0.65 | 3.6x |
+| depth | v0.2.9 | 12.6 | 13.6 | 13.5 | 13.7 | 13.7 | 0.9x |
+| depth | v0.5.0 | 5.59 | 3.05 | 2.13 | 1.46 | 0.94 | 5.9x |
+| depth | new | 3.13 | 1.86 | 1.24 | 0.95 | 0.67 | 4.7x |
+
+All runs of a command on a table wrote the same bytes: three versions, five numbers of
+threads, five rounds. So all versions call the same markers at depth 10, 47 for
+/P. altivelis/ and none for /D. albolineatus/. The times differ for these reasons:
+
+- =signif= reads the table with one thread in v0.2.9. It filters in parallel since v0.3.0,
+  and since v0.4.0 it reads id and sequence only for the rows that pass.
+- =depth= takes one thread for a table as large as that of /D. albolineatus/ in v0.2.9.
+  Since v0.3.0 every thread counts into a histogram of its own.
+- =distrib= and =freq= keep only the presence bits of a marker since v0.3.0.
+- The new version skips absent individuals eight bytes at a time. It is 1.4 to 1.8 times
+  as fast as v0.5.0 with one thread and 1.1 to 1.4 times with 16.
+
+=process= on the 65 FASTQ files of /P. altivelis/ (105,582,084 reads), medians of five runs with =--pin=:
+
+| Threads | v0.5.0 (s) | new (s) | v0.5.0 (GiB) | new (GiB) |
+|-+-+-+-+-|
+| 1 | 67.5 | 65.4 | 3.46 | 2.84 |
+| 2 | 35.5 | 34.8 | 3.19 | 3.20 |
+| 4 | 20.2 | 19.7 | 3.28 | 3.34 |
+| 8 | 12.9 | 12.2 | 3.34 | 3.34 |
+| 16 | 9.48 | 8.95 | 3.29 | 3.31 |
+
+Every run wrote the same table. Unpacking gzip takes more than half of the time, so the two
+versions are close: the new one is 2% to 6% faster. It formats the table while it writes,
+which lowers the largest memory with one thread. With more threads the merge of the counts
+sets the largest memory for this panel, and it is the same within 2%.
+
+- =benchmarks/results/thread_sweep_tables_raw.csv= and =thread_sweep_process_raw.csv=: every
+  run with its wall and CPU time, largest memory and the SHA-256 of its output
+- =benchmarks/results/thread_sweep_tables_summary.csv= and =thread_sweep_process_summary.csv=:
+  medians and extremes
+
 ** Bayesian biological evidence
 
 Bayesian evidence is summarized from the aggregated =distrib= tables without

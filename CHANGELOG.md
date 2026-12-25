@@ -14,9 +14,11 @@ All notable changes to rsx-rs are documented here.
 - The command reference says how to set the number of threads of each command.
 
 ### Changed
-- Commands that read a marker table skip absent individuals eight bytes at a time.
+- Commands that read a marker table skip absent individuals eight bytes at a time. On full RAD
+  tables of 7 and 29 million markers `signif`, `distrib`, `freq` and `depth` are 1.4 to 1.8 times
+  as fast as v0.5.0 with one thread, and 1.1 to 1.4 times with 16.
 - `process` formats its table in windows while it writes, and no longer holds the whole text
-  in memory.
+  in memory. With one thread the largest memory falls by 18% and 30% on two RAD panels.
 - Tables in Arrow and Parquet are filtered in parallel, also when the data come as one batch.
   The Arrow output of `triage` selects its rows in parallel like the file output.
 
