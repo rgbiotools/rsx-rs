@@ -37,8 +37,21 @@ All notable changes to rsx-rs are documented here.
 - **`sexcheck` writes `One_Copy_Rate` (`rsxcore/src/commands/sexcheck.rs`)**: how
   often the reads of an individual show a sequence of which it has one copy. The
   comment line states the number of common markers behind it (`n_common_tags`).
+- **`rsxcore::defaults` (`rsxcore/src/defaults.rs`)**: one public constant for the
+  default of every setting. The command line, the MCP server and the Python module
+  read them, and tests compare the help of every command with the schemas of the
+  MCP tools and with the functions of the R and the Python package.
+- **More parameters for the MCP tools (`rsx-cli/src/mcp.rs`)**: `linked_probability`
+  and `min_informative` of `rsx_run_sexcheck`, `max_bucket_size` of
+  `rsx_run_alleles`, `min_frequency`, `max_frequency` and `max_candidates` of
+  `rsx_run_discover`, `kadane_baseline` of `rsx_run_windows`, `no_continuity` of
+  `rsx_run_cmh`, and `panel_size` and `exposure_file` of `rsx_run_carriage`.
 
 ### Changed
+- **`carriage` takes its numerics from `rgsafemath-core` as well
+  (`rsxcore/src/exposure.rs`, `rsxcore/src/commands/carriage.rs`)**: logarithms,
+  log-gamma, compensated sums, the factorisation of symmetric matrices and the
+  orthogonal axes.
 - **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
   logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
   beta function, Student's t, compensated sums, and the kernels of the Gram
@@ -59,6 +72,26 @@ All notable changes to rsx-rs are documented here.
   needs it.
 
 ### Fixed
+- **The MCP tools have the defaults of the command line (`rsx-cli/src/mcp.rs`)**. Six
+  tools had others, so the same analysis gave other results through `rsx mcp`. Calls
+  that leave these parameters out change:
+
+  | Tool | Parameter | Before | Now |
+  |---|---|---|---|
+  | `rsx_run_dosage` | `min_frequency` | 0.5 | 0.25 |
+  | `rsx_run_dosage` | `min_abs_log2fc` | 0.5 | 0.65 |
+  | `rsx_run_cmh` | `heterogeneity_threshold` | 0.05 | 0.01 |
+  | `rsx_run_windows` | `window_size` | 100000 | 500000 |
+  | `rsx_run_windows` | `step_size` | 25000 | 100000 |
+  | `rsx_run_discover` | `min_phi` | 0.6 | 0.7 |
+  | `rsx_run_discover` | `min_cluster_size` | 5 | 3 |
+  | `rsx_run_discover` | `max_candidates` | 20000 | 5000 |
+  | `rsx_run_sexcheck` | `min_informative` | 5 | 3 |
+  | `rsx_run_alleles` | `max_bucket_size` | 64 | 256 |
+
+- **Defaults of the R and the Python package**: `rsx_triage()` of R and
+  `TriageParams` of Python have `min_depth` 1 instead of 10, and `rsx_depth()` of R
+  has `min_frequency` 0.75 instead of 0.5, as on the command line.
 - **`map` on a table from `signif` or `subset` (`rsxcore/src/commands/map.rs`)**:
   `CorrectedP`, `Signif`, and `signif_threshold` use the number of markers
   tested before the rows were chosen, which both commands state in their comment
