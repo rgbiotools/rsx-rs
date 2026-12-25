@@ -27,7 +27,7 @@ The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), http
 
 ## Install
 
-Rust 1.88 or newer (edition 2024). The published binary is 0.5.0.
+Rust 1.89 or newer (edition 2024). The published binary is 0.5.0.
 
 ### HPC (EESSI 2026.06 & EasyBuild)
 
@@ -241,10 +241,10 @@ rsx map -t markers.tsv -p benchmarks/data/small/popmap.tsv \
 ```
 
 ```text
-#source:rsx-map;min_depth:5;min_qual:20;min_freq:0.1;signif_threshold:0.00010661;bonferroni:true;n_markers:469
+#source:rsx-map;min_depth:5;min_qual:20;min_freq:0.1;signif_threshold:0.00010661;bonferroni:true;n_markers:469;n_placed:469;n_below_min_freq:0;n_no_hit:0;n_tied:0;n_below_min_qual:0
 Contig	Position	Length	Marker_id	Bias	P	CorrectedP	Signif
-chr3	2307	10000	0	0.2	1	1	False
-chr1	8605	10000	1	-0.8	0.0528075	1	False
+chr3	2300	10000	0	0.2	1	1	False
+chr1	8600	10000	1	-0.8	0.0528075	1	False
 ```
 
 An unknown test name exits 1 and prints the accepted values. It does not panic:
@@ -291,17 +291,17 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `subset` | TSV or FASTA | Depth table with a `#source:rsx-subset` comment, or FASTA in the `signif` header shape. Default maxima of 9999 leave those bounds unset for typical cohorts. |
 | `merge` | TSV or parquet | Depth tables concatenated in the order given. Equal sequences have depths added with saturation at 65535. Progress is written to stderr and is not part of the table. `--output-parquet` needs the `parquet-io` feature. |
 | `pca` | directory | `eigenvalues.tsv`, `loadings.tsv`, `sample_scores.tsv` (same rows as `loadings.tsv`), and `summary.txt` (with broken-stick dimensionality). |
-| `map` | TSV | `Contig`, `Position`, `Length`, `Marker_id`, `Bias`, `P`, `CorrectedP`, `Signif`. One row per alignment with mapping quality at least `--min-quality` (default 20). Minimum allele frequency default is 0.1. |
-| `dosage` | TSV | X/Z 2:1 depth-ratio & hemizygosity scan: `Mean_G1`, `Mean_G2`, `Log2_Ratio`, `Welch_P`, `MWU_P`, `BF_Dosage`, `Posterior_Dosage`, `Dosage_Class`. |
-| `cmh` | TSV | Population-stratified Cochran–Mantel–Haenszel test across strata (`popmap` 3rd column): `CMH_Stat`, `P`, `CorrectedP`, `Common_OR`, `BD_Stat`, `BD_P`, `Heterogeneous`. |
+| `map` | TSV | Comment with the number of markers tested, placed, identical with the reference, and left out by reason, then `Contig`, `Position`, `Length`, `Marker_id`, `Bias`, `P`, `CorrectedP`, `Signif`. `--differences` appends `Differences`, the number of bases in which marker and reference differ. One row per marker with a single best alignment of mapping quality at least `--min-quality` (default 20). Minimum allele frequency default is 0.1. A table from `signif` or `subset` is corrected for all markers tested before its rows were chosen. |
+| `dosage` | TSV | X/Z 2:1 depth-ratio & hemizygosity scan: `id`, `sequence`, `<group>_Present` and `<group>_MeanNormDepth` for both groups, `Log2FC`, `Welch_T`, `Welch_P`, `Welch_Q`, `MWU_P`, `LogBF_2to1`, `Dosage_Class`. |
+| `cmh` | TSV | Population-stratified Cochran–Mantel–Haenszel test across strata (3rd column of the popmap, or `--strata`): `id`, `sequence`, `<group>_Present` for both groups, `Informative_Strata`, `CMH_Chi2`, `CMH_P`, `CMH_Q`, `Common_OR`, `BreslowDay_Stat`, `BreslowDay_DF`, `BreslowDay_P`, `Heterogeneous`. |
 | `carriage` | TSV | Association with who *carries* a marker, for libraries that differ in depth or lose fragments: `{G}_Present`, `{G}_Carriers`, `Unsure`, `Depth`, `Log_OR`, `LR`, `P`, `CorrectedP`, `Q`, `Signif`, `Complete_LR`, `Complete_P`. |
-| `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `Score`, `Score_Stat`, `P`, `CorrectedP`, `Naive_P`, `Effect_Direction`. |
-| `sexcheck` | TSV | 3-component Directional Empirical Bayes EM (`XY` / `ZW` / `ESD` / `undetermined`) with per-individual `Post_Group1`, `Post_Group2`, `Inferred_Group`, `Concordant`, `Swap_Flag`. |
-| `windows` | TSV | `O(M)` sliding-window genomic SDR scanner over `map.tsv`: `ACAT_P`, `Fisher_P`, `CorrectedP`, `Kadane_Score`, `Signif`, and contig Kadane SDR peak spans. |
-| `alleles` | TSV | Exact Hamming-1 pigeonhole gametolog SNP clustering (`Shared_Seq`, `Alt_Seq`, `SNP_Pos`, `Ref_Base`, `Alt_Base`, `Hemi_Group`, `Allele_Class`). |
-| `discover` | TSV | Unsupervised popmap-free parallel bitset LD sex-cluster discovery (`Individual`, `PC1_Score`, `Cluster_Call`, `Cluster_Confidence`, optional `--markers-out`). |
-| `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (23 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
-| `mcp` | stdio | Zero-dependency JSON-RPC 2.0 Model Context Protocol server exposing 18 tools, 4 docs resources, and 2 guided workflow prompts. |
+| `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `id`, `sequence`, `<group>_Present` for both groups, `Bias`, `Score_U`, `Score_Var`, `Score_Chi2`, `Score_P`, `Score_Q`, `Unadjusted_P`, `Log10P_Delta`. |
+| `sexcheck` | TSV | 3-component Directional Empirical Bayes EM. The system (`XY`, `ZW`, `<group>-heterogametic`, `bidirectional_sex_linked` or `undifferentiated`) goes to stderr. One row per individual: `Sample`, `Reported_Group`, `Inferred_Group`, `Status` (`concordant`, `discordant_swap`, `ambiguous`, `undetermined` or `unassigned`), `<group>_Markers_Present` for both groups, `LogLR_<group1>_vs_<group2>`, `Posterior_<group1>`. |
+| `windows` | TSV | `O(M)` sliding-window genomic SDR scanner over `map.tsv`: `Contig`, `Start`, `End`, `N_Markers`, `Mean_Abs_Bias`, `Max_Abs_Bias`, `Min_P`, `ACAT_P`, `ACAT_Q`, `Fisher_Stat`, `Fisher_P`, `Fisher_Q`, `Sum_Log10BF`, `Signif`. Comment lines hold the Kadane SDR peak of each contig. |
+| `alleles` | TSV | Exact Hamming-1 pigeonhole gametolog SNP clustering: `Marker_A`, `Marker_B`, `Length`, `SNP_Pos`, `Allele_A`, `Allele_B`, `<group>_OnlyA`, `<group>_HetAB` and `<group>_OnlyB` for both groups, `Het_Bias`, `Het_P`, `Het_Q`, `Min_Allele_P`, `Pair_Class`. |
+| `discover` | TSV | Unsupervised popmap-free parallel bitset LD sex-cluster discovery: `Sample`, `Inferred_Group`, `Score`, `Confidence`, `Cluster_Markers_Present`. `--markers-out` adds a table with `id`, `sequence`, `N_Present`, `Sign`, `Phi_To_Hub`. |
+| `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (24 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
+| `mcp` | stdio | Zero-dependency JSON-RPC 2.0 Model Context Protocol server exposing 19 tools, 4 docs resources, and 2 guided workflow prompts. |
 
 Tests: `chisq` (aliases `chi-squared`, `chi2`; default), `fisher` (`fisher-exact`), `gtest` (`g-test`, `g`). Corrections: `bonferroni` (`bonf`; default), `fdr` (`bh`, `benjamini-hochberg`), `none` (`disabled`). Backend: `cpu` (default) or `cuda` (`gpu`).
 
@@ -340,7 +340,7 @@ Command reference, tutorials, project news, live adoption stats, and the memory 
 - **Project News & Atom feed**: https://rsx.rgoswami.me/news.html (`feed.xml`)
 - **Usage & Adoption Statistics**: https://rsx.rgoswami.me/stats.html (`_static/stats.json`, aggregated weekly by [Meerkat](https://github.com/TurtleTech-ehf/meerkat) with cookieless [Antics](https://antics.turtletech.us/) docs telemetry)
 - **LLM Discovery**: https://rsx.rgoswami.me/llms.txt and https://rsx.rgoswami.me/llms-full.txt
-- **MCP Server (`rsx mcp`)**: built-in stdio JSON-RPC 2.0 Model Context Protocol server (`"command": "rsx", "args": ["mcp"]` — 18 tools; pairs with [`ookcite-mcp`](https://ookcite.turtletech.us/) for DOI auditing; see https://rsx.rgoswami.me/howto/mcp.html)
+- **MCP Server (`rsx mcp`)**: built-in stdio JSON-RPC 2.0 Model Context Protocol server (`"command": "rsx", "args": ["mcp"]` — 19 tools; pairs with [`ookcite-mcp`](https://ookcite.turtletech.us/) for DOI auditing; see https://rsx.rgoswami.me/howto/mcp.html)
 
 Library docs for the current tree: `cargo doc --open -p rsxcore --no-deps`.
 
@@ -384,7 +384,7 @@ Version cited in the paper: https://doi.org/10.5281/zenodo.20531539
 }
 ```
 
-For the software archive (v0.5.0) use `CITATION.cff` or the Zenodo record. Method-level citations for every command (23 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility archive has its own Zenodo BibTeX.
+For the software archive (v0.5.0) use `CITATION.cff` or the Zenodo record. Method-level citations for every command (24 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility archive has its own Zenodo BibTeX.
 
 ## Contributing
 

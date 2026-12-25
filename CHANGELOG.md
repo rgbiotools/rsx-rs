@@ -4,6 +4,85 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Added
+- **`map` counts the markers it leaves out (`rsxcore/src/commands/map.rs`)**:
+  the comment line of the output states how many markers have a row
+  (`n_placed`) and why the others do not: too few individuals
+  (`n_below_min_freq`), no alignment (`n_no_hit`), several alignments with the
+  same highest score (`n_tied`), or a mapping quality below `--min-quality`
+  (`n_below_min_qual`).
+- **`map --differences` (`rsxcore/src/commands/map.rs`)**: appends the number of
+  bases in which marker and reference differ. A marker of the Y chromosome finds
+  a place in the genome of a female wherever the X has another version of the
+  same sequence, and the column tells such a place from one with the marker
+  itself. The comment line counts the markers without a difference
+  (`n_identical`).
+- **`classify` (`rsxcore/src/commands/classify.rs`, `copy_model.rs`,
+  `versions.rs`, `read_model.rs`)**: tells what kind of marker each sex-linked
+  marker is. `signif` shows that one sex has a marker more often. `classify`
+  finds the other versions of the same sequence in the depth table and gives the
+  posterior probability that the marker is on the Y (or W) and the X (or Z)
+  gives no reads there (`YW-only`), is the version that the Y has of a sequence
+  on the X (`YW-version`), is one version of a repeat (`YW-repeat`), is on some
+  X as well (`XZ-shared`), is linked to the X (`XZ-linked`), or is not linked to
+  sex (`unlinked`). A marker without a clear answer is `unresolved`. The model
+  takes the scatter of the reads, stray reads and sequencing errors from the
+  table, allows for wrong labels of sex (`--label-error`), takes checked ones from
+  `sexcheck` (`--sexcheck`, `--sexcheck-error`), allows for populations that
+  differ (`--strata`), and states how sure the panel can be at best
+  (`highest_yw_only`, `highest_yw_version`). It is also the MCP tool
+  `rsx_run_classify`. The page "Kinds of Sex-Linked Markers" explains the model,
+  and `scripts/classify_calibration.py` compares the stated probabilities with
+  simulated tables.
+- **`sexcheck` writes `One_Copy_Rate` (`rsxcore/src/commands/sexcheck.rs`)**: how
+  often the reads of an individual show a sequence of which it has one copy. The
+  comment line states the number of common markers behind it (`n_common_tags`).
+
+### Changed
+- **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
+  logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
+  beta function, Student's t, compensated sums, and the kernels of the Gram
+  matrices. `rsxcore` had its own versions of some of them and took the others from
+  the crate `libm` and from the mathematical library of the platform, whose last bits
+  differ between systems. The functions of `rgsafemath-core` give the same bits
+  everywhere. The names in `rsxcore::eft` and `rsxcore::ozaki_ii` stay. `clippy.toml`
+  refuses the functions of the platform.
+- **What this changes in the output**: on a table of 432,469 markers no p-value
+  differs from 0.4.2. A Bayes factor or an eigenvalue of `pca` can differ in its
+  last printed digits, and a score that is zero but for rounding can take another
+  value of that size.
+- **Fisher's exact test in floating point (`rsxcore/src/stats.rs`)**: the largest
+  relative error on 23,820 tables is 5.0e-14 (1.5e-13 before). One table takes 1.4
+  to 1.8 times as long, which stays below 3 microseconds. No command became more
+  than 7 % slower.
+- **Rust 1.89 is the oldest version that builds rsx**, because `rgsafemath-core`
+  needs it.
+
+### Fixed
+- **`map` on a table from `signif` or `subset` (`rsxcore/src/commands/map.rs`)**:
+  `CorrectedP`, `Signif`, and `signif_threshold` use the number of markers
+  tested before the rows were chosen, which both commands state in their comment
+  line. The number of rows left in the table was used instead, so 100 markers
+  chosen from 400,000 were corrected for 100 tests.
+- **Help of `map`**: the markers file is a depth table. The help also named
+  FASTA, which `map` does not read.
+- **`sexcheck` for individuals with few reads (`rsxcore/src/commands/sexcheck.rs`)**:
+  an absent marker counts as much as the reads of the individual allow. It
+  counted in full before, so a male with few reads was called female with a
+  probability near 1.
+- **`cmh --strata` with a population map of three columns
+  (`rsxcore/src/commands/cmh.rs`)**: the separate file replaces the third column.
+  Every line of the map was skipped before, and the command ended with "Found 0
+  group(s)".
+- **`Fisher_P` of `windows` for windows with many markers
+  (`rsxcore/src/stats.rs`)**: the incomplete gamma function adds up its series to
+  the end. It stopped after 400 terms, so a window with 20,000 markers could have
+  0.501 instead of 0.499, and one with 100,000 markers 0.602 instead of 0.500. Up
+  to 2,000 markers in a window the values are the same as before.
+- **Documentation of the output columns**: the tables of `dosage`, `cmh`,
+  `assoc`, `sexcheck`, `windows`, `alleles`, and `discover` name the columns that
+  the commands write.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

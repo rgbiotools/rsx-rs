@@ -9,6 +9,7 @@
 //! counts, so a caller that already staged counts for one can evaluate the
 //! other without re-reading the marker table.
 
+use rgsafemath_core::{ln_certified, ln1p_certified};
 #[cfg(feature = "cuda")]
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -531,9 +532,10 @@ pub struct DeviceDirectionalModel {
 impl From<&crate::stats::DirectionalModel> for DeviceDirectionalModel {
     fn from(model: &crate::stats::DirectionalModel) -> Self {
         Self {
-            log_prior_odds: (model.linkage_prior / (1.0 - model.linkage_prior)).ln(),
-            log_group1_weight: model.group1_linked_weight.ln(),
-            log_group2_weight: (1.0 - model.group1_linked_weight).ln(),
+            log_prior_odds: ln_certified(model.linkage_prior)
+                - ln1p_certified(-model.linkage_prior),
+            log_group1_weight: ln_certified(model.group1_linked_weight),
+            log_group2_weight: ln1p_certified(-model.group1_linked_weight),
             posterior_linked: model.posterior.linked.into(),
             posterior_null: model.posterior.null.into(),
             bayes_group1: model.bayes_factor.alternative_group1.into(),

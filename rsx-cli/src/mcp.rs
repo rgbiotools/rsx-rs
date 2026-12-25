@@ -19,6 +19,7 @@ use rsx_core::popmap::{GroupConfig, Popmap};
 use rsx_core::run_profile::RunProfile;
 use rsx_core::stats::DirectionalModel;
 use rsx_core::test_method::{CorrectionMethod, TestMethod};
+use rsx_core::versions::VersionLimits;
 use serde_json::{Value, json};
 
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
@@ -179,7 +180,7 @@ fn handle_initialize(id: Value, params: &Value) -> Value {
                 "version": env!("CARGO_PKG_VERSION"),
                 "websiteUrl": "https://rsx.rgoswami.me/"
             },
-            "instructions": "Use rsx tools to inspect RAD-seq popmaps and marker depth tables, validate TOML run profiles, and run bounded-memory frequency, depth, distribution, significance, Bayesian triage, streaming PCA, X/Z dosage, stratified CMH, PC-adjusted Rao association, sex-system/swap detection (sexcheck), genomic SDR sliding-window scanning (windows), Hamming-1 gametolog SNP clustering (alleles), and popmap-free LD sex-cluster discovery (discover). Always specify groups explicitly (e.g. [\"M\", \"F\"]) for byte-compatible RADSex comparisons. Pair emitted BibTeX citations with OokCite MCP for DOI auditing and manuscript bibliography formatting."
+            "instructions": "Use rsx tools to inspect RAD-seq popmaps and marker depth tables, validate TOML run profiles, and run bounded-memory frequency, depth, distribution, significance, Bayesian triage, streaming PCA, X/Z dosage, stratified CMH, PC-adjusted Rao association, sex-system/swap detection (sexcheck), genomic SDR sliding-window scanning (windows), Hamming-1 gametolog SNP clustering (alleles), the kind of each sex-linked marker from the reads of its other versions (classify), and popmap-free LD sex-cluster discovery (discover). Always specify groups explicitly (e.g. [\"M\", \"F\"]) for byte-compatible RADSex comparisons. Pair emitted BibTeX citations with OokCite MCP for DOI auditing and manuscript bibliography formatting."
         }),
     )
 }
@@ -451,7 +452,7 @@ fn tool_definitions() -> Value {
         {
             "name": "rsx_run_sexcheck",
             "title": "Infer XY/ZW/ESD System & Flag Sex-Reversed Samples",
-            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer XY/ZW/undifferentiated sex determination and flag mislabelled or sex-reversed individuals.",
+            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer XY/ZW/undifferentiated sex determination and flag mislabelled or sex-reversed individuals. Individuals with too few reads for a decision come out as ambiguous (One_Copy_Rate).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -497,6 +498,35 @@ fn tool_definitions() -> Value {
                     "q_threshold": { "type": "number", "default": 0.05 },
                     "emit_all": { "type": "boolean", "default": false },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+                },
+                "required": ["markers_table", "popmap", "output_file"]
+            }
+        },
+        {
+            "name": "rsx_run_classify",
+            "title": "Tell the Kind of Each Sex-Linked Marker",
+            "description": "Run `rsx classify` to tell what kind of marker each sex-linked tag is: a tag of Y or W at whose place X or Z gives no reads (YW-only), the Y or W version of a sequence that X or Z has too (YW-version), such a version with further copies elsewhere (YW-repeat), or a version that some X or Z carry as well (XZ-shared). Compares the reads of the tag with those of its other versions in the depth table, without a genome, and writes a posterior probability for every kind.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "markers_table": { "type": "string", "description": "Marker depth table TSV with all tags, as `rsx process` writes it" },
+                    "popmap": { "type": "string", "description": "Population map TSV, with the stratum in an optional third column" },
+                    "output_file": { "type": "string" },
+                    "markers": { "type": "string", "description": "Optional table with the ids of the markers to classify, e.g. from `rsx signif`; without it the association test chooses them" },
+                    "strata": { "type": "string", "description": "Two-column individual<TAB>stratum TSV. Give strata (here or in the third column of the popmap) when individuals come from several populations; without them the probabilities are too high" },
+                    "sexcheck": { "type": "string", "description": "Optional output of `rsx sexcheck`; its posterior replaces the reported group of each individual" },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": 1, "description": "Minimum depth in the association test; the classification uses every read" },
+                    "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
+                    "heterogametic": { "type": "string", "description": "Group with two different sex chromosomes (M for XY, F for ZW); default: the group in which most markers are more common" },
+                    "signif_threshold": { "type": "number", "default": 0.05 },
+                    "correction": { "type": "string", "enum": ["bonferroni", "none"], "default": "bonferroni" },
+                    "test": { "type": "string", "enum": ["chisq", "fisher", "gtest"], "default": "chisq" },
+                    "max_differences": { "type": "integer", "minimum": 0, "maximum": 20, "default": 5, "description": "Most substitutions between two versions of a sequence" },
+                    "max_gap": { "type": "integer", "minimum": 0, "maximum": 100, "default": 15, "description": "Longest gap between two versions in bases" },
+                    "label_error": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 0.5, "default": 0.05, "description": "Probability that a reported group is wrong; it must not be smaller than the true share" },
+                    "sexcheck_error": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 0.5, "default": 0.01, "description": "Probability that the group of an individual in the `sexcheck` table is wrong; replaces label_error for these individuals" },
+                    "prior_probability": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 1.0, "default": 0.01, "description": "Prior probability that a marker is sex-linked" },
+                    "min_posterior": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.8, "description": "Posterior probability at which a kind is named" }
                 },
                 "required": ["markers_table", "popmap", "output_file"]
             }
@@ -616,6 +646,7 @@ fn handle_tool_call(id: Value, params: &Value) -> Value {
         "rsx_run_sexcheck" => call_run_sexcheck(&args),
         "rsx_run_windows" => call_run_windows(&args),
         "rsx_run_alleles" => call_run_alleles(&args),
+        "rsx_run_classify" => call_run_classify(&args),
         "rsx_run_discover" => call_run_discover(&args),
         unknown => {
             return jsonrpc_error(
@@ -1245,6 +1276,55 @@ fn call_run_alleles(args: &Value) -> Result<String, String> {
     ))
 }
 
+fn call_run_classify(args: &Value) -> Result<String, String> {
+    let mut params = commands::classify::ClassifyParams::new(
+        req_str(args, "markers_table")?.to_string(),
+        req_str(args, "popmap")?.to_string(),
+        req_str(args, "output_file")?.to_string(),
+    );
+    params.markers_file_path = opt_str_option(args, "markers");
+    params.strata_file_path = opt_str_option(args, "strata");
+    params.sexcheck_file_path = opt_str_option(args, "sexcheck");
+    params.heterogametic = opt_str_option(args, "heterogametic").unwrap_or_default();
+    (params.group1, params.group2) = opt_groups(args)?;
+    params.min_depth = opt_u16(args, "min_depth", params.min_depth)?;
+    params.signif_threshold =
+        opt_f64(args, "signif_threshold", params.signif_threshold.into())? as f32;
+    if let Some(correction) = opt_str_option(args, "correction") {
+        params.correction = CorrectionMethod::parse_str(&correction).map_err(|e| e.to_string())?;
+    }
+    if let Some(test) = opt_str_option(args, "test") {
+        params.test_method = TestMethod::parse_str(&test).map_err(|e| e.to_string())?;
+    }
+    let limit = |key: &str, default: u32| -> Result<u32, String> {
+        u32::try_from(opt_u64(args, key, default.into())?)
+            .map_err(|_| format!("'{key}' is too large"))
+    };
+    params.limits = VersionLimits::up_to(
+        limit("max_differences", params.limits.max_differences)?,
+        limit("max_gap", params.limits.max_gap)?,
+    );
+    params.label_error = opt_f64(args, "label_error", params.label_error)?;
+    params.sexcheck_error = opt_f64(args, "sexcheck_error", params.sexcheck_error)?;
+    params.priors.linked = opt_f64(args, "prior_probability", params.priors.linked)?;
+    params.min_posterior = opt_f64(args, "min_posterior", params.min_posterior)?;
+
+    let summary = commands::classify::run(&params).map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&params.output_file_path, 25)?;
+    let cite = rsx_core::citations::for_methods(
+        "classify",
+        Some(params.test_method),
+        Some(params.correction),
+        false,
+    )
+    .format_notice();
+    Ok(format!(
+        "Wrote the kind of each marker ({total} lines) to {}.\nFound {summary}.\n\n{preview}\n\n{cite}",
+        params.output_file_path
+    ))
+}
+
 fn call_run_discover(args: &Value) -> Result<String, String> {
     let markers_table = req_str(args, "markers_table")?.to_string();
     let output_file = req_str(args, "output_file")?.to_string();
@@ -1321,7 +1401,7 @@ fn handle_resource_read(id: Value, params: &Value) -> Value {
             "# rsx-rs v{}\n\n\
 High-performance bounded-memory streaming Rust toolkit for RAD-seq sex determination.\n\n\
 - **RADSex-compatible commands**: `process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`.\n\
-- **Extensions**: Bayesian candidate `triage`, external-sort `merge`, streaming exact-Gram `pca` (with broken-stick dimensionality diagnostics), X/Z 2:1 `dosage`, stratified `cmh`, exposure-aware `carriage`, PC-adjusted Rao `assoc`, EM sex-system & swap `sexcheck`, genomic SDR `windows` (ACAT/Fisher/Kadane), Hamming-1 gametolog `alleles`, popmap-free LD `discover`, strict TOML `--profile` reproducibility archives, and stdio `mcp` server.\n\
+- **Extensions**: Bayesian candidate `triage`, external-sort `merge`, streaming exact-Gram `pca` (with broken-stick dimensionality diagnostics), X/Z 2:1 `dosage`, stratified `cmh`, exposure-aware `carriage`, PC-adjusted Rao `assoc`, EM sex-system & swap `sexcheck`, genomic SDR `windows` (ACAT/Fisher/Kadane), Hamming-1 gametolog `alleles`, the kind of each sex-linked marker from its other versions with `classify`, popmap-free LD `discover`, strict TOML `--profile` reproducibility archives, and stdio `mcp` server.\n\
 - **Research Stack Integrations**: Method-aware `citations.toml` audited with **OokCite** (`ookcite-mcp`), zero-telemetry adoption metrics via **Meerkat**, and cookieless docs analytics via **Antics**.\n\
 - **Bindings**: Rust (`rsxcore`), Python (`pyrsx` on PyPI), R (`rsxr` in-process `.Call` over `rsx.h`), and C (`rsx.h`).\n\
 - **Docs**: https://rsx.rgoswami.me/\n\
@@ -1348,6 +1428,7 @@ rsx assoc    -t markers.tsv -p popmap.tsv -o assoc.tsv -G M,F --pcs 3 -d 5\n\
 rsx sexcheck -t markers.tsv -p popmap.tsv -o sexcheck.tsv -G M,F -d 5\n\
 rsx windows  -i map.tsv -o windows.tsv -w 100000 -s 25000\n\
 rsx alleles  -t markers.tsv -p popmap.tsv -o alleles.tsv -G M,F -d 5\n\
+rsx classify -t markers.tsv -p popmap.tsv -o kinds.tsv -G M,F -d 5\n\
 rsx discover -t markers.tsv -o discover.tsv --markers-out cluster.tsv -d 5\n\
 rsx cite     --all --format bibtex\n\
 rsx mcp\n\
@@ -1399,7 +1480,7 @@ fn prompt_definitions() -> Value {
         {
             "name": "radsex-sex-determination-workflow",
             "title": "End-to-End RAD-seq Sex Determination Workflow",
-            "description": "Guided checklist to inspect inputs, run QC (depth, freq, pca), and discover sex-linked markers with distrib, signif, and triage.",
+            "description": "Guided checklist to inspect inputs, run QC (depth, freq, pca), discover sex-linked markers with distrib, signif, and triage, and tell their kind with classify.",
             "arguments": [
                 {
                     "name": "markers_table",
@@ -1460,7 +1541,8 @@ fn handle_prompt_get(id: Value, params: &Value) -> Value {
 2. Run `rsx_run_depth` and `rsx_run_freq` to check library-size outliers and choose a defensible `min_depth` (typically 5 or 10).\n\
 3. Run `rsx_run_pca` to inspect whether leading PCs reflect population structure or library size (check broken-stick significant PCs in `summary.txt`).\n\
 4. Run `rsx_run_distrib` with `bayes: true` and `rsx_run_triage` to separate strict Bonferroni hits from posterior-supported candidates.\n\
-5. Summarize candidate classes, group penetrance, bias direction, and next biological validation steps."
+5. Run `rsx_run_classify` to tell which markers are sequences that only Y or W has, which are the Y or W version of a sequence that X or Z has too, and which some X or Z carry as well.\n\
+6. Summarize candidate classes, kinds of markers, group penetrance, bias direction, and next biological validation steps."
             )
         }
         "bayesian-triage-interpretation" => {

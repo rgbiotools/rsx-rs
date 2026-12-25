@@ -13,17 +13,34 @@
 //!    sex-determination system (`XY`, `ZW`, `<g1>-heterogametic`,
 //!    `<g2>-heterogametic`, or `undifferentiated/ESD`).
 //! 2. **Pass 2 (parallel fold/reduce)**: scores every individual using the
-//!    exact log-likelihood ratio summed across all high-posterior sex-linked
+//!    log-likelihood ratio summed across all high-posterior sex-linked
 //!    markers, inferring genetic sex and flagging discordant / sex-reversed
 //!    samples (`XX male`, `XY female`, `ZZ female`, `ZW male`, or sample swaps).
+//!
+//! An individual with few reads lacks many markers that it carries. The first
+//! pass therefore also measures how often each individual shows a sequence of
+//! which it has one copy, and a marker counts only as much as this rate allows.
+//! The common tags give the rate without a model of the reads: most individuals
+//! have two copies of them, and each read comes from either copy with the same
+//! chance.
 
 use crate::bitset::GroupMask;
+use crate::eft::{Sum2, dot2, sum2};
+use crate::marker::Marker;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
-use crate::source::MarkerStream;
+use crate::read_model::{COMMON, MIN_COMMON_TAGS};
+use crate::source::{MarkerStream, fold_markers};
 use crate::stats::Cg;
+use rgsafemath_core::{exp_certified, ln_beta_certified, ln_certified, ln1p_certified};
 use std::io::Write;
 use std::path::Path;
+
+/// Whole of a chance that is added up in whole numbers, so that the sums do not
+/// depend on the order of the markers.
+const WHOLE: f64 = (1u64 << 32) as f64;
+/// Rate of an individual without reads in the common tags.
+const LEAST_RATE: f64 = 1e-9;
 
 /// Arguments for `sexcheck`.
 #[derive(Clone, Debug)]
@@ -66,18 +83,207 @@ pub struct SexSystemSummary {
     pub n_g2_markers: u64,
     /// Total non-empty markers analyzed.
     pub n_markers: u64,
+    /// Fewest common tags behind the rate at which an individual shows one copy.
+    /// Zero when the table has too few of them, and every individual then counts
+    /// alike.
+    pub n_common_tags: u64,
 }
 
+/// Cell of the presence count table.
 #[derive(Clone, Copy)]
 struct CellInfo {
     /// `0` = null, `1` = g1-specific, `2` = g2-specific
     direction: u8,
-    /// Log-likelihood contribution when an individual carries the marker:
-    /// `ln(p1 / p2)` where `p1 = (g1+1)/(n1+2)`, `p2 = (g2+1)/(n2+2)`.
-    llr_present: f64,
-    /// Log-likelihood contribution when an individual lacks the marker:
-    /// `ln((1-p1) / (1-p2))`.
-    llr_absent: f64,
+    /// Share of each group that carries the markers, with Laplace smoothing:
+    /// `(g1+1)/(n1+2)` and `(g2+1)/(n2+2)`.
+    present: [f64; 2],
+    /// Share that lacks them, from the absent counts and not as a difference to 1.
+    absent: [f64; 2],
+}
+
+impl CellInfo {
+    const NULL: CellInfo = CellInfo {
+        direction: 0,
+        present: [0.5; 2],
+        absent: [0.5; 2],
+    };
+
+    fn new(direction: u8, carriers: [u32; 2], totals: [u32; 2]) -> Self {
+        let share = |count: u32, total: u32| (f64::from(count) + 1.0) / (f64::from(total) + 2.0);
+        CellInfo {
+            direction,
+            present: [0, 1].map(|g| share(carriers[g], totals[g])),
+            absent: [0, 1].map(|g| share(totals[g] - carriers[g], totals[g])),
+        }
+    }
+
+    /// Log-likelihood ratio of group 1 against group 2 for an individual that
+    /// shows the marker, and for one that does not.
+    ///
+    /// The share of the group that has the marker holds for an individual with the
+    /// mean rate of this group and changes with `relative`, its own rate divided by
+    /// this mean, as far as `least` allows, the smallest share that the smoothing
+    /// gives. The share of the other group stays, because reads of other samples
+    /// and wrong labels do not become fewer with the reads of the individual. It
+    /// never exceeds the first one, so that a marker which is present does not
+    /// speak against its group.
+    fn log_ratios(&self, relative: [f64; 2], least: [f64; 2]) -> (f64, f64) {
+        let own = usize::from(self.direction == 2);
+        let other = 1 - own;
+        let missed = self.present[own] * (1.0 - relative[own]);
+        let shows = (self.present[own] * relative[own]).min(1.0 - least[own]);
+        let lacks = (self.absent[own] + missed).max(least[own]);
+        let (shows_too, lacks_too) = if self.present[other] < shows {
+            (self.present[other], self.absent[other])
+        } else {
+            (shows, lacks)
+        };
+        let ratios = (
+            ln_certified(shows / shows_too),
+            ln_certified(lacks / lacks_too),
+        );
+        match own {
+            0 => ratios,
+            _ => (-ratios.0, -ratios.1),
+        }
+    }
+}
+
+/// What the first pass counts.
+#[derive(Clone)]
+struct Counts {
+    /// Markers in each cell of the `(g1, g2)` table.
+    cells: Vec<u64>,
+    markers: u64,
+    /// For each entry of [`COMMON`] and each individual, the tags which this share
+    /// of the others carries, but not the share of the entry before it. Its own
+    /// reads have no say, or they would seem deeper than they are.
+    common: Vec<u64>,
+    /// The chances that the individual shows one copy of these tags, added up.
+    shown: Vec<u64>,
+}
+
+impl Counts {
+    fn new(cells: usize, individuals: usize) -> Self {
+        Counts {
+            cells: vec![0; cells],
+            markers: 0,
+            common: vec![0; COMMON.len() * individuals],
+            shown: vec![0; COMMON.len() * individuals],
+        }
+    }
+
+    fn add_common(&mut self, marker: &Marker, min_depth: u16, chances: &[u64]) {
+        let depths = &marker.individual_depths;
+        let others = depths.len() as f64 - 1.0;
+        let level = |carriers: f64| COMMON.iter().position(|&share| carriers >= share * others);
+        let carriers = f64::from(marker.n_individuals);
+        let [if_absent, if_present] = [level(carriers), level(carriers - 1.0)];
+        if if_absent.is_none() {
+            return;
+        }
+        for (individual, &depth) in depths.iter().enumerate() {
+            let level = if depth >= min_depth {
+                if_present
+            } else {
+                if_absent
+            };
+            if let Some(level) = level {
+                let at = level * depths.len() + individual;
+                self.common[at] += 1;
+                self.shown[at] += match chances.get(usize::from(depth)) {
+                    Some(&chance) => chance,
+                    None => WHOLE as u64,
+                };
+            }
+        }
+    }
+
+    fn merge(mut self, other: Counts) -> Counts {
+        let add = |all: &mut [u64], more: &[u64]| {
+            for (sum, part) in all.iter_mut().zip(more) {
+                *sum += part;
+            }
+        };
+        add(&mut self.cells, &other.cells);
+        add(&mut self.common, &other.common);
+        add(&mut self.shown, &other.shown);
+        self.markers += other.markers;
+        self
+    }
+}
+
+/// For each depth of a tag with two copies, the chance that one of them has
+/// `min_depth` reads or more, in parts of [`WHOLE`]. Ends where the chance is 1.
+fn one_copy_chances(min_depth: u16) -> Vec<u64> {
+    let below = f64::from(min_depth.max(1)) - 1.0;
+    let mut chances = vec![0; below as usize + 1];
+    // Of the reads so far, one copy has just `below`, one too few.
+    let mut ln_just_below = Sum2::new();
+    ln_just_below.add_prod(-below, std::f64::consts::LN_2);
+    let (mut depth, mut chance) = (below, Sum2::new());
+    while chance.value() < 1.0 - 0.5 / WHOLE {
+        chance.add(0.5 * exp_certified(ln_just_below.value()));
+        chances.push((chance.value() * WHOLE).round() as u64);
+        depth += 1.0;
+        ln_just_below.add(ln_certified(0.5 * depth / (depth - below)));
+    }
+    chances
+}
+
+/// How often each individual shows a sequence of which it has one copy.
+struct Detection {
+    /// Fewest common tags behind the rate of an individual, zero when every
+    /// individual counts alike.
+    tags: u64,
+    /// Rate of each individual.
+    rates: Vec<f64>,
+    /// This rate divided by the mean rate of each group.
+    relative: Vec<[f64; 2]>,
+}
+
+impl Detection {
+    fn new(counts: &Counts, column_groups: &[String], groups: &GroupConfig) -> Self {
+        let column_groups = column_groups.get(2..).unwrap_or_default();
+        let individuals = column_groups.len();
+        let (mut common, mut shown) = (vec![0u64; individuals], vec![0u64; individuals]);
+        let mut tags = 0;
+        for level in 0..COMMON.len() {
+            for individual in 0..individuals {
+                let at = level * individuals + individual;
+                common[individual] += counts.common[at];
+                shown[individual] += counts.shown[at];
+            }
+            tags = common.iter().copied().min().unwrap_or(0);
+            if tags >= MIN_COMMON_TAGS as u64 {
+                break;
+            }
+        }
+        let rates: Vec<f64> = if tags < MIN_COMMON_TAGS as u64 {
+            tags = 0;
+            vec![1.0; individuals]
+        } else {
+            (shown.iter().zip(&common))
+                .map(|(&shown, &tags)| (shown as f64 / WHOLE / tags as f64).max(LEAST_RATE))
+                .collect()
+        };
+        let means = [&groups.group1, &groups.group2].map(|group| {
+            let members: Vec<f64> = (rates.iter().zip(column_groups))
+                .filter(|(_, of)| *of == group)
+                .map(|(&rate, _)| rate)
+                .collect();
+            sum2(&members) / members.len().max(1) as f64
+        });
+        let relative = rates
+            .iter()
+            .map(|rate| means.map(|mean| rate / mean))
+            .collect();
+        Detection {
+            tags,
+            rates,
+            relative,
+        }
+    }
 }
 
 /// Run `sexcheck` from file paths in `params`.
@@ -87,7 +293,7 @@ pub fn run(params: &SexCheckParams) -> Result<SexSystemSummary, Box<dyn std::err
 
     let config = ParserConfig {
         store_sequence: false,
-        store_depths: false,
+        store_depths: true,
         compute_groups: true,
         min_depth: params.min_depth,
     };
@@ -123,40 +329,27 @@ pub fn run_with_source<S: MarkerStream>(
     let rows = (total_g1 + 1) as usize;
     let cols = (total_g2 + 1) as usize;
 
-    // Pass 1: flat contiguous (g1, g2) histogram.
-    #[cfg(feature = "parallel")]
-    let (dist, n_markers) = source.par_fold_reduce(
-        (vec![0u64; rows * cols], 0u64),
-        |(d, n), marker| {
-            if marker.n_individuals > 0 {
-                let g1 = marker.presence.count_masked(&mask_g1) as usize;
-                let g2 = marker.presence.count_masked(&mask_g2) as usize;
-                d[g1 * cols + g2] += 1;
-                *n += 1;
+    // Pass 1: flat contiguous (g1, g2) histogram, and the reads of common tags.
+    let chances = one_copy_chances(params.min_depth);
+    let counts = fold_markers(
+        source,
+        Counts::new(rows * cols, n_ind),
+        |counts, marker| {
+            if marker.n_individuals == 0 {
+                return;
+            }
+            let g1 = marker.presence.count_masked(&mask_g1) as usize;
+            let g2 = marker.presence.count_masked(&mask_g2) as usize;
+            counts.cells[g1 * cols + g2] += 1;
+            counts.markers += 1;
+            if marker.individual_depths.len() == n_ind {
+                counts.add_common(marker, params.min_depth, &chances);
             }
         },
-        |(mut a, na), (b, nb)| {
-            for (dst, src) in a.iter_mut().zip(b) {
-                *dst += src;
-            }
-            (a, na + nb)
-        },
+        Counts::merge,
     )?;
-
-    #[cfg(not(feature = "parallel"))]
-    let (dist, n_markers) = {
-        let mut d = vec![0u64; rows * cols];
-        let mut n = 0u64;
-        source.for_each(|marker| {
-            if marker.n_individuals > 0 {
-                let g1 = marker.presence.count_masked(&mask_g1) as usize;
-                let g2 = marker.presence.count_masked(&mask_g2) as usize;
-                d[g1 * cols + g2] += 1;
-                n += 1;
-            }
-        })?;
-        (d, n)
-    };
+    let detection = Detection::new(&counts, source.groups(), &groups);
+    let (dist, n_markers) = (counts.cells, counts.markers);
 
     // Fit 3-component Directional Empirical Bayes EM over compressed cells.
     let p_linked = params.linked_prevalence.clamp(0.55, 0.999);
@@ -178,62 +371,52 @@ pub fn run_with_source<S: MarkerStream>(
         params.min_informative_markers,
     );
 
-    // Pass 2: accumulate per-individual marker hits and exact log-likelihood ratios
+    // Pass 2: accumulate per-individual marker hits and log-likelihood ratios
     // using compensated Sum2 accumulators (associative under parallel fold-reduce).
-    // Note: for each informative marker `m`, we start from a baseline of
-    // `sum_m llr_absent[m]` and add `delta = llr_present[m] - llr_absent[m]`
-    // ONLY for individuals with bit set in `marker.presence` (`O(nnz)` per marker!).
-    let init_acc = (
-        vec![0u64; n_ind],
-        vec![0u64; n_ind],
-        vec![crate::eft::Sum2::new(); n_ind],
-        crate::eft::Sum2::new(),
-    );
+    // Note: every individual starts from the sum over all informative markers as if
+    // it lacked them, which the histogram of the first pass gives. A marker then
+    // changes only the individuals with their bit set in `marker.presence`
+    // (`O(nnz)` per marker).
+    let least = [total_g1, total_g2].map(|total| 1.0 / (f64::from(total) + 2.0));
+    let (g1_hits, g2_hits, llr_delta) = fold_markers(
+        source,
+        (
+            vec![0u64; n_ind],
+            vec![0u64; n_ind],
+            vec![crate::eft::Sum2::new(); n_ind],
+        ),
+        |(g1_hits, g2_hits, llr_delta), marker| {
+            if marker.n_individuals == 0 {
+                return;
+            }
+            let g1 = marker.presence.count_masked(&mask_g1) as usize;
+            let g2 = marker.presence.count_masked(&mask_g2) as usize;
+            let info = cell_table[g1 * cols + g2];
+            if info.direction == 0 {
+                return;
+            }
+            let hits_vec = if info.direction == 1 {
+                g1_hits
+            } else {
+                g2_hits
+            };
 
-    let fold_fn = |(g1_hits, g2_hits, llr_delta, base_absent): &mut (
-        Vec<u64>,
-        Vec<u64>,
-        Vec<crate::eft::Sum2>,
-        crate::eft::Sum2,
-    ),
-                   marker: &crate::marker::Marker| {
-        if marker.n_individuals == 0 {
-            return;
-        }
-        let g1 = marker.presence.count_masked(&mask_g1) as usize;
-        let g2 = marker.presence.count_masked(&mask_g2) as usize;
-        let info = cell_table[g1 * cols + g2];
-        if info.direction == 0 {
-            return;
-        }
-        base_absent.add(info.llr_absent);
-        let delta = info.llr_present - info.llr_absent;
-        let hits_vec = if info.direction == 1 {
-            g1_hits
-        } else {
-            g2_hits
-        };
-
-        for (w_idx, &word) in marker.presence.words().iter().enumerate() {
-            let mut w = word;
-            let base = w_idx * 64;
-            while w != 0 {
-                let tz = w.trailing_zeros() as usize;
-                w &= w - 1;
-                let ind = base + tz;
-                if ind < n_ind {
-                    hits_vec[ind] += 1;
-                    llr_delta[ind].add(delta);
+            for (w_idx, &word) in marker.presence.words().iter().enumerate() {
+                let mut w = word;
+                let base = w_idx * 64;
+                while w != 0 {
+                    let tz = w.trailing_zeros() as usize;
+                    w &= w - 1;
+                    let ind = base + tz;
+                    if ind < n_ind {
+                        let (carries, lacks) = info.log_ratios(detection.relative[ind], least);
+                        hits_vec[ind] += 1;
+                        llr_delta[ind].add(carries - lacks);
+                    }
                 }
             }
-        }
-    };
-
-    #[cfg(feature = "parallel")]
-    let (g1_hits, g2_hits, llr_delta, base_absent) = source.par_fold_reduce(
-        init_acc,
-        fold_fn,
-        |(mut h1a, mut h2a, mut la, mut ba), (h1b, h2b, lb, bb)| {
+        },
+        |(mut h1a, mut h2a, mut la), (h1b, h2b, lb)| {
             for (d, s) in h1a.iter_mut().zip(h1b) {
                 *d += s;
             }
@@ -243,19 +426,15 @@ pub fn run_with_source<S: MarkerStream>(
             for (d, s) in la.iter_mut().zip(lb) {
                 d.merge(s);
             }
-            ba.merge(bb);
-            (h1a, h2a, la, ba)
+            (h1a, h2a, la)
         },
     )?;
+    let informative: Vec<(&CellInfo, f64)> = (cell_table.iter().zip(&dist))
+        .filter(|(info, count)| info.direction != 0 && **count > 0)
+        .map(|(info, &count)| (info, count as f64))
+        .collect();
 
-    #[cfg(not(feature = "parallel"))]
-    let (g1_hits, g2_hits, llr_delta, base_absent) = {
-        let mut acc = init_acc;
-        source.for_each(|marker| fold_fn(&mut acc, marker))?;
-        acc
-    };
-
-    let prior_log_odds = ((total_g1 as f64).max(1.0) / (total_g2 as f64).max(1.0)).ln();
+    let prior_log_odds = ln_certified((total_g1 as f64).max(1.0) / (total_g2 as f64).max(1.0));
     let header_cols = &source.header().columns;
 
     let mut output = std::io::BufWriter::with_capacity(
@@ -264,7 +443,7 @@ pub fn run_with_source<S: MarkerStream>(
     );
     writeln!(
         output,
-        "#source:rsx-sexcheck;sex_system:{};group1:{};group2:{};pi_g1:{};pi_g2:{};n_g1_markers:{};n_g2_markers:{};n_markers:{}",
+        "#source:rsx-sexcheck;sex_system:{};group1:{};group2:{};pi_g1:{};pi_g2:{};n_g1_markers:{};n_g2_markers:{};n_markers:{};n_common_tags:{}",
         system,
         groups.group1,
         groups.group2,
@@ -272,19 +451,22 @@ pub fn run_with_source<S: MarkerStream>(
         Cg(pi_g2),
         n_g1_markers,
         n_g2_markers,
-        n_markers
+        n_markers,
+        detection.tags
     )?;
     writeln!(
         output,
-        "Sample\tReported_Group\tInferred_Group\tStatus\t{}_Markers_Present\t{}_Markers_Present\tLogLR_{}_vs_{}\tPosterior_{}",
+        "Sample\tReported_Group\tInferred_Group\tStatus\t{}_Markers_Present\t{}_Markers_Present\tLogLR_{}_vs_{}\tPosterior_{}\tOne_Copy_Rate",
         groups.group1, groups.group2, groups.group1, groups.group2, groups.group1
     )?;
 
     for i in 0..n_ind {
         let sample = header_cols.get(i + 2).map_or("", String::as_str);
         let reported = popmap.get_group(sample).unwrap_or("unassigned");
-        let mut llr_acc = base_absent;
-        llr_acc.merge(llr_delta[i]);
+        let mut llr_acc = llr_delta[i];
+        for (info, count) in &informative {
+            llr_acc.add_prod(*count, info.log_ratios(detection.relative[i], least).1);
+        }
         let llr = llr_acc.value();
         let log_post_odds = llr + prior_log_odds;
         let post_g1 = if total_informative < params.min_informative_markers {
@@ -294,7 +476,7 @@ pub fn run_with_source<S: MarkerStream>(
         } else if log_post_odds < -35.0 {
             0.0
         } else {
-            1.0 / (1.0 + (-log_post_odds).exp())
+            1.0 / (1.0 + exp_certified(-log_post_odds))
         };
 
         let (inferred, status) = if total_informative < params.min_informative_markers {
@@ -321,9 +503,13 @@ pub fn run_with_source<S: MarkerStream>(
             ("ambiguous", "ambiguous")
         };
 
+        let one_copy = match detection.tags {
+            0 => "NA".to_string(),
+            _ => Cg(detection.rates[i]).to_string(),
+        };
         writeln!(
             output,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             sample,
             reported,
             inferred,
@@ -331,7 +517,8 @@ pub fn run_with_source<S: MarkerStream>(
             g1_hits[i],
             g2_hits[i],
             Cg(llr),
-            Cg(post_g1)
+            Cg(post_g1),
+            one_copy
         )?;
     }
     output.flush()?;
@@ -343,6 +530,7 @@ pub fn run_with_source<S: MarkerStream>(
         n_g1_markers,
         n_g2_markers,
         n_markers,
+        n_common_tags: detection.tags,
     })
 }
 
@@ -358,22 +546,14 @@ fn fit_directional_em(
 ) -> (f64, f64, Vec<CellInfo>, u64, u64) {
     let rows = (total_g1 + 1) as usize;
     let cols = (total_g2 + 1) as usize;
-    let mut cell_table = vec![
-        CellInfo {
-            direction: 0,
-            llr_present: 0.0,
-            llr_absent: 0.0,
-        };
-        rows * cols
-    ];
+    let mut cell_table = vec![CellInfo::NULL; rows * cols];
     if n_markers == 0 {
         return (0.0, 0.0, cell_table, 0, 0);
     }
 
     let n1 = total_g1 as f64;
     let n2 = total_g2 as f64;
-    let ln_p = p_linked.ln();
-    let ln_1mp = (-p_linked).ln_1p();
+    let ln_shares = [ln_certified(p_linked), ln1p_certified(-p_linked)];
 
     // Precompute component log-likelihoods for every occupied cell:
     // - Null: empirical pooled prevalence p0 = (g1 + g2) / (n1 + n2) (Beta-Binomial(1,1) marginal)
@@ -395,10 +575,9 @@ fn fit_directional_em(
             // Uniform Beta(1,1) marginal under H0 (allows autosomal markers at any MAF!).
             let k_tot = k1 + k2;
             let n_tot = n1 + n2;
-            let ll_0 = libm::lgamma(k_tot + 1.0) + libm::lgamma(n_tot - k_tot + 1.0)
-                - libm::lgamma(n_tot + 2.0);
-            let ll_1 = (k1 + a2) * ln_p + (a1 + k2) * ln_1mp;
-            let ll_2 = (a1 + k2) * ln_p + (k1 + a2) * ln_1mp;
+            let ll_0 = ln_beta_certified(k_tot + 1.0, n_tot - k_tot + 1.0);
+            let ll_1 = dot2(&[k1 + a2, a1 + k2], &ln_shares);
+            let ll_2 = dot2(&[a1 + k2, k1 + a2], &ln_shares);
             occupied.push((idx, g1, g2, count, ll_0, ll_1, ll_2));
         }
     }
@@ -409,21 +588,21 @@ fn fit_directional_em(
     let inv_m = 1.0 / n_markers as f64;
 
     for _iter in 0..100 {
-        let lp0 = pi_0.max(1e-12).ln();
-        let lp1 = pi_1.max(1e-12).ln();
-        let lp2 = pi_2.max(1e-12).ln();
-        let mut s0 = crate::eft::Sum2::new();
-        let mut s1 = crate::eft::Sum2::new();
-        let mut s2 = crate::eft::Sum2::new();
+        let lp0 = ln_certified(pi_0.max(1e-12));
+        let lp1 = ln_certified(pi_1.max(1e-12));
+        let lp2 = ln_certified(pi_2.max(1e-12));
+        let mut s0 = Sum2::new();
+        let mut s1 = Sum2::new();
+        let mut s2 = Sum2::new();
         for &(_, _, _, count, ll0, ll1, ll2) in &occupied {
             let a0 = lp0 + ll0;
             let a1 = lp1 + ll1;
             let a2 = lp2 + ll2;
             let m = a0.max(a1).max(a2);
-            let e0 = (a0 - m).exp();
-            let e1 = (a1 - m).exp();
-            let e2 = (a2 - m).exp();
-            let z = e0 + e1 + e2;
+            let e0 = exp_certified(a0 - m);
+            let e1 = exp_certified(a1 - m);
+            let e2 = exp_certified(a2 - m);
+            let z = sum2(&[e0, e1, e2]);
             let c = count as f64;
             s0.add_prod(c, e0 / z);
             s1.add_prod(c, e1 / z);
@@ -432,7 +611,7 @@ fn fit_directional_em(
         let n_pi0 = (s0.value() * inv_m).clamp(1e-9, 1.0 - 2e-9);
         let n_pi1 = (s1.value() * inv_m).clamp(1e-9, 1.0 - 2e-9);
         let n_pi2 = (s2.value() * inv_m).clamp(1e-9, 1.0 - 2e-9);
-        let norm = n_pi0 + n_pi1 + n_pi2;
+        let norm = sum2(&[n_pi0, n_pi1, n_pi2]);
         let d = (n_pi1 / norm - pi_1).abs() + (n_pi2 / norm - pi_2).abs();
         pi_0 = n_pi0 / norm;
         pi_1 = n_pi1 / norm;
@@ -442,9 +621,9 @@ fn fit_directional_em(
         }
     }
 
-    let lp0 = pi_0.max(1e-12).ln();
-    let lp1 = pi_1.max(1e-12).ln();
-    let lp2 = pi_2.max(1e-12).ln();
+    let lp0 = ln_certified(pi_0.max(1e-12));
+    let lp1 = ln_certified(pi_1.max(1e-12));
+    let lp2 = ln_certified(pi_2.max(1e-12));
     let mut n_g1_markers = 0u64;
     let mut n_g2_markers = 0u64;
 
@@ -453,37 +632,21 @@ fn fit_directional_em(
         let a1 = lp1 + ll1;
         let a2 = lp2 + ll2;
         let m = a0.max(a1).max(a2);
-        let e0 = (a0 - m).exp();
-        let e1 = (a1 - m).exp();
-        let e2 = (a2 - m).exp();
-        let z = e0 + e1 + e2;
+        let e0 = exp_certified(a0 - m);
+        let e1 = exp_certified(a1 - m);
+        let e2 = exp_certified(a2 - m);
+        let z = sum2(&[e0, e1, e2]);
         let post1 = e1 / z;
         let post2 = e2 / z;
 
+        // The shares are Laplace-smoothed, which keeps them robust against 1-2
+        // swapped samples.
         if post1 >= posterior_threshold && g1 as f64 / n1.max(1.0) > g2 as f64 / n2.max(1.0) {
-            // Laplace-smoothed prevalence estimates (robust against 1-2 swapped samples!),
-            // using exact absent counts `a = total - g` for 1 - p without subtraction cancellation.
-            let p1 = (g1 as f64 + 1.0) / (n1 + 2.0);
-            let p2 = (g2 as f64 + 1.0) / (n2 + 2.0);
-            let q1 = ((total_g1 - g1) as f64 + 1.0) / (n1 + 2.0);
-            let q2 = ((total_g2 - g2) as f64 + 1.0) / (n2 + 2.0);
-            cell_table[idx] = CellInfo {
-                direction: 1,
-                llr_present: (p1 / p2).ln(),
-                llr_absent: (q1 / q2).ln(),
-            };
+            cell_table[idx] = CellInfo::new(1, [g1, g2], [total_g1, total_g2]);
             n_g1_markers += count;
         } else if post2 >= posterior_threshold && g2 as f64 / n2.max(1.0) > g1 as f64 / n1.max(1.0)
         {
-            let p1 = (g1 as f64 + 1.0) / (n1 + 2.0);
-            let p2 = (g2 as f64 + 1.0) / (n2 + 2.0);
-            let q1 = ((total_g1 - g1) as f64 + 1.0) / (n1 + 2.0);
-            let q2 = ((total_g2 - g2) as f64 + 1.0) / (n2 + 2.0);
-            cell_table[idx] = CellInfo {
-                direction: 2,
-                llr_present: (p1 / p2).ln(),
-                llr_absent: (q1 / q2).ln(),
-            };
+            cell_table[idx] = CellInfo::new(2, [g1, g2], [total_g1, total_g2]);
             n_g2_markers += count;
         }
     }
@@ -538,6 +701,175 @@ fn infer_sex_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::random::Random;
+
+    fn params(folder: &Path, min_depth: u16) -> SexCheckParams {
+        let path = |name: &str| folder.join(name).to_str().unwrap().to_string();
+        SexCheckParams {
+            markers_table_path: path("markers.tsv"),
+            popmap_file_path: path("popmap.tsv"),
+            output_file_path: path("sexcheck.tsv"),
+            min_depth,
+            posterior_threshold: 0.9,
+            linked_prevalence: 0.9,
+            min_informative_markers: 3,
+            group1: "M".to_string(),
+            group2: "F".to_string(),
+        }
+    }
+
+    #[test]
+    fn one_copy_has_its_share_of_the_reads() {
+        let chance = |min_depth: u16, depth: usize| {
+            let chances = one_copy_chances(min_depth);
+            assert!(chances.is_sorted() && *chances.last().unwrap() == WHOLE as u64);
+            chances.get(depth).map_or(1.0, |&part| part as f64 / WHOLE)
+        };
+        // Sums of binomial coefficients, divided by the powers of 2.
+        for (min_depth, depth, expected) in [
+            (1, 0, 0.0),
+            (1, 1, 0.5),
+            (1, 3, 0.875),
+            (5, 4, 0.0),
+            (5, 5, 1.0 / 32.0),
+            (5, 10, 638.0 / 1024.0),
+            (5, 1000, 1.0),
+            (1200, 1199, 0.0),
+            (1200, 2400, 0.508_142_527),
+        ] {
+            let found = chance(min_depth, depth);
+            assert!(
+                (found - expected).abs() < 1e-6,
+                "{min_depth} of {depth}: {found}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_marker_counts_as_much_as_the_reads_of_the_individual_allow() {
+        let near = |(present, absent): (f64, f64), expected: (f64, f64)| {
+            assert!((present - expected.0.ln()).abs() < 1e-12, "{present}");
+            assert!((absent - expected.1.ln()).abs() < 1e-12, "{absent}");
+        };
+        // 17 of 18 males and 1 of 18 females: 0.9 and 0.1 with the smoothing.
+        let males = CellInfo::new(1, [17, 1], [18, 18]);
+        let least = [0.05; 2];
+        near(males.log_ratios([1.0, 3.0], least), (9.0, 1.0 / 9.0));
+        near(males.log_ratios([0.5, 3.0], least), (4.5, 0.55 / 0.9));
+        near(males.log_ratios([2.0, 3.0], least), (9.5, 0.05 / 0.9));
+        // The other samples explain as many reads as one copy would give.
+        near(males.log_ratios([0.1, 3.0], least), (1.0, 1.0));
+        let females = CellInfo::new(2, [1, 17], [18, 18]);
+        near(
+            females.log_ratios([3.0, 0.5], least),
+            (1.0 / 4.5, 0.9 / 0.55),
+        );
+    }
+
+    /// Twelve males and twelve females with 40 reads of a tag, 20 of them from
+    /// each copy. `m0` and `f0` have a fifth of these reads, `m1` a hundredth.
+    #[test]
+    fn few_reads_do_not_turn_a_male_into_a_female() {
+        let folder = tempfile::tempdir().unwrap();
+        let params = params(folder.path(), 5);
+        let names: Vec<String> = (0..24)
+            .map(|i| format!("{}{}", if i < 12 { "m" } else { "f" }, i % 12))
+            .collect();
+        let popmap: String = (names.iter())
+            .map(|name| format!("{name}\t{}\n", name[..1].to_uppercase()))
+            .collect();
+        std::fs::write(&params.popmap_file_path, popmap).unwrap();
+
+        let mut random = Random::new(1);
+        let mut table = format!(
+            "#Number of markers : 160\nid\tsequence\t{}\n",
+            names.join("\t")
+        );
+        for marker in 0..160 {
+            table += &format!("{marker}\tACGT");
+            let only_males = marker >= 100;
+            for name in &names {
+                let copies = match (only_males, name.starts_with('m')) {
+                    (true, male) => f64::from(u8::from(male)),
+                    (false, _) => 2.0,
+                };
+                let library = match name.as_str() {
+                    "m0" | "f0" => 0.2,
+                    "m1" => 0.01,
+                    _ => 1.0,
+                };
+                let mean = 20.0 * copies * library * random.gamma(5) / 5.0;
+                table += &format!("\t{}", random.poisson(mean));
+            }
+            table += "\n";
+        }
+        std::fs::write(&params.markers_table_path, table).unwrap();
+
+        let summary = run(&params).unwrap();
+        assert_eq!(summary.system, "XY");
+        assert!(summary.n_g1_markers >= 58, "{summary:?}");
+        assert!((50..=100).contains(&summary.n_common_tags), "{summary:?}");
+        let text = std::fs::read_to_string(&params.output_file_path).unwrap();
+        for line in text.lines().skip(2) {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let [
+                name,
+                _,
+                inferred,
+                status,
+                males,
+                females,
+                _,
+                posterior,
+                rate,
+            ] = fields[..]
+            else {
+                panic!("{line}");
+            };
+            let (males, rate): (u64, f64) = (males.parse().unwrap(), rate.parse().unwrap());
+            assert_eq!(females, "0", "{line}");
+            match name {
+                // Shows fewer than half of the markers that it carries.
+                "m0" => {
+                    assert!(
+                        males > 5 && males < 28 && rate > 0.2 && rate < 0.5,
+                        "{line}"
+                    );
+                    assert_eq!((inferred, status), ("M", "concordant"), "{line}");
+                }
+                // Nothing tells its group, so that the share of the males stays.
+                "m1" => {
+                    assert!(males == 0 && rate < 0.01, "{line}");
+                    assert_eq!((inferred, status), ("ambiguous", "ambiguous"), "{line}");
+                    let posterior: f64 = posterior.parse().unwrap();
+                    assert!((posterior - 0.5).abs() < 0.1, "{line}");
+                }
+                _ => {
+                    assert_eq!(inferred, name[..1].to_uppercase(), "{line}");
+                    assert_eq!(status, "concordant", "{line}");
+                    assert!(name == "f0" || rate > 0.9, "{line}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn too_few_common_tags_leave_every_individual_alike() {
+        let folder = tempfile::tempdir().unwrap();
+        let params = params(folder.path(), 1);
+        std::fs::write(&params.popmap_file_path, "a\tM\nb\tM\nc\tF\nd\tF\n").unwrap();
+        let mut table = "#Number of markers : 49\nid\tsequence\ta\tb\tc\td\n".to_string();
+        for marker in 0..49 {
+            table += &format!("{marker}\tACGT\t9\t9\t9\t1\n");
+        }
+        std::fs::write(&params.markers_table_path, table).unwrap();
+        assert_eq!(run(&params).unwrap().n_common_tags, 0);
+        let text = std::fs::read_to_string(&params.output_file_path).unwrap();
+        assert!(
+            text.lines().skip(2).all(|line| line.ends_with("\tNA")),
+            "{text}"
+        );
+    }
 
     #[test]
     fn sexcheck_infers_xy_system_and_flags_sex_reversed_individual() {
@@ -591,18 +923,7 @@ mod tests {
             writeln!(tf).unwrap();
         }
 
-        let summary = run(&SexCheckParams {
-            markers_table_path: table.to_str().unwrap().to_string(),
-            popmap_file_path: pop.to_str().unwrap().to_string(),
-            output_file_path: out.to_str().unwrap().to_string(),
-            min_depth: 1,
-            posterior_threshold: 0.9,
-            linked_prevalence: 0.9,
-            min_informative_markers: 3,
-            group1: "M".to_string(),
-            group2: "F".to_string(),
-        })
-        .expect("sexcheck must succeed");
+        let summary = run(&params(dir.path(), 1)).expect("sexcheck must succeed");
 
         assert_eq!(summary.system, "XY");
         assert_eq!(summary.n_g1_markers, 15);

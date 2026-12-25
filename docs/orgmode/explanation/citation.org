@@ -126,7 +126,7 @@ Molecular Ecology Resources, or IEEE formats.
 | Method / Command | Reference | DOI |
 |------------------+-----------+-----|
 | All ~rsx~ runs | Goswami & Goswami (2026), *BMC Bioinformatics* | [[https://doi.org/10.1186/s12859-026-06628-4][10.1186/s12859-026-06628-4]] |
-| RADSex workflow (=process=, =distrib=, =signif=, =triage=, =freq=, =depth=, =map=, =subset=, =discover=) | Feron et al. (2021), *Mol. Ecol. Resour.* | [[https://doi.org/10.1111/1755-0998.13360][10.1111/1755-0998.13360]] |
+| RADSex workflow (=process=, =distrib=, =signif=, =triage=, =freq=, =depth=, =map=, =subset=, =classify=, =discover=) | Feron et al. (2021), *Mol. Ecol. Resour.* | [[https://doi.org/10.1111/1755-0998.13360][10.1111/1755-0998.13360]] |
 | =--test chisq= (Yates-corrected 2×2 \(\chi^2\)) | Yates (1934), *J. R. Stat. Soc. Ser. B* | [[https://doi.org/10.2307/2983604][10.2307/2983604]] |
 | =--test fisher= / =alleles= (two-sided Fisher's exact test) | Fisher (1922), *J. R. Stat. Soc.* | [[https://doi.org/10.2307/2340521][10.2307/2340521]] |
 | =--test gtest= (log-likelihood ratio G-test) | Woolf (1957), *Ann. Hum. Genet.* | [[https://doi.org/10.1111/j.1469-1809.1972.tb00293.x][10.1111/j.1469-1809.1972.tb00293.x]] |
@@ -144,6 +144,7 @@ Molecular Ecology Resources, or IEEE formats.
 | =assoc= (efficient score test) | Rao (1948), *Math. Proc. Camb. Philos. Soc.* | [[https://doi.org/10.1017/S0305004100023987][10.1017/S0305004100023987]] |
 | =assoc= (PCA stratification correction) | Price et al. (2006), *Nature Genetics* | [[https://doi.org/10.1038/ng1847][10.1038/ng1847]] |
 | =sexcheck= (3-component Empirical Bayes EM) / =carriage= (mixture prior of the loads) | Dempster, Laird & Rubin (1977), *J. R. Stat. Soc. Ser. B* | [[https://doi.org/10.1111/j.2517-6161.1977.tb01600.x][10.1111/j.2517-6161.1977.tb01600.x]] |
+| =classify= (segregation types of sex-linked sequences) | Käfer et al. (2021), *Genetics* | [[https://doi.org/10.1093/genetics/iyab053][10.1093/genetics/iyab053]] |
 | =windows= (Cauchy Combination Test / ACAT) | Liu & Xie (2020), *JASA* | [[https://doi.org/10.1080/01621459.2018.1554485][10.1080/01621459.2018.1554485]] |
 | =carriage= (association over an unobserved copy number) | Barnes et al. (2008), *Nature Genetics* | [[https://doi.org/10.1038/ng.206][10.1038/ng.206]] |
 | =carriage= (negative binomial depth with learned library factors) | Babadi et al. (2023), *Nature Genetics* | [[https://doi.org/10.1038/s41588-023-01449-0][10.1038/s41588-023-01449-0]] |

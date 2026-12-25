@@ -7,6 +7,9 @@
 //! command's arguments and the table it writes. Failures are printed to
 //! stderr as `error: ...` and exit with status 1.
 
+// The list of MCP tools is one `json!` macro, which expands entry by entry.
+#![recursion_limit = "256"]
+
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -31,7 +34,7 @@ rsx builds a marker depth table from demultiplexed RAD-seq reads and tests \
 markers for association with two groups named in a population map. The \
 commands follow RADSex (process, distrib, signif, freq, depth, map, subset) \
 and add merge, pca, triage, dosage, cmh, carriage, assoc, sexcheck, windows, alleles, \
-and discover.\n\
+classify, and discover.\n\
 \n\
 --profile loads a schema_version = 1 TOML file. Flags typed on the command \
 line override the profile. --write-hydrated-profile writes the values the \
@@ -506,13 +509,19 @@ A missing popmap group is left blank; the individual is still reported.")]
     ///
     /// This command is omitted from binaries built without the `map` feature.
     #[command(after_help = "\
-Writes one row per alignment that passes --min-quality. Columns:
+Writes one row per marker with a single best alignment that passes --min-quality.
+Columns:
   Contig Position Length Marker_id Bias P CorrectedP Signif
-The markers file is a depth table or FASTA produced by rsx.
+With --differences, the last column counts the bases in which marker and
+reference differ: substituted, inserted, deleted, or not aligned.
+The comment line counts the markers tested, placed, identical with the
+reference, and left out, by reason.
+The markers file is a depth table written by rsx. A table from signif or subset
+is corrected for all markers tested before its rows were chosen.
 The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
     #[cfg(feature = "map")]
     Map {
-        /// Marker depth table or FASTA file to align
+        /// Marker depth table to align
         #[arg(short = 't', long = "markers-file", value_name = "FILE")]
         markers_file: String,
         /// Alignment table to write
@@ -562,6 +571,9 @@ The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
         /// Compare the raw p-value with the threshold instead of the Bonferroni cutoff
         #[arg(short = 'C', long = "disable-correction")]
         disable_correction: bool,
+        /// Append the number of differences between marker and reference to each row
+        #[arg(long = "differences")]
+        output_differences: bool,
     },
 
     /// Keep markers whose group counts fall inside the requested ranges.
@@ -928,7 +940,17 @@ structure confounding without discrete stratum labels.")]
 Fits a 3-component Directional Empirical Bayes EM mixture to infer the sex
 system (XY, ZW, or undifferentiated/ESD), then computes per-individual
 log-likelihood ratios across high-posterior sex-linked markers to flag
-mislabelled or sex-reversed individuals (XX male / XY female / sample swaps).")]
+mislabelled or sex-reversed individuals (XX male / XY female / sample swaps).
+
+Writes one row per individual. Columns:
+  Sample Reported_Group Inferred_Group Status
+  <group1>_Markers_Present <group2>_Markers_Present
+  LogLR_<group1>_vs_<group2> Posterior_<group1> One_Copy_Rate
+
+One_Copy_Rate is the share of single-copy sequences that an individual shows at
+--min-depth. An individual with few reads misses markers that it has, so a missing
+marker counts only as much as this rate allows. NA: the table has too few common
+tags to tell, and all individuals count the same.")]
     Sexcheck {
         /// Marker depth table from `process`
         #[arg(short = 't', long = "markers-table", value_name = "FILE")]
@@ -1060,6 +1082,120 @@ popcount, and tests differential heterozygosity between groups.")]
         groups: Option<Vec<String>>,
     },
 
+    /// Tell what kind of marker each sex-linked tag is, from its other versions.
+    ///
+    /// A tag is one exact sequence, so a place in the genome with two versions
+    /// gives two tags. The association test shows that one group carries a tag
+    /// more often. The reads of the other versions show why: they tell what the
+    /// chromosomes without the tag carry.
+    #[command(after_help = "\
+Kinds (YW: the chromosome that only the heterogametic group has; XZ: the one that
+both groups have):
+  YW-only     only Y or W has the tag, and its place on X or Z gives no tag
+  YW-version  only Y or W has the tag, and X or Z has another version of it
+  YW-repeat   as YW-version, and the sequence has further copies elsewhere
+  XZ-shared   some X or Z have the tag as well
+  XZ-linked   every X or Z has the tag, or no Y or W has it
+  unlinked    both chromosomes have the tag at the same frequency
+  unresolved  no kind reaches --min-posterior
+
+Writes one row for every marker that passes the association test, or for every
+marker of --markers. Columns:
+  id sequence <group1>_Present <group2>_Present P CorrectedP Locus Kind
+  Kind_Posterior, P_<kind> for every kind,
+  XZ_Frequency XZ_Upper95 XZ_Silent YW_Frequency YW_Lower95
+  Copies_Elsewhere P_Copies_Elsewhere
+  Versions Nearest_Version Nearest_Substitutions Nearest_Gap Read_Share,
+  and for each group <group>_Tag_Alone _Both _Other_Alone _Neither
+The comment line holds every setting and the measured model of the reads.
+
+The table has to list all tags, as process writes them, because the other
+versions are looked up in it. --groups takes exactly two names, for example M,F.")]
+    Classify {
+        /// Marker depth table from `process`, with all tags
+        #[arg(short = 't', long = "markers-table", value_name = "FILE")]
+        markers_table: String,
+        /// Population map: `individual<TAB>group`, with the stratum in an optional third column
+        #[arg(short = 'p', long = "popmap", value_name = "FILE")]
+        popmap: String,
+        /// Table with one row per marker to write
+        #[arg(short = 'o', long = "output-file", value_name = "FILE")]
+        output_file: String,
+        /// Classify the markers of this file instead of testing all of them.
+        /// Reads the column `id` or `Marker_id`, or the first column without a header
+        #[arg(long = "markers", value_name = "FILE")]
+        markers: Option<String>,
+        /// Two-column file with the stratum (lake, river, family) of each individual.
+        /// Give strata when individuals come from several populations: without them
+        /// all count as one population, and the probabilities are too high
+        #[arg(long = "strata", value_name = "FILE")]
+        strata: Option<String>,
+        /// Output of `sexcheck`. Its posterior replaces the reported group of each individual
+        #[arg(long = "sexcheck", value_name = "FILE")]
+        sexcheck: Option<String>,
+        /// Depth at or above which an individual counts as carrying the marker in
+        /// the association test. The classification uses every read
+        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        min_depth: u16,
+        /// Exactly two group names, comma-separated, for example M,F
+        #[arg(
+            short = 'G',
+            long = "groups",
+            value_delimiter = ',',
+            value_name = "A,B"
+        )]
+        groups: Option<Vec<String>>,
+        /// Group with two different sex chromosomes: M for XY, F for ZW.
+        /// Default: the group in which most of the markers are more common
+        #[arg(long = "heterogametic", value_name = "GROUP")]
+        heterogametic: Option<String>,
+        /// P-value cutoff before correction. Bonferroni divides it by the marker count
+        #[arg(
+            short = 'S',
+            long = "signif-threshold",
+            default_value = "0.05",
+            value_name = "P"
+        )]
+        signif_threshold: f32,
+        /// Multiple-testing correction: bonferroni or none. For fdr, pass the table
+        /// of `signif --correction fdr` with --markers
+        #[arg(
+            long = "correction",
+            default_value = "bonferroni",
+            value_name = "METHOD"
+        )]
+        correction: String,
+        /// Association test: chisq, fisher, or gtest
+        #[arg(long = "test", default_value = "chisq", value_name = "TEST")]
+        test_method: String,
+        /// Most substitutions between two versions of a sequence, at most 20
+        #[arg(long = "max-differences", default_value = "5", value_name = "N")]
+        max_differences: u32,
+        /// Longest gap between two versions in bases, at most 100, with up to three
+        /// substitutions beside it. 0 allows no gap
+        #[arg(long = "max-gap", default_value = "15", value_name = "BASES")]
+        max_gap: u32,
+        /// Probability that the reported group of an individual is wrong. With a value
+        /// below the true share, markers of Y or W look as if some X or Z had them
+        #[arg(long = "label-error", default_value = "0.05", value_name = "P")]
+        label_error: f64,
+        /// Probability that the group of an individual in the --sexcheck table is
+        /// wrong. It rests on all sex-linked markers and is wrong less often
+        #[arg(
+            long = "sexcheck-error",
+            default_value = "0.01",
+            value_name = "P",
+            requires = "sexcheck"
+        )]
+        sexcheck_error: f64,
+        /// Prior probability that a marker is sex-linked
+        #[arg(long = "prior-probability", default_value = "0.01", value_name = "P")]
+        linkage_prior: f64,
+        /// Name a kind when its posterior probability reaches this value
+        #[arg(long = "min-posterior", default_value = "0.8", value_name = "P")]
+        min_posterior: f64,
+    },
+
     /// Unsupervised popmap-free sex-cluster discovery via bitset LD.
     #[command(after_help = "\
 Requires NO population map or sex labels. Filters intermediate-frequency
@@ -1099,10 +1235,10 @@ de novo into GroupA / GroupB.")]
     /// Run a stdio JSON-RPC 2.0 Model Context Protocol (MCP) server.
     #[command(after_help = "\
 Speaks newline-delimited JSON-RPC 2.0 over stdin/stdout (MCP 2025-11-25).
-Exposes 18 inspection and analysis tools (popmap/header inspection, profile
+Exposes 19 inspection and analysis tools (popmap/header inspection, profile
 validation, freq, depth, distrib, signif, triage, pca, dosage, cmh, carriage,
-assoc, sexcheck, windows, alleles, discover), documentation resources, and guided
-RAD-seq analysis prompts.")]
+assoc, sexcheck, windows, alleles, classify, discover), documentation resources,
+and guided RAD-seq analysis prompts.")]
     Mcp,
 
     /// Print scholarly citations for rsx and its statistical/algorithmic methods.
@@ -1113,10 +1249,10 @@ Examples:
   rsx cite --command signif --test fisher --correction fdr --bayes --format bibtex
   rsx cite --command map --format text")]
     Cite {
-        /// Analysis command to resolve citations for (process, distrib, signif, triage, freq, depth, map, subset, merge, pca, dosage, cmh, carriage, assoc, sexcheck, windows, alleles, discover)
+        /// Analysis command to resolve citations for (process, distrib, signif, triage, freq, depth, map, subset, merge, pca, dosage, cmh, carriage, assoc, sexcheck, windows, alleles, classify, discover)
         #[arg(short = 'c', long = "command", value_name = "CMD")]
         command: Option<String>,
-        /// Association test: chisq, fisher, or gtest (for distrib/signif)
+        /// Association test: chisq, fisher, or gtest (for distrib, signif, and classify)
         #[arg(long = "test", value_name = "TEST")]
         test_method: Option<String>,
         /// Multiple-testing correction: bonferroni, fdr, or none
@@ -1453,6 +1589,61 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 write_citations.as_deref(),
             );
         }
+        Commands::Classify {
+            markers_table,
+            popmap,
+            output_file,
+            markers,
+            strata,
+            sexcheck,
+            min_depth,
+            groups,
+            heterogametic,
+            signif_threshold,
+            correction,
+            test_method,
+            max_differences,
+            max_gap,
+            label_error,
+            sexcheck_error,
+            linkage_prior,
+            min_posterior,
+        } => {
+            let (group1, group2) = extract_groups(&groups)?;
+            let correction = rsx_core::test_method::CorrectionMethod::parse_str(&correction)
+                .map_err(|e| format!("classify: {e}"))?;
+            let test_method = rsx_core::test_method::TestMethod::parse_str(&test_method)
+                .map_err(|e| format!("classify: {e}"))?;
+            let mut params =
+                commands::classify::ClassifyParams::new(markers_table, popmap, output_file);
+            params.markers_file_path = markers;
+            params.strata_file_path = strata;
+            params.sexcheck_file_path = sexcheck;
+            params.min_depth = min_depth;
+            params.group1 = group1;
+            params.group2 = group2;
+            params.heterogametic = heterogametic.unwrap_or_default();
+            params.signif_threshold = signif_threshold;
+            params.correction = correction;
+            params.test_method = test_method;
+            params.limits = rsx_core::versions::VersionLimits::up_to(max_differences, max_gap);
+            params.label_error = label_error;
+            params.sexcheck_error = sexcheck_error;
+            params.priors.linked = linkage_prior;
+            params.min_posterior = min_posterior;
+            let summary = commands::classify::run(&params)?;
+            eprintln!("classify: {summary}");
+            return emit_run_citations(
+                &rsx_core::citations::for_methods(
+                    "classify",
+                    Some(test_method),
+                    Some(correction),
+                    false,
+                ),
+                no_cite,
+                write_citations.as_deref(),
+            );
+        }
         Commands::Discover {
             markers_table,
             output_file,
@@ -1688,6 +1879,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             min_frequency,
             signif_threshold,
             disable_correction,
+            output_differences,
         } => {
             let (g1, g2) = extract_groups(groups)?;
             commands::map::run(&commands::map::MapParams {
@@ -1706,6 +1898,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 },
                 test_method: rsx_core::test_method::TestMethod::ChiSquared,
                 output_bayes: false,
+                output_differences,
                 group1: g1,
                 group2: g2,
             })
@@ -1792,6 +1985,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         | Commands::Sexcheck { .. }
         | Commands::Windows { .. }
         | Commands::Alleles { .. }
+        | Commands::Classify { .. }
         | Commands::Discover { .. } => {
             unreachable!("Non-profile commands are dispatched before run profile hydration")
         }
@@ -1853,7 +2047,7 @@ fn resolve_cite_command(
         ),
         None if matches!(
             cmd.to_ascii_lowercase().as_str(),
-            "distrib" | "signif" | "triage" | "map" | "subset"
+            "distrib" | "signif" | "triage" | "map" | "subset" | "classify"
         ) =>
         {
             Some(rsx_core::test_method::TestMethod::ChiSquared)
@@ -1867,7 +2061,7 @@ fn resolve_cite_command(
         ),
         None if matches!(
             cmd.to_ascii_lowercase().as_str(),
-            "distrib" | "signif" | "triage" | "map" | "subset"
+            "distrib" | "signif" | "triage" | "map" | "subset" | "classify"
         ) =>
         {
             Some(rsx_core::test_method::CorrectionMethod::Bonferroni)
@@ -2088,6 +2282,7 @@ fn resolved_run_profile(cli: &Cli) -> Result<RunProfile, Box<dyn std::error::Err
             min_frequency,
             signif_threshold,
             disable_correction,
+            output_differences,
         } => CommandProfile::Map(run_profile::MapProfile {
             markers_file: markers_file.clone(),
             output_file: output_file.clone(),
@@ -2099,6 +2294,7 @@ fn resolved_run_profile(cli: &Cli) -> Result<RunProfile, Box<dyn std::error::Err
             min_frequency: *min_frequency,
             signif_threshold: *signif_threshold,
             disable_correction: *disable_correction,
+            output_differences: *output_differences,
         }),
         Commands::Subset {
             markers_table,
@@ -2163,6 +2359,7 @@ fn resolved_run_profile(cli: &Cli) -> Result<RunProfile, Box<dyn std::error::Err
         | Commands::Sexcheck { .. }
         | Commands::Windows { .. }
         | Commands::Alleles { .. }
+        | Commands::Classify { .. }
         | Commands::Discover { .. } => {
             return Err("this command does not use schema_version = 1 run profiles".into());
         }

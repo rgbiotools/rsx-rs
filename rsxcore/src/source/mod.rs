@@ -129,6 +129,26 @@ pub trait MarkerStream {
     }
 }
 
+/// Fold over all markers, in parallel when possible.
+pub(crate) fn fold_markers<S: MarkerStream, A: Send + Sync + Clone>(
+    source: &S,
+    init: A,
+    fold: impl Fn(&mut A, &Marker) + Send + Sync + Clone,
+    merge: impl Fn(A, A) -> A + Send + Sync,
+) -> std::io::Result<A> {
+    #[cfg(feature = "parallel")]
+    {
+        source.par_fold_reduce(init, fold, merge)
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        let _ = merge;
+        let mut all = init;
+        source.for_each(|marker| fold(&mut all, marker))?;
+        Ok(all)
+    }
+}
+
 impl MarkerStream for crate::markers_table::MarkersTableStream {
     fn header(&self) -> &TableHeader {
         &self.header
