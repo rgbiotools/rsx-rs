@@ -564,12 +564,22 @@ chromosome. For carp and ayu this is the scaffold with most of the hits of =sign
 | Common carp | 11 | 4 of 6 | 29 | 4 of 19 | 0.40 | 23.15 |
 | Ayu | 47 | 37 of 39 | 516 | 43 of 451 | 0.71 | 52.86 |
 
-In carp and ayu most hits of =carriage= are probably wrong. By the reads, those in ayu
-follow a library with additional tags. In carp seven markers have reads in 29 of the 30
-males and in at most two females, and the other hits lie on several chromosomes. The
-command warns in both.
-Take its hits for candidates until a genome puts them in one place or other individuals
-confirm them.
+In carp and ayu most hits of =carriage= are probably wrong, and the command warns in both.
+By the reads, those in ayu follow a library with additional tags. Those in carp follow
+relatives: 15 of the 30 males and one female are much more alike than the other fish (the
+mean correlation of the markers they carry is 0.47, and 0.05 among the others), so what
+this family has looks linked to males, and what it lacks looks linked to females.
+
+Seven hits in carp have reads in 29 of the 30 males and in at most two females. Four of them
+have a place, all within 54 kb of the scaffold CM193338.1, which the table counts. Six other
+hits lie on CM193325.1, five of them between 20.99 and 23.23 Mb. This block is not taken
+for the sex chromosome. Its markers have reads in 23 to 28 of the 30 females, but also in
+4 to 8 males, and at most one of the 15 related males has any of them. Mostly the same fish
+carry all five, so they are one observation and not five. With the family in a stratum of
+its own (=--strata=), =carriage= finds exactly the seven markers, and =excess= is 2.04.
+
+Take the hits for candidates until a genome puts them in one place or other individuals
+confirm them, and give a stratum to each family that you know.
 
 A marker that is polymorphic for other reasons than the library is tested like
 in any other test: differences in ancestry between the groups need =--strata=.
