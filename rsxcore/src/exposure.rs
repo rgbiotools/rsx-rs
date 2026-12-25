@@ -21,9 +21,18 @@
 //! carry with many reads. A marker stays when the axes explain its missing reads, and is left
 //! out as polymorphic when they do not. The loads of the panel give the prior of `w_m`, a
 //! mixture of three normal distributions.
+//!
+//! Logarithms, exponentials and gamma functions come from [`rgsafemath_core`]. Sums over
+//! individuals and over markers that end up in a result are compensated. The derivatives in a
+//! step of Newton's method are plain sums, because the next step corrects their rounding.
 
 use crate::commands::pca::jacobi_eigen;
+use crate::eft::{Sum2, dot2, sum_of, sum2};
 use crate::source::MarkerStream;
+use rgsafemath_core::{
+    SpdFactor, StorageOrder, exp_certified, ln_certified, ln_gamma_certified, ln1p_certified,
+    log_sum_exp_certified, mgs2_reorthogonalize,
+};
 use std::io;
 
 /// Share of the individuals that carry a common marker.
@@ -59,9 +68,7 @@ pub struct LoadPrior {
 impl LoadPrior {
     /// Half the squared distance of `loads` from zero, in units of the prior.
     pub fn penalty(&self, loads: &[f64]) -> f64 {
-        let rows = self.precision.chunks(loads.len().max(1));
-        let sums = rows.map(|row| row.iter().zip(loads).map(|(p, load)| p * load).sum::<f64>());
-        0.5 * sums.zip(loads).map(|(sum, load)| sum * load).sum::<f64>()
+        0.5 * quadratic(&self.precision, loads)
     }
 }
 
@@ -244,6 +251,10 @@ where
 
 /// Cholesky factor of a symmetric positive matrix in its lower triangle.
 /// Returns the logarithm of the determinant, or `None` when a pivot is not positive.
+///
+/// Newton's method needs millions of factors of small matrices. At ten rows this plain loop takes
+/// a third of the time of [`SpdFactor`], and an error in the last bits of a step does not move
+/// the peak that the steps lead to.
 pub(crate) fn cholesky(a: &mut [f64], q: usize) -> Option<f64> {
     let mut log_det = 0.0;
     for j in 0..q {
@@ -255,7 +266,7 @@ pub(crate) fn cholesky(a: &mut [f64], q: usize) -> Option<f64> {
             return None;
         }
         let root = pivot.sqrt();
-        log_det += pivot.ln();
+        log_det += ln_certified(pivot);
         a[j * q + j] = root;
         for i in j + 1..q {
             let mut value = a[i * q + j];
@@ -288,26 +299,14 @@ pub(crate) fn cholesky_solve(l: &[f64], b: &mut [f64], q: usize) {
 
 /// Inverse of a symmetric positive matrix and the logarithm of the determinant of the inverse.
 fn invert(matrix: &[f64], r: usize) -> Option<(Vec<f64>, f64)> {
-    let mut factor = matrix.to_vec();
-    let log_det = cholesky(&mut factor, r)?;
-    let mut inverse = vec![0.0; r * r];
-    let mut column = vec![0.0; r];
-    for j in 0..r {
-        column.fill(0.0);
-        column[j] = 1.0;
-        cholesky_solve(&factor, &mut column, r);
-        for i in 0..r {
-            inverse[i * r + j] = column[i];
-        }
-    }
-    Some((inverse, -log_det))
+    let factor = SpdFactor::factor(matrix, r, StorageOrder::RowMajor).ok()?;
+    Some((factor.inverse().ok()?, -factor.log_det()))
 }
 
+/// `x^T A x`
 fn quadratic(matrix: &[f64], x: &[f64]) -> f64 {
-    let r = x.len();
-    (0..r)
-        .map(|i| x[i] * (0..r).map(|j| matrix[i * r + j] * x[j]).sum::<f64>())
-        .sum()
+    let rows = matrix.chunks(x.len().max(1));
+    sum_of(rows.zip(x).map(|(row, value)| value * dot2(row, x)))
 }
 
 /// Gram matrix over individuals of a matrix with one row for each marker.
@@ -318,7 +317,7 @@ fn gram(rows: &[f64], n: usize) -> Vec<f64> {
         .collect();
     each_row(&mut out, n, |i, line| {
         for (j, cell) in line.iter_mut().enumerate() {
-            *cell = columns[i].iter().zip(&columns[j]).map(|(a, b)| a * b).sum();
+            *cell = dot2(&columns[i], &columns[j]);
         }
     });
     out
@@ -392,25 +391,16 @@ fn leading_eigen(matrix: &[f64], n: usize, k: usize) -> (Vec<f64>, Vec<f64>) {
 
 /// Modified Gram-Schmidt on the columns of an `n * k` matrix.
 fn orthonormalise(basis: &mut [f64], n: usize, k: usize) {
-    for a in 0..k {
-        for _ in 0..2 {
-            for b in 0..a {
-                let dot: f64 = (0..n).map(|i| basis[i * k + a] * basis[i * k + b]).sum();
-                for i in 0..n {
-                    basis[i * k + a] -= dot * basis[i * k + b];
-                }
-            }
+    let mut columns = vec![0.0; n * k];
+    for (i, row) in basis.chunks(k).enumerate() {
+        for (a, &value) in row.iter().enumerate() {
+            columns[a * n + i] = value;
         }
-        let norm = (0..n)
-            .map(|i| basis[i * k + a] * basis[i * k + a])
-            .sum::<f64>()
-            .sqrt();
-        for i in 0..n {
-            basis[i * k + a] = if norm > 1e-300 {
-                basis[i * k + a] / norm
-            } else {
-                0.0
-            };
+    }
+    mgs2_reorthogonalize(&mut columns, n, k);
+    for (i, row) in basis.chunks_mut(k).enumerate() {
+        for (a, value) in row.iter_mut().enumerate() {
+            *value = columns[a * n + i];
         }
     }
 }
@@ -465,7 +455,7 @@ impl Factors {
         for (load, axis) in u[1..].iter().zip(&self.axes[i * self.r..(i + 1) * self.r]) {
             eta += load * axis;
         }
-        eta.clamp(-12.0, 12.0).exp()
+        exp_certified(eta.clamp(-12.0, 12.0))
     }
 
     /// Newton steps for the depth and the loads `u` of a marker that everybody carries.
@@ -506,20 +496,17 @@ impl Factors {
     }
 
     fn start(&self, y: &[f64]) -> f64 {
-        let sum: f64 = y
-            .iter()
-            .zip(&self.offset)
-            .map(|(depth, offset)| depth * (-offset).exp())
-            .sum();
-        (sum / self.n as f64).max(0.05).ln()
+        let reads = y.iter().zip(&self.offset);
+        let sum = sum_of(reads.map(|(depth, offset)| depth * exp_certified(-offset)));
+        ln_certified((sum / self.n as f64).max(0.05))
     }
 
     /// Whether the axes explain the missing reads of a marker that everybody carries.
     fn explains_zeros(&self, y: &[f64], u: &[f64]) -> bool {
         let (mut found, mut expected) = (0.0, 0.0);
         for (i, &depth) in y.iter().enumerate() {
-            let cost = (PANEL_SIZE * (self.mean(u, i) / PANEL_SIZE).ln_1p()).min(27.6);
-            expected += (-cost).exp() * cost;
+            let cost = (PANEL_SIZE * ln1p_certified(self.mean(u, i) / PANEL_SIZE)).min(27.6);
+            expected += exp_certified(-cost) * cost;
             if depth == 0.0 {
                 found += cost;
             }
@@ -549,7 +536,7 @@ impl Factors {
                         x[1..].copy_from_slice(&load[1..]);
                         let eta =
                             load[0] + own.iter().zip(&x).map(|(value, x)| value * x).sum::<f64>();
-                        let mean = eta.clamp(-12.0, 12.0).exp();
+                        let mean = exp_certified(eta.clamp(-12.0, 12.0));
                         let ratio = 1.0 / (1.0 + mean / PANEL_SIZE);
                         let rest = ratio * (y[t * n + i] - mean);
                         accumulate(&mut hess, &mut step, &x, ratio * mean, rest);
@@ -572,7 +559,7 @@ impl Factors {
             }
             self.standardise(u);
         }
-        let mean = self.offset.iter().sum::<f64>() / n as f64;
+        let mean = sum2(&self.offset) / n as f64;
         self.offset.iter_mut().for_each(|value| *value -= mean);
         each_row(u, q, |t, own| {
             own[0] += mean;
@@ -667,15 +654,14 @@ impl Exposure {
             })?
         };
         if common.is_empty() {
-            let mean = totals
+            let logs: Vec<f64> = totals
                 .iter()
-                .map(|&reads| (reads as f64 + 1.0).ln())
-                .sum::<f64>();
-            let mean = mean / n.max(1) as f64;
+                .map(|&reads| ln_certified(reads as f64 + 1.0))
+                .collect();
+            let mean = sum2(&logs) / n.max(1) as f64;
             return Ok(Self::flat(
-                totals
-                    .iter()
-                    .map(|&reads| ((reads as f64 + 1.0).ln() - mean).exp())
+                logs.iter()
+                    .map(|value| exp_certified(value - mean))
                     .collect(),
             ));
         }
@@ -684,7 +670,7 @@ impl Exposure {
         let mut factors = Factors {
             n,
             r: 0,
-            offset: size.iter().map(|value| value.ln()).collect(),
+            offset: size.iter().map(|&value| ln_certified(value)).collect(),
             axes: Vec::new(),
         };
         if common.len() < LEAST_PANEL || options.max_axes == 0 {
@@ -728,7 +714,11 @@ impl Exposure {
         Ok(Self {
             size_weights: size_weights(&y, &u, &factors),
             n_panel: y.len() / n,
-            size: factors.offset.iter().map(|value| value.exp()).collect(),
+            size: factors
+                .offset
+                .iter()
+                .map(|&value| exp_certified(value))
+                .collect(),
             n_axes: factors.r,
             axes: factors.axes,
             priors,
@@ -772,19 +762,15 @@ fn size_factors(y: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
             *sum += depth;
         }
     }
-    let mean = size.iter().sum::<f64>() / n as f64;
+    let mean = sum2(&size) / n as f64;
     size.iter_mut()
         .for_each(|value| *value = (*value / mean).max(1e-3));
     let mut centre = vec![0.0; rows];
     for _ in 0..3 {
         each_row(&mut centre, 1, |t, out| {
-            let row = &y[t * n..(t + 1) * n];
-            let sum: f64 = row
-                .iter()
-                .zip(&size)
-                .map(|(depth, s)| (depth / s + 0.5).ln())
-                .sum();
-            out[0] = (sum / n as f64).exp();
+            let row = y[t * n..(t + 1) * n].iter().zip(&size);
+            let sum = sum_of(row.map(|(depth, s)| ln_certified(depth / s + 0.5)));
+            out[0] = exp_certified(sum / n as f64);
         });
         let old = size.clone();
         each_row(&mut size, 1, |i, out| {
@@ -793,18 +779,17 @@ fn size_factors(y: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
                 .collect();
             out[0] = (old[i] * median(&mut ratios)).max(1e-3);
         });
-        let shift = size.iter().map(|value| value.ln()).sum::<f64>() / n as f64;
-        size.iter_mut().for_each(|value| *value /= shift.exp());
+        let shift = sum_of(size.iter().map(|&value| ln_certified(value))) / n as f64;
+        let shift = exp_certified(shift);
+        size.iter_mut().for_each(|value| *value /= shift);
     }
     let mut logs = vec![0.0; y.len()];
     each_row(&mut logs, n, |t, out| {
         for (i, cell) in out.iter_mut().enumerate() {
             let fitted = centre[t] * size[i];
-            *cell = ((y[t * n + i] + 0.5) / (fitted + 0.5))
-                .ln()
-                .clamp(-1.5, 1.5);
+            *cell = ln_certified((y[t * n + i] + 0.5) / (fitted + 0.5)).clamp(-1.5, 1.5);
         }
-        let mean = out.iter().sum::<f64>() / n as f64;
+        let mean = sum2(out) / n as f64;
         out.iter_mut().for_each(|cell| *cell -= mean);
     });
     (size, logs)
@@ -863,42 +848,35 @@ impl Factors {
     }
 }
 
-fn ln_sum(values: &[f64]) -> f64 {
-    let top = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    if !top.is_finite() {
-        return top;
-    }
-    top + values
-        .iter()
-        .map(|value| (value - top).exp())
-        .sum::<f64>()
-        .ln()
-}
-
 /// Share of the panel markers that fit each of [`SIZES`].
 fn size_weights(y: &[f64], u: &[f64], factors: &Factors) -> [f64; 3] {
     let (n, q) = (factors.n, factors.r + 1);
+    let constants = SIZES.map(ln_gamma_certified);
     let mut likes = vec![0.0; y.len() / n * 3];
     each_row(&mut likes, 3, |t, out| {
+        let mut sums = [Sum2::new(); 3];
         for i in 0..n {
             let depth = y[t * n + i];
             let mean = factors.mean(&u[t * q..(t + 1) * q], i);
-            for (sum, &size) in out.iter_mut().zip(&SIZES) {
-                *sum += libm::lgamma(depth + size)
-                    - libm::lgamma(size)
-                    - (depth + size) * (mean / size).ln_1p()
-                    + depth * (mean / size).ln();
+            for ((sum, &size), constant) in sums.iter_mut().zip(&SIZES).zip(&constants) {
+                sum.add(ln_gamma_certified(depth + size) - constant);
+                sum.add(-(depth + size) * ln1p_certified(mean / size));
+                sum.add(depth * ln_certified(mean / size));
             }
+        }
+        for (like, sum) in out.iter_mut().zip(&sums) {
+            *like = sum.value();
         }
     });
     let mut weights = [1.0f64 / 3.0; 3];
     for _ in 0..50 {
         let mut sums = [0.0; 3];
         for like in likes.chunks(3) {
-            let own: Vec<f64> = like.iter().zip(&weights).map(|(l, w)| l + w.ln()).collect();
-            let total = ln_sum(&own);
+            let parts = like.iter().zip(&weights);
+            let own: Vec<f64> = parts.map(|(l, &w)| l + ln_certified(w)).collect();
+            let total = log_sum_exp_certified(&own);
             for (sum, value) in sums.iter_mut().zip(&own) {
-                *sum += (value - total).exp();
+                *sum += exp_certified(value - total);
             }
         }
         let all: f64 = sums.iter().sum();
@@ -966,11 +944,11 @@ fn load_priors(u: &[f64], r: usize) -> Vec<LoadPrior> {
         for (load, own) in loads.iter().zip(&mut post) {
             let like: Vec<f64> = next
                 .iter()
-                .map(|p| p.share.ln() + 0.5 * p.log_det - 0.5 * quadratic(&p.precision, load))
+                .map(|p| ln_certified(p.share) + 0.5 * p.log_det - p.penalty(load))
                 .collect();
-            let total = ln_sum(&like);
+            let total = log_sum_exp_certified(&like);
             for (value, l) in own.iter_mut().zip(&like) {
-                *value = (l - total).exp();
+                *value = exp_certified(l - total);
             }
         }
         priors = next;

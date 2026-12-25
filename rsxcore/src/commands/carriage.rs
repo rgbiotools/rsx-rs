@@ -37,13 +37,21 @@
 //! The parts are known: association with a copy number that is not observed (Barnes et al.
 //! 2008), read depth with learned factors of the libraries (Babadi et al. 2023), and factors
 //! learned from control features (Risso et al. 2014).
+//!
+//! Logarithms, exponentials and gamma functions come from [`rgsafemath_core`], and the
+//! likelihood of a marker is a compensated sum over the individuals.
 
 use crate::commands::cmh::load_popmap_and_strata;
+use crate::eft::{Sum2, dot2, sum_of};
 use crate::exposure::{Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
 use crate::stats::{self, Cg};
+use rgsafemath_core::{
+    SpdFactor, StorageOrder, exp_certified, ln_certified, ln_gamma_certified, ln1p_certified,
+    log_sum_exp_certified,
+};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -230,7 +238,7 @@ struct Term {
 /// Weak penalties that keep the depth and the logistic coefficients finite.
 fn ridge(state: &State) -> f64 {
     let shares: f64 = state.alpha.iter().map(|alpha| alpha * alpha).sum();
-    0.5 * (WEAK * state.theta[0].powi(2) + RIDGE * (shares + state.beta.powi(2)))
+    0.5 * (WEAK * state.theta[0] * state.theta[0] + RIDGE * (shares + state.beta * state.beta))
 }
 
 /// Terms of the likelihood that do not change during the fit.
@@ -260,9 +268,9 @@ pub struct CarriageFit {
     pub carriage: Vec<f64>,
 }
 
-fn ln_sum(values: impl Iterator<Item = f64> + Clone) -> f64 {
-    let top = values.clone().fold(f64::NEG_INFINITY, f64::max);
-    top + values.map(|value| (value - top).exp()).sum::<f64>().ln()
+/// Logarithm of the likelihood over all parts, for the model that `height` picks.
+fn over_parts(parts: &[Part], height: impl Fn(&Part) -> f64) -> f64 {
+    log_sum_exp_certified(&parts.iter().map(height).collect::<Vec<f64>>())
 }
 
 /// `sum += weight * row`
@@ -305,15 +313,20 @@ impl Design {
         }
         // Axes, which have a variance of one, can agree in the individuals of both groups
         (0..r).for_each(|a| products[a * r + a] += 1e-9 * n as f64);
-        if r == 0 || total == 0.0 || cholesky(&mut products, r).is_none() {
+        if r == 0 || total == 0.0 {
             return 0.0;
         }
         let mut slopes = cross.clone();
-        cholesky_solve(&products, &mut slopes, r);
+        let order = StorageOrder::RowMajor;
+        let solved = SpdFactor::factor(products, r, order)
+            .and_then(|factor| factor.solve(&mut slopes, 1, order));
+        if solved.is_err() {
+            return 0.0;
+        }
         if free <= r {
             return 1.0;
         }
-        let explained: f64 = cross.iter().zip(&slopes).map(|(c, s)| c * s).sum();
+        let explained = dot2(&cross, &slopes);
         let rest = (1.0 - explained / total) * free as f64 / (free - r) as f64;
         (1.0 - rest).clamp(0.0, 1.0)
     }
@@ -381,11 +394,11 @@ impl Design {
                 if y >= least {
                     own[0] += 1.0;
                     carriers += 1.0;
-                    reads += y * (-self.log_size[i]).exp();
+                    reads += y * exp_certified(-self.log_size[i]);
                 }
             }
             let mut theta = vec![0.0; self.q];
-            theta[0] = (reads / f64::max(carriers, 1.0)).max(0.3).ln();
+            theta[0] = ln_certified((reads / f64::max(carriers, 1.0)).max(0.3));
             let state = State {
                 theta,
                 alpha: sums
@@ -414,7 +427,7 @@ impl Design {
         for _ in 0..SETTLE_ROUNDS {
             for (i, term) in terms.iter_mut().enumerate() {
                 if reads.depth[i] >= least {
-                    let mean = self.log_mean(i, state).exp();
+                    let mean = exp_certified(self.log_mean(i, state));
                     let over = 1.0 + mean / reads.size;
                     term.depth = (reads.depth[i] - mean) / over;
                     term.expected[0] = mean / over;
@@ -441,8 +454,8 @@ impl Design {
         let in_typical = depth
             .iter()
             .zip(&self.log_size)
-            .map(|(y, size)| y * (-size).exp());
-        in_typical.fold(1.0, f64::max).ln() + DEPTH_ABOVE_READS
+            .map(|(y, size)| y * exp_certified(-size));
+        ln_certified(in_typical.fold(1.0, f64::max)) + DEPTH_ABOVE_READS
     }
 
     /// Logarithm of the expected depth of an individual that carries the marker.
@@ -461,21 +474,21 @@ impl Design {
         state: &mut State,
         terms: &mut [Term],
     ) -> f64 {
-        let ln_size = reads.size.ln();
+        let ln_size = ln_certified(reads.size);
         // Probability of carriage and the logarithms of it and of its complement in each cell
         let shares: Vec<(f64, f64, f64)> = (0..2 * self.n_strata)
             .map(|cell| {
                 let logit = self.logit(cell, state, model);
-                let (up, down) = ((-logit).exp(), logit.exp());
-                (1.0 / (1.0 + up), -up.ln_1p(), -down.ln_1p())
+                let (up, down) = (exp_certified(-logit), exp_certified(logit));
+                (1.0 / (1.0 + up), -ln1p_certified(up), -ln1p_certified(down))
             })
             .collect();
-        let mut total = 0.0;
+        let mut total = Sum2::new();
         for (i, term) in terms.iter_mut().enumerate() {
             let y = reads.depth[i];
             let eta = self.log_mean(i, state);
-            let mean = eta.exp();
-            let spread = (mean / reads.size).ln_1p();
+            let mean = exp_certified(eta);
+            let spread = ln1p_certified(mean / reads.size);
             let (share, ln_share, ln_rest) = shares[self.cell[i]];
             let with =
                 reads.constant[i] - reads.size * spread + y * (eta - ln_size - spread) + ln_share;
@@ -483,28 +496,29 @@ impl Design {
             let stray = of_mean + STRAY_FLOOR;
             let mut without = ln_rest - stray;
             if y > 0.0 {
-                without += y * stray.ln() - reads.factorial[i];
+                without += y * ln_certified(stray) - reads.factorial[i];
             }
             // Beyond this difference the smaller term is lost in rounding
             let (carriage, own) = match with - without {
                 gap if gap > 37.0 => (1.0, with),
                 gap if gap < -37.0 => (0.0, without),
                 gap => {
-                    let odds = (-gap).exp();
-                    (1.0 / (1.0 + odds), with + odds.ln_1p())
+                    let odds = exp_certified(-gap);
+                    (1.0 / (1.0 + odds), with + ln1p_certified(odds))
                 }
             };
-            total += own;
+            total.add(own);
             state.carriage[i] = carriage;
 
             let rest = 1.0 - carriage;
             let over = 1.0 + mean / reads.size;
             let slope_with = (y - mean) / over;
             let slope_without = (y / stray - 1.0) * of_mean;
+            let strayed = of_mean / stray;
             let apart = slope_with - slope_without;
             let both = carriage * rest;
             let bend_with = mean * (1.0 + y / reads.size) / (over * over);
-            let bend_without = y * (of_mean / stray).powi(2) - slope_without;
+            let bend_without = y * strayed * strayed - slope_without;
             term.depth = carriage * slope_with + rest * slope_without;
             term.share = carriage - share;
             term.exact = [
@@ -513,12 +527,12 @@ impl Design {
                 share * (1.0 - share) - both,
             ];
             term.expected = [
-                carriage * mean / over + rest * of_mean * of_mean / stray,
+                carriage * mean / over + rest * of_mean * strayed,
                 0.0,
                 share * (1.0 - share),
             ];
         }
-        total - prior.penalty(&state.theta[1..]) - ridge(state)
+        total.value() - prior.penalty(&state.theta[1..]) - ridge(state)
     }
 
     /// Gradient and information, over the depth, the loads, the strata and the contrast. The
@@ -769,13 +783,13 @@ impl Design {
 
     /// The best fits of a marker for every size and prior.
     fn parts(&self, depth: &[f64], exposure: &Exposure) -> Vec<Part> {
-        let factorial: Vec<f64> = depth.iter().map(|&y| libm::lgamma(y + 1.0)).collect();
+        let factorial: Vec<f64> = depth.iter().map(|&y| ln_gamma_certified(y + 1.0)).collect();
         let constants = SIZES.map(|size| {
-            let base = libm::lgamma(size);
+            let base = ln_gamma_certified(size);
             depth
                 .iter()
                 .zip(&factorial)
-                .map(|(&y, &f)| libm::lgamma(y + size) - base - f)
+                .map(|(&y, &f)| ln_gamma_certified(y + size) - base - f)
                 .collect::<Vec<f64>>()
         });
         let most = self.most(depth);
@@ -789,7 +803,7 @@ impl Design {
                     size: SIZES[k],
                     most,
                 };
-                let weight = prior.share.ln() + exposure.size_weights[k].ln();
+                let weight = ln_certified(prior.share) + ln_certified(exposure.size_weights[k]);
                 (reads, prior, weight)
             })
             .collect();
@@ -811,11 +825,12 @@ impl Design {
             .collect();
 
         // Complete linkage means the group with the higher odds of carriage, over all parts
-        let free = ln_sum(parts.iter().map(|part| part.free));
-        let log_odds: f64 = parts
-            .iter()
-            .map(|part| (part.free - free).exp() * part.state.beta)
-            .sum();
+        let free = over_parts(&parts, |part| part.free);
+        let log_odds = sum_of(
+            parts
+                .iter()
+                .map(|part| exp_certified(part.free - free) * part.state.beta),
+        );
         let model = Model::Complete(if log_odds < 0.0 { -1.0 } else { 1.0 });
         let mut last: Option<State> = None;
         for (part, (reads, prior, weight)) in parts.iter_mut().zip(&settings) {
@@ -834,9 +849,9 @@ impl Design {
     /// Test one marker.
     fn test(&self, depth: &[f64], exposure: &Exposure) -> CarriageFit {
         let parts = self.parts(depth, exposure);
-        let free = ln_sum(parts.iter().map(|part| part.free));
-        let null = ln_sum(parts.iter().map(|part| part.null));
-        let complete = ln_sum(parts.iter().map(|part| part.complete));
+        let free = over_parts(&parts, |part| part.free);
+        let null = over_parts(&parts, |part| part.null);
+        let complete = over_parts(&parts, |part| part.complete);
         let mut fit = CarriageFit {
             statistic: (2.0 * (free - null)).max(0.0),
             log_odds: 0.0,
@@ -845,9 +860,9 @@ impl Design {
             carriage: vec![0.0; self.len()],
         };
         for part in &parts {
-            let share = (part.free - free).exp();
+            let share = exp_certified(part.free - free);
             fit.log_odds += share * part.state.beta;
-            fit.depth += share * part.state.theta[0].exp();
+            fit.depth += share * exp_certified(part.state.theta[0]);
             for (sum, value) in fit.carriage.iter_mut().zip(&part.state.carriage) {
                 *sum += share * value;
             }
@@ -885,7 +900,7 @@ impl Design {
 
 fn logit(share: f64, least: f64) -> f64 {
     let share = share.clamp(least, 1.0 - least);
-    (share / (1.0 - share)).ln()
+    ln_certified(share / (1.0 - share))
 }
 
 /// Stratum of each individual, by name.
@@ -995,7 +1010,7 @@ fn compared_and_others(
             design.contrast.push(contrast);
             design.stratum.push(own);
             design.cell.push(2 * own + usize::from(contrast < 0.0));
-            design.log_size.push(exposure.size[column].ln());
+            design.log_size.push(ln_certified(exposure.size[column]));
             x.push(1.0);
             x.extend_from_slice(&exposure.axes[column * r..(column + 1) * r]);
         }
@@ -1512,7 +1527,7 @@ mod tests {
                 - (spread * (2.0 * std::f64::consts::PI).sqrt()).ln();
             of_reads + of_load + step.ln()
         });
-        ln_sum(sums.collect::<Vec<_>>().into_iter())
+        log_sum_exp_certified(&sums.collect::<Vec<f64>>())
     }
 
     /// Laplace's method gives nearly the same statistic as a sum over a grid of loads.
@@ -1546,7 +1561,7 @@ mod tests {
                     own.push(weight + integrated(data, &depth, form, state.theta[0], &shares));
                 }
             });
-            let top = |parts: &[f64]| ln_sum(parts.iter().copied());
+            let top = log_sum_exp_certified;
             let summed = 2.0 * (top(&free) - top(&null));
             let laplace = design.test(&depth, exposure).statistic;
             println!("{round} laplace {laplace:.3} grid {summed:.3}");
