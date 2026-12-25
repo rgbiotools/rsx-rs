@@ -10,12 +10,28 @@ All notable changes to rsx-rs are documented here.
   `ArrowMarkerSource::batches` gives ids and sequences as strings and depths as `UInt16`
   without nulls, whatever the types of the input. `source::text_column` reads a column of any
   string, number or dictionary type as text.
-- **`pyrsx`:** a depth in a DataFrame that is negative, above 65535 or not whole is an error
-  that names the column and the row. It was changed without a message: -1 became 0, 70000
-  became 65535 and 2.5 became 3. Missing depths still count as 0, and depths stored as text are
-  still read like the fields of a marker table file.
+  `ArrowMarkerSource::from_batches` and `from_ipc_bytes` refuse columns of other types, such as
+  booleans, dates and binary data, which were empty text or depths of 0.
+- **`pyrsx`:** a depth in a DataFrame that is negative, fractional or infinite is an error that
+  names the column and the row. It was changed without a message: -1 became 0 and 2.5 became 3.
+  A depth above 65535 still counts as 65535, and a missing depth as 0.
+- **`pyrsx`:** a depth stored as text is read as the number that it spells and then follows the
+  same rule: `12`, `12.0` and `1e3` are 12, 12 and 1000, and blank text is a missing depth. Text
+  that is no number, such as `NA`, is an error. All text but plain digits counted as 0.
+- **`pyrsx`:** a fractional or infinite number in the column of ids or sequences is an error
+  that names the column and the row. It was changed without a message: 6.5 became 7 and infinity
+  became empty text. Store such numbers as strings to keep them as text.
+- **`pyrsx`:** a popmap DataFrame with a missing or blank individual or group is an error that
+  names the column and the row. Drop the rows without a group, or name the group.
 
 ### Fixed
+- **`pyrsx`:** the index of a pandas DataFrame was read as one more individual, for example
+  after a filter or `sort_values`, so `freq`, `depth` and `pca` counted one too many, and
+  `set_index("id")` moved the ids to the end of the table. An index without a name is now
+  dropped, and an index with a name, also each named level of a `MultiIndex`, gives the first
+  columns, so `df.set_index("id")` is the same table as `df`. The same holds for a pyarrow table
+  or a polars DataFrame made from one.
+- **`pyrsx`:** other Python threads run while a DataFrame is read, and during `triage` and `pca`.
 - **`pyrsx`:** columns of some types in a DataFrame were read as empty text or as depths of 0
   without an error.
   - Categories of pandas and polars and string-view columns gave empty ids, sequences,
