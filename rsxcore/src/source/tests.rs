@@ -4,12 +4,19 @@
 //! identical command outputs.
 
 use std::io::Write;
+use std::sync::Arc;
 
-use arrow::array::{Int32Array, StringArray};
+use arrow::array::{
+    Array, ArrayRef, BinaryArray, BooleanArray, Date32Array, DictionaryArray, Float64Array,
+    Int8Array, Int16Array, Int32Array, Int64Array, StringArray, UInt16Array, UInt32Array,
+    UInt64Array,
+};
+use arrow::compute::cast;
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 
 use crate::commands;
+use crate::marker::Marker;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::Popmap;
 use crate::source::{ArrowMarkerSource, MarkerStream, ParquetMarkerSource};
@@ -358,5 +365,261 @@ fn cells_of_every_type_are_read_as_text_and_depth() {
     check(
         Arc::new(BooleanArray::from(vec![None, Some(true)])),
         &[("", 0), ("", 0)],
+    );
+}
+
+/// Id, sequence and depth of each marker of a table with one individual, `ind`. The table in
+/// memory and its Parquet copy give the same.
+fn cells(
+    id: &ArrayRef,
+    sequence: &ArrayRef,
+    depth: &ArrayRef,
+) -> Result<Vec<(String, String, u16)>, String> {
+    let batch = RecordBatch::try_from_iter_with_nullable([
+        ("id", Arc::clone(id), true),
+        ("sequence", Arc::clone(sequence), true),
+        ("ind", Arc::clone(depth), true),
+    ])
+    .unwrap();
+    // The second batch shows that rows are counted over the whole table
+    let source =
+        ArrowMarkerSource::from_batches(vec![batch.slice(0, 2), batch.slice(2, 2)], None, 1)
+            .map_err(|error| error.to_string())?;
+    let mut in_memory = Vec::new();
+    source
+        .for_each(|marker| in_memory.push(cell(marker)))
+        .map_err(|error| error.to_string())?;
+    let mut spilled = Vec::new();
+    ParquetMarkerSource::spill_from_arrow(&source)
+        .unwrap()
+        .for_each(|marker| spilled.push(cell(marker)))
+        .unwrap();
+    assert_eq!(in_memory, spilled, "Parquet copy of {}", depth.data_type());
+
+    let mut frequency = vec![0; 2];
+    for cell in &in_memory {
+        frequency[usize::from(cell.2 >= 1)] += 1;
+    }
+    let columnar = source.freq_histogram_columnar(1).unwrap().unwrap();
+    assert_eq!(columnar, frequency, "frequency of {}", depth.data_type());
+    Ok(in_memory)
+}
+
+fn cell(marker: &Marker) -> (String, String, u16) {
+    let depth = marker.individual_depths[0];
+    (marker.id.clone(), marker.sequence.clone(), depth)
+}
+
+fn texts() -> ArrayRef {
+    Arc::new(StringArray::from(vec![
+        Some("AC"),
+        None,
+        Some("GT"),
+        Some("AC"),
+    ]))
+}
+
+fn depths() -> ArrayRef {
+    Arc::new(UInt16Array::from(vec![3, 0, 5, 7]))
+}
+
+const INTEGERS: [DataType; 8] = [
+    DataType::Int8,
+    DataType::Int16,
+    DataType::Int32,
+    DataType::Int64,
+    DataType::UInt8,
+    DataType::UInt16,
+    DataType::UInt32,
+    DataType::UInt64,
+];
+
+/// Strings, large strings, string views, and dictionaries of them with each type of key.
+#[test]
+fn text_columns_of_every_encoding_are_read() {
+    let expected: Vec<_> = [("AC", 3), ("", 0), ("GT", 5), ("AC", 7)]
+        .map(|(text, depth)| (text.to_owned(), text.to_owned(), depth))
+        .into();
+    for text in [DataType::Utf8, DataType::LargeUtf8, DataType::Utf8View] {
+        let plain = cast(&texts(), &text).unwrap();
+        assert_eq!(
+            cells(&plain, &plain, &depths()),
+            Ok(expected.clone()),
+            "{text}"
+        );
+        for key in INTEGERS {
+            let dictionary = DataType::Dictionary(Box::new(key), Box::new(text.clone()));
+            let encoded = cast(&texts(), &dictionary).unwrap();
+            assert_eq!(encoded.data_type(), &dictionary);
+            let read = cells(&encoded, &encoded, &depths());
+            assert_eq!(read, Ok(expected.clone()), "{dictionary}");
+        }
+    }
+}
+
+/// A category without a name, and a column in which no row has a category.
+#[test]
+fn missing_categories_are_empty_text() {
+    let values: ArrayRef = Arc::new(StringArray::from(vec![None, Some("AC")]));
+    let keys = Int8Array::from(vec![Some(0), Some(1), None, Some(1)]);
+    let unnamed: ArrayRef = Arc::new(DictionaryArray::new(keys, values));
+    let none: ArrayRef = Arc::new(DictionaryArray::new(
+        Int8Array::new_null(4),
+        Arc::new(StringArray::new_null(0)),
+    ));
+    let read = cells(&unnamed, &none, &depths()).unwrap();
+    let expected = [("", "", 3), ("AC", "", 0), ("", "", 5), ("AC", "", 7)];
+    assert_eq!(
+        read,
+        expected.map(|(id, sequence, depth)| (id.into(), sequence.into(), depth))
+    );
+}
+
+#[test]
+fn integer_depths_that_fit_are_read_and_others_are_refused() {
+    for kind in INTEGERS {
+        let column = cast(&depths(), &kind).unwrap();
+        let read = cells(&texts(), &texts(), &column).unwrap();
+        assert_eq!(
+            read.iter().map(|cell| cell.2).collect::<Vec<_>>(),
+            [3, 0, 5, 7],
+            "{kind}"
+        );
+    }
+    let refused: [(ArrayRef, &str); 7] = [
+        (Arc::new(Int8Array::from(vec![0, 1, 2, -1])), "-1"),
+        (Arc::new(Int16Array::from(vec![0, 1, 2, -300])), "-300"),
+        (Arc::new(Int32Array::from(vec![0, 1, 2, 65_536])), "65536"),
+        (
+            Arc::new(Int64Array::from(vec![0, 1, 2, i64::MIN])),
+            "-9223372036854775808",
+        ),
+        (
+            Arc::new(Int64Array::from(vec![0, 1, 2, i64::MAX])),
+            "9223372036854775807",
+        ),
+        (Arc::new(UInt32Array::from(vec![0, 1, 2, 70_000])), "70000"),
+        (
+            Arc::new(UInt64Array::from(vec![0, 1, 2, u64::MAX])),
+            "18446744073709551615",
+        ),
+    ];
+    for (column, value) in refused {
+        let error = cells(&texts(), &texts(), &column).unwrap_err();
+        assert!(error.contains("column \"ind\", row 3"), "{error}");
+        assert!(error.contains(value), "{error}");
+    }
+}
+
+/// Floating-point columns come from tables with missing depths, which are NaN there.
+#[test]
+fn whole_floating_point_depths_are_read_and_others_are_refused() {
+    for kind in [DataType::Float16, DataType::Float32, DataType::Float64] {
+        let whole: ArrayRef = Arc::new(Float64Array::from(vec![
+            Some(3.0),
+            Some(f64::NAN),
+            None,
+            Some(2048.0),
+        ]));
+        let column = cast(&whole, &kind).unwrap();
+        let read = cells(&texts(), &texts(), &column).unwrap();
+        assert_eq!(
+            read.iter().map(|cell| cell.2).collect::<Vec<_>>(),
+            [3, 0, 0, 2048],
+            "{kind}"
+        );
+        for value in [0.5, -1.0, f64::INFINITY] {
+            let broken: ArrayRef = Arc::new(Float64Array::from(vec![0.0, 1.0, value, 2.0]));
+            let column = cast(&broken, &kind).unwrap();
+            let error = cells(&texts(), &texts(), &column).unwrap_err();
+            assert!(error.contains("column \"ind\", row 2"), "{error}");
+            assert!(error.contains(&value.to_string()), "{error}");
+        }
+    }
+    let large: ArrayRef = Arc::new(Float64Array::from(vec![0.0, 65_535.0, 65_536.0, 0.0]));
+    let error = cells(&texts(), &texts(), &large).unwrap_err();
+    assert!(
+        error.contains("row 2") && error.contains("65536"),
+        "{error}"
+    );
+}
+
+/// Text that holds a number is read as the table reader does it, whatever the encoding.
+#[test]
+fn depths_written_as_text_are_read_from_every_string_type() {
+    let digits: ArrayRef = Arc::new(StringArray::from(vec![
+        Some("3"),
+        None,
+        Some(" 12 "),
+        Some("7"),
+    ]));
+    for kind in [DataType::Utf8, DataType::LargeUtf8, DataType::Utf8View] {
+        let read = cells(&texts(), &texts(), &cast(&digits, &kind).unwrap()).unwrap();
+        assert_eq!(
+            read.iter().map(|cell| cell.2).collect::<Vec<_>>(),
+            [3, 0, 12, 7],
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn numbers_in_text_columns_are_read_as_their_digits() {
+    for kind in INTEGERS {
+        let column = cast(&depths(), &kind).unwrap();
+        let read = cells(&column, &texts(), &depths()).unwrap();
+        assert_eq!(
+            read.iter().map(|cell| cell.0.as_str()).collect::<Vec<_>>(),
+            ["3", "0", "5", "7"],
+            "{kind}"
+        );
+        let categories = DataType::Dictionary(Box::new(DataType::Int8), Box::new(kind));
+        let column = cast(&column, &categories).unwrap();
+        let read = cells(&column, &texts(), &depths()).unwrap();
+        assert_eq!(read[3].0, "7", "{categories}");
+    }
+    let whole: ArrayRef = Arc::new(Float64Array::from(vec![
+        Some(-3.0),
+        None,
+        Some(1e9),
+        Some(f64::NAN),
+    ]));
+    let read = cells(&whole, &texts(), &depths()).unwrap();
+    assert_eq!(
+        read.iter().map(|cell| cell.0.as_str()).collect::<Vec<_>>(),
+        ["-3", "", "1000000000", ""]
+    );
+    let fraction: ArrayRef = Arc::new(Float64Array::from(vec![1.0, 2.0, 6.5, 3.0]));
+    let error = cells(&fraction, &texts(), &depths()).unwrap_err();
+    assert!(
+        error.contains("column \"id\", row 2") && error.contains("6.5"),
+        "{error}"
+    );
+}
+
+/// A type that holds neither text nor depths is named together with its column.
+#[test]
+fn columns_of_other_types_are_refused() {
+    let flags: ArrayRef = Arc::new(BooleanArray::from(vec![true, false, true, true]));
+    let bytes: ArrayRef = Arc::new(BinaryArray::from_vec(vec![b"AC"; 4]));
+    let days: ArrayRef = Arc::new(Date32Array::from(vec![1, 2, 3, 4]));
+    for (column, kind) in [(flags, "Boolean"), (bytes, "Binary"), (days, "Date32")] {
+        for (name, read) in [
+            ("id", cells(&column, &texts(), &depths())),
+            ("sequence", cells(&texts(), &column, &depths())),
+            ("ind", cells(&texts(), &texts(), &column)),
+        ] {
+            let error = read.unwrap_err();
+            assert!(
+                error.contains(&format!("column \"{name}\"")) && error.contains(kind),
+                "{error}"
+            );
+        }
+    }
+    let categories = DataType::Dictionary(Box::new(DataType::Int8), Box::new(DataType::Int64));
+    let error = cells(&texts(), &texts(), &cast(&depths(), &categories).unwrap()).unwrap_err();
+    assert!(
+        error.contains("column \"ind\"") && error.contains("Dictionary"),
+        "{error}"
     );
 }
