@@ -280,6 +280,8 @@ All notable changes to rsx-rs are documented here.
 
 ## [0.2.9] - 2026-08-02
 
+A build of the tag prints 0.2.6 for `rsx --version`.
+
 ### Added
 - **stats**: `erfc_panelled`, a complementary error function on 24 centred
   panels with coefficients that are already doubles, for equal p-values on every
@@ -304,12 +306,8 @@ All notable changes to rsx-rs are documented here.
 ## [0.2.8] - 2026-07-29
 
 The version that the paper names. Only the tag exists: there are no binaries,
-and no packages on crates.io or PyPI.
-
-### Fixed
-- **CUDA**: compile the kernels for the compute capability of the device that
-  runs them. With the default target of some toolkits, the kernel of the Gram
-  matrix did not compile on an A100 under CUDA 12.2.
+and no packages on crates.io or PyPI. A build of the tag prints 0.2.6 for
+`rsx --version`.
 
 ### Changed
 - **Association tests on the CPU**: choose the test once for each batch and not
@@ -317,19 +315,23 @@ and no packages on crates.io or PyPI.
   long as the scalar test, and now takes 1.10 times as long. Speedups of a
   device that were measured against the batch call of 0.2.7 are therefore too
   high.
-- `rsxcore/examples/benchmark_cuda_coverage.rs` records raw times for every
-  kernel, in both transfer directions, with the name of the device.
+- `rsxcore/examples/benchmark_cuda_coverage.rs` adds the times of both transfer
+  directions for the kernels of the association tests and of the Bayesian
+  columns. For the Gram matrix it measures only the total.
 
 ## [0.2.7] - 2026-07-29
 
 Only the tag exists: there are no binaries, and no packages on crates.io or
-PyPI.
+PyPI. A build of the tag prints 0.2.6 for `rsx --version`.
 
 ### Added
 - **CUDA backend** (optional `cuda` feature, `--backend cuda`): `signif` with the
   chi-squared, Fisher and G-test and with the columns of `--bayes`, `triage` with
-  its p-value, Bayes factor and posterior, and the Gram matrix of `pca`. A run
-  without a device stops with an error and does not fall back to the CPU.
+  its p-value, Bayes factor and posterior, and the Gram matrix of `pca`. The
+  kernels are compiled for the compute capability of the device that runs them.
+  A run without a device stops with an error and does not fall back to the CPU.
+  `rsxcore/examples/benchmark_cuda_coverage.rs` prints the times of every
+  repetition with the name of the device.
 - **Run profiles**: `--profile FILE` reads a whole invocation from TOML, flags on
   the command line win, and `--write-hydrated-profile FILE` writes the resolved
   one before the analysis. `pyrsx` has the same models and their JSON Schema.
@@ -352,6 +354,10 @@ PyPI.
 - **triage**: preserve the strongest marker as an explicitly non-call
   `exploratory` row when every marker falls below the configured strict,
   posterior, and Bayes-factor thresholds.
+- **pyrsx**: `MarkerTable.triage` uses the `signif_threshold` that it is given,
+  and for a table in memory also the `bayes_factor_threshold`. Up to 0.2.6 it
+  took 0.05 and 10 in their place, so the same script can call other markers.
+  The first package on PyPI with this fix is 0.2.10.
 
 ### Changed
 - The `mpi` feature takes `mpi` 0.8.2 from crates.io, which knows the status
