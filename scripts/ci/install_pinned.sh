@@ -4,11 +4,12 @@
 #
 #   install_pinned.sh dist|rustup TARGET_TRIPLE
 #
-# DIST has to be the cargo-dist-version of dist-workspace.toml. A new version needs the sums of its
-# files: https://github.com/axodotdev/cargo-dist/releases lists those of dist, and
+# The version of dist is the one in dist-workspace.toml. A new version needs the sums of its files:
+# https://github.com/axodotdev/cargo-dist/releases lists those of dist, and
 # https://static.rust-lang.org/rustup/archive/VERSION/TRIPLE/rustup-init.sha256 has that of rustup.
 set -euo pipefail
-DIST=0.30.3
+workspace=$(dirname "${BASH_SOURCE[0]}")/../../dist-workspace.toml
+DIST=$(sed -n 's/^cargo-dist-version = "\(.*\)"$/\1/p' "$workspace")
 RUSTUP=1.29.4
 
 program=${1:-} triple=${2:-}
