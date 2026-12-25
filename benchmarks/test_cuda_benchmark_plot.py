@@ -79,6 +79,31 @@ class CudaBenchmarkPlotTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "numerical agreement"):
                     summarize_benchmark(frame)
 
+    def test_the_time_of_the_commands_does_not_change_the_speedup(self):
+        header = COVERAGE_FILES[0].read_text().splitlines()[0]
+        rows = COVERAGE_FILES[0].read_text().splitlines()[1:6]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cuda.csv"
+            path.write_text(
+                header.replace("cpu_s,", "cpu_s,cpu_rsx_s,")
+                + "\n"
+                + "".join(
+                    ",".join([*row.split(",")[:6], f"{number}e-6", *row.split(",")[6:]])
+                    + "\n"
+                    for number, row in enumerate(rows, start=1)
+                )
+            )
+            measured = summarize_benchmark(load_benchmark(path))
+        published = summarize_benchmark(load_benchmark(COVERAGE_FILES[0]))
+        self.assertEqual(measured["cpu_rsx_s"].item(), 3.0e-6)
+        self.assertTrue(published["cpu_rsx_s"].isna().all())
+        first = published[
+            (published["kernel"] == "ChiSquared") & (published["markers"] == 1000)
+        ]
+        self.assertEqual(
+            measured["total_speedup"].item(), first["total_speedup"].item()
+        )
+
 
 class CoverageFigureTests(unittest.TestCase):
     """The figures of the manual against the medians that were published."""

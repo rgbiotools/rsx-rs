@@ -3,7 +3,10 @@
 
 The input is the raw output of the examples ``benchmark_cuda_coverage`` and
 ``benchmark_compute_backends``, one row for each repetition. A speedup is the
-median CPU time divided by the median CUDA time of the same batch.
+median CPU time divided by the median CUDA time of the same batch. The CPU time
+``cpu_s`` is that of one core that works out every marker anew. The commands look
+up counts that they have seen before; ``cpu_rsx_s`` is their time, and it goes into
+the table of medians when the input has it.
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ COVERAGE_FILES = [
 RENAMED = {"cpu_total_s": "cpu_s", "max_abs_error": "max_abs_diff"}
 TIMES = ["cpu_s", "cuda_h2d_s", "cuda_kernel_s", "cuda_d2h_s", "cuda_total_s"]
 BYTES = ["h2d_bytes", "d2h_bytes"]
+OPTIONAL_TIME = "cpu_rsx_s"
 KEYS = ["device", "kernel", "markers"]
 
 # A sum over many tables and an unbounded ratio are compared relative to their size, every
@@ -106,7 +110,10 @@ def load_benchmark(path: Path) -> pd.DataFrame:
         frame["kernel"] = "ChiSquared"
     if "max_rel_diff" not in frame:
         frame["max_rel_diff"] = float("nan")
-    for column in ["markers", *TIMES, *BYTES, "max_abs_diff", "max_rel_diff"]:
+    if OPTIONAL_TIME not in frame:
+        frame[OPTIONAL_TIME] = float("nan")
+    numbers = [*TIMES, OPTIONAL_TIME, *BYTES, "max_abs_diff", "max_rel_diff"]
+    for column in ["markers", *numbers]:
         frame[column] = pd.to_numeric(frame[column], errors="raise")
     return frame
 
@@ -122,7 +129,7 @@ def summarize_benchmark(frame: pd.DataFrame) -> pd.DataFrame:
     if not agrees.all():
         raise ValueError("CUDA benchmark failed CPU/GPU numerical agreement")
     groups = frame.groupby(KEYS)
-    summary = groups[TIMES + BYTES].median()
+    summary = groups[[*TIMES, OPTIONAL_TIME, *BYTES]].median()
     summary["max_abs_diff"] = groups["max_abs_diff"].max()
     summary["max_rel_diff"] = groups["max_rel_diff"].max()
     summary["repetitions"] = groups.size()
