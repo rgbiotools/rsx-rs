@@ -24,13 +24,17 @@ if TYPE_CHECKING:
     )
 
 
+# Rows of a table that are read at a time. A batch is freed when its depths are converted.
+_ROWS_PER_BATCH = 65_536
+
+
 def _table_to_ipc_bytes(table: Any) -> bytes:
     """Serialise a pyarrow.Table to Arrow IPC stream bytes (RAM only)."""
     import pyarrow as pa
 
     buf = io.BytesIO()
     with pa.ipc.new_stream(buf, table.schema) as writer:
-        writer.write_table(table)
+        writer.write_table(table, max_chunksize=_ROWS_PER_BATCH)
     return buf.getvalue()
 
 

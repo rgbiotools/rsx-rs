@@ -624,6 +624,19 @@ def test_columns_without_any_value(fixture_frames):
             _depth(markers, popmap.assign(group=column))
 
 
+def test_large_table_is_sent_in_batches():
+    """A pandas frame is one chunk, and a table of one batch is in memory twice."""
+    from pyrsx.api.markers import _table_to_ipc_bytes
+
+    rows = 150_000
+    table = pa.Table.from_pandas(pd.DataFrame({"id": range(rows), "m1": 1}))
+    assert table.column("id").num_chunks == 1
+    with pa.ipc.open_stream(_table_to_ipc_bytes(table)) as stream:
+        batches = list(stream)
+    assert [batch.num_rows for batch in batches] == [65_536, 65_536, 18_928]
+    assert pa.Table.from_batches(batches).equals(table)
+
+
 def _ipc(frame):
     buffer = io.BytesIO()
     table = pa.Table.from_pandas(frame, preserve_index=False)
