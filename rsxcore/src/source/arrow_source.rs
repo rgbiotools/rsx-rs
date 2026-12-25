@@ -283,20 +283,34 @@ impl MarkerStream for ArrowMarkerSource {
 fn convert(batch: &RecordBatch, first_row: usize) -> Result<RecordBatch, ArrowSourceError> {
     let schema = batch.schema();
     let keep = batch.columns().iter().skip(2).all(is_depths);
-    let mut fields = Vec::with_capacity(batch.num_columns());
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(batch.num_columns());
-    for (index, (field, column)) in schema.fields().iter().zip(batch.columns()).enumerate() {
-        let name = field.name();
-        let converted: ArrayRef = match column.data_type() {
+    let convert_column = |index: usize| -> Result<ArrayRef, ArrowSourceError> {
+        let (name, column) = (schema.field(index).name(), batch.column(index));
+        Ok(match column.data_type() {
             _ if index >= 2 && keep => Arc::clone(column),
             _ if index >= 2 => Arc::new(depth_column(name, column, first_row)?),
             DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View if keep => Arc::clone(column),
             DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => copy_text(column)?,
             _ => Arc::new(text_column(name, column, first_row)?),
-        };
-        fields.push(Field::new(name, converted.data_type().clone(), index < 2));
-        columns.push(converted);
-    }
+        })
+    };
+
+    let indices = 0..batch.num_columns();
+    #[cfg(feature = "parallel")]
+    let columns: Vec<_> = {
+        use rayon::prelude::*;
+        indices.into_par_iter().map(convert_column).collect()
+    };
+    #[cfg(not(feature = "parallel"))]
+    let columns: Vec<_> = indices.map(convert_column).collect();
+    // The error is that of the first column with one, whichever was converted first
+    let columns = columns.into_iter().collect::<Result<Vec<_>, _>>()?;
+
+    let fields = schema.fields().iter().zip(&columns).enumerate();
+    let fields: Vec<Field> = fields
+        .map(|(index, (field, column))| {
+            Field::new(field.name(), column.data_type().clone(), index < 2)
+        })
+        .collect();
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
         .map_err(|error| ArrowSourceError::Convert(error.to_string()))
 }

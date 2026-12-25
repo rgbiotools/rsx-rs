@@ -765,3 +765,24 @@ fn columns_of_other_types_are_refused() {
         "{error}"
     );
 }
+
+/// Columns are converted at the same time, and the error is still that of the first one.
+#[test]
+fn the_first_column_that_cannot_be_read_is_named() {
+    let text: ArrayRef = Arc::new(StringArray::from(vec!["AC", "GT"]));
+    let mut columns = vec![
+        ("id".to_owned(), text.clone()),
+        ("sequence".to_owned(), text),
+    ];
+    for individual in 0..40 {
+        let depth = if individual >= 7 { -1 } else { 3 };
+        let depths: ArrayRef = Arc::new(Int64Array::from(vec![5, depth]));
+        columns.push((format!("ind{individual}"), depths));
+    }
+    let batch = RecordBatch::try_from_iter(columns).unwrap();
+    for _ in 0..20 {
+        let source = ArrowMarkerSource::from_batches(vec![batch.clone()], None, 1);
+        let error = source.err().unwrap().to_string();
+        assert!(error.contains("column \"ind7\", row 1 "), "{error}");
+    }
+}

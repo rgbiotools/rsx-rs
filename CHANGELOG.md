@@ -36,6 +36,7 @@ All notable changes to rsx-rs are documented here.
 - **`pyrsx`:** a DataFrame is read in batches of 65536 rows, and the memory of a batch is freed
   when its depths are converted. For 1,000,000 markers of 60 individuals with `float64` depths the
   reader needs about 280 MB next to the data that it is given, where it needed about 1070 MB.
+  The columns of a batch are converted in parallel.
 - **`pyrsx`:** columns of some types in a DataFrame were read as empty text or as depths of 0
   without an error.
   - Categories of pandas and polars and string-view columns gave empty ids, sequences,
