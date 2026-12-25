@@ -24,9 +24,7 @@
 //! of presence.
 
 use crate::commands::cmh::load_popmap_and_strata;
-use crate::exposure::{
-    Exposure, ExposureOptions, LoadPrior, SIZES, accumulate, cholesky, cholesky_solve,
-};
+use crate::exposure::{Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
@@ -98,6 +96,8 @@ struct Design {
     log_size: Vec<f64>,
     /// One and the axes, `n * q`
     x: Vec<f64>,
+    /// Products of every two values in a row of `x`, the lower triangle by rows
+    products: Vec<f64>,
     q: usize,
 }
 
@@ -209,9 +209,35 @@ fn ln_sum(values: impl Iterator<Item = f64> + Clone) -> f64 {
     top + values.map(|value| (value - top).exp()).sum::<f64>().ln()
 }
 
+/// `sum += weight * row`
+fn add(sum: &mut [f64], weight: f64, row: &[f64]) {
+    for (sum, value) in sum.iter_mut().zip(row) {
+        *sum += weight * value;
+    }
+}
+
 impl Design {
     fn len(&self) -> usize {
         self.columns.len()
+    }
+
+    /// Set the rows of one and the axes, `q` values for each individual.
+    fn set_axes(&mut self, x: Vec<f64>, q: usize) {
+        self.products = x
+            .chunks(q)
+            .flat_map(|row| (0..q).flat_map(move |a| (0..=a).map(move |b| row[a] * row[b])))
+            .collect();
+        (self.x, self.q) = (x, q);
+    }
+
+    /// Sum of the products of each individual, with a weight.
+    fn information(&self, weights: impl Iterator<Item = f64>) -> Vec<f64> {
+        let size = self.q * (self.q + 1) / 2;
+        let mut sum = vec![0.0; size];
+        for (row, weight) in self.products.chunks_exact(size).zip(weights) {
+            add(&mut sum, weight, row);
+        }
+        sum
     }
 
     /// Logit of the probability of carriage in a cell.
@@ -348,26 +374,24 @@ impl Design {
             Model::Free => q + k + 1,
             Model::Complete(_) => q,
         };
-        let mut depth = vec![0.0; q * q];
+        let pick = |term: &Term| if exact { term.exact } else { term.expected };
+        let depth = self.information(terms.iter().map(|term| pick(term)[0]));
         let mut grad = vec![0.0; m];
         let mut mixed = vec![0.0; 2 * k * q];
         let mut cells = vec![(0.0, 0.0); 2 * k];
-        for (i, term) in terms.iter().enumerate() {
-            let x = &self.x[i * q..(i + 1) * q];
-            let [own, cross, share] = if exact { term.exact } else { term.expected };
-            accumulate(&mut depth, &mut grad[..q], x, own, term.depth);
-            let cell = self.cell[i];
+        for ((term, x), &cell) in terms.iter().zip(self.x.chunks_exact(q)).zip(&self.cell) {
+            let [_, cross, share] = pick(term);
+            add(&mut grad[..q], term.depth, x);
             cells[cell].0 += term.share;
             cells[cell].1 += share;
             if cross != 0.0 {
-                for (sum, x) in mixed[cell * q..(cell + 1) * q].iter_mut().zip(x) {
-                    *sum += cross * x;
-                }
+                add(&mut mixed[cell * q..(cell + 1) * q], cross, x);
             }
         }
         let mut hess = vec![0.0; m * m];
         for a in 0..q {
-            hess[a * m..=a * m + a].copy_from_slice(&depth[a * q..=a * q + a]);
+            let row = a * (a + 1) / 2;
+            hess[a * m..=a * m + a].copy_from_slice(&depth[row..=row + a]);
         }
         hess[0] += WEAK;
         grad[0] -= WEAK * state.theta[0];
@@ -500,11 +524,12 @@ impl Design {
             }
         }
         let r = self.q - 1;
+        let depth = self.information(terms.iter().map(|term| term.expected[0]));
         let mut inner = prior.precision.clone();
-        let mut unused = vec![0.0; r];
-        for (i, term) in terms.iter().enumerate() {
-            let axes = &self.x[i * self.q + 1..(i + 1) * self.q];
-            accumulate(&mut inner, &mut unused, axes, term.expected[0], 0.0);
+        for a in 0..r {
+            // The first row and the first column belong to the depth
+            let row = (a + 1) * (a + 2) / 2 + 1;
+            add(&mut inner[a * r..=a * r + a], 1.0, &depth[row..=row + a]);
         }
         let curvature = cholesky(&mut inner, r).unwrap_or(0.0);
         like + ridge(state) + 0.5 * (prior.log_det - curvature)
@@ -740,8 +765,10 @@ pub fn run_with_source<S: MarkerStream>(
         cell: Vec::new(),
         log_size: Vec::new(),
         x: Vec::new(),
+        products: Vec::new(),
         q: exposure.n_axes + 1,
     };
+    let mut x = Vec::new();
     for (column, name) in names.iter().enumerate() {
         let contrast = match popmap.get_group(name) {
             Some(group) if group == groups.group1 => 0.5,
@@ -765,12 +792,11 @@ pub fn run_with_source<S: MarkerStream>(
         design.columns.push(column);
         design.contrast.push(contrast);
         design.log_size.push(exposure.size[column].ln());
-        design.x.push(1.0);
+        x.push(1.0);
         let r = exposure.n_axes;
-        design
-            .x
-            .extend_from_slice(&exposure.axes[column * r..(column + 1) * r]);
+        x.extend_from_slice(&exposure.axes[column * r..(column + 1) * r]);
     }
+    design.set_axes(x, exposure.n_axes + 1);
     design.n_strata = labels.len();
     let totals = [0.5, -0.5].map(|sign| design.contrast.iter().filter(|&&g| g == sign).count());
     if totals.contains(&0) {
@@ -944,6 +970,7 @@ mod tests {
                 .collect(),
             log_size: vec![0.0; groups.len()],
             x: vec![1.0; groups.len()],
+            products: vec![1.0; groups.len()],
             q: 1,
         }
     }
@@ -1004,13 +1031,13 @@ mod tests {
             let groups: Vec<f64> = (0..60).map(|i| if i < 30 { 0.5 } else { -0.5 }).collect();
             let strata: Vec<usize> = (0..60).map(|i| (i / 10) % 2).collect();
             let mut design = design(&groups, &strata);
-            design.q = 2;
-            design.x = (0..60)
+            let x = (0..60)
                 .flat_map(|i| {
                     let sign = if i % 5 < 3 { 2.0 } else { -2.0 };
                     [1.0, sign * groups[i]]
                 })
                 .collect();
+            design.set_axes(x, 2);
             let mut exposure = Exposure::flat(vec![1.0; 60]);
             exposure.n_axes = 1;
             exposure.priors = [(0.6, 0.1f64), (0.3, 0.5), (0.1, 2.0)]

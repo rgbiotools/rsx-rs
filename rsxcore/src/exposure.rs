@@ -628,7 +628,7 @@ impl Factors {
 
 /// Add `weight * x x^T` to the lower triangle of `hess` and `rest * x` to `grad`.
 #[inline]
-pub(crate) fn accumulate(hess: &mut [f64], grad: &mut [f64], x: &[f64], weight: f64, rest: f64) {
+fn accumulate(hess: &mut [f64], grad: &mut [f64], x: &[f64], weight: f64, rest: f64) {
     let q = x.len();
     for a in 0..q {
         grad[a] += rest * x[a];
