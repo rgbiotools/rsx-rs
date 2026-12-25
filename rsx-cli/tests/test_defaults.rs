@@ -271,6 +271,39 @@ fn python_command_line_has_the_defaults_of_the_command_line() {
     assert!(compared >= 40, "{path}: {compared} defaults");
 }
 
+/// What `help()` prints of a function of the module is a text of its own, because the compiler
+/// can only show a default that is a literal.
+#[test]
+fn python_help_shows_the_defaults_of_the_command_line() {
+    let path = "rsx-python/src/lib.rs";
+    let text = source(path);
+    let mut compared = 0;
+    for block in text.split("#[pyfunction]\n").skip(1) {
+        let (_, signature) = block.split_once("signature = ").expect("a signature");
+        let (_, shown) = (signature.split_once("text_signature = ")).expect("a text for help()");
+        let (_, name) = shown.split_once("\nfn ").expect("a function");
+        let name = name.split('(').next().unwrap_or_default();
+        let shown = parameters(shown.trim_start_matches(['r', '#', '"']));
+        let names = |list: &[&str]| -> Vec<String> {
+            let name = |text: &&str| text.split('=').next().unwrap_or_default().to_string();
+            list.iter().map(name).collect()
+        };
+        assert_eq!(
+            names(&shown),
+            names(&parameters(signature)),
+            "{path}: {name}"
+        );
+        let command = name.split("_to_arrow").next().unwrap_or(name);
+        let command = command.trim_end_matches("_from_arrow");
+        compared += compare(
+            &format!("{path}: {name}"),
+            &shown,
+            &help::defaults_of(command),
+        );
+    }
+    assert!(compared >= 180, "{path}: {compared} defaults");
+}
+
 #[test]
 fn python_module_names_the_constants() {
     let path = "rsx-python/src/lib.rs";
