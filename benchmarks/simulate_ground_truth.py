@@ -895,6 +895,26 @@ def one_of_few(found: int, of: int) -> float:
     return 1.0 - math.comb(of - found, FEW) / math.comb(of, FEW)
 
 
+def kept(rule: str, false: np.ndarray, share: np.ndarray) -> str:
+    """Whether the false hits agree with what the rule promises, at a level of 1%.
+
+    The Bonferroni correction promises a false hit in at most 5% of the tables. The other rules
+    promise a mean share of false hits. One table alone tells nothing.
+    """
+    n = len(false)
+    if rule == "bayes_factor" or n < 2:
+        return ""
+    if rule == "bonferroni":
+        k = int((false > 0).sum())
+        ways = (
+            math.comb(n, i) * LEVEL**i * (1 - LEVEL) ** (n - i) for i in range(k, n + 1)
+        )
+        return "no" if sum(ways) < 0.01 else "yes"
+    promised = 1 - POSTERIOR if rule == "posterior" else LEVEL
+    error = share.std(ddof=1) / math.sqrt(n)
+    return "no" if share.mean() - 2.33 * error > promised + 1e-9 else "yes"
+
+
 def summarise(runs: list[dict[str, str]]) -> list[dict]:
     """Means over the seeds.
 
@@ -902,7 +922,8 @@ def summarise(runs: list[dict[str, str]]) -> list[dict]:
     `any_CLASS` the chance that it reports one or more of ten such markers. `with_false` is
     the share of the runs with a false hit, and `false_share` the mean share of false hits
     among all hits, 0 for a run without hits. `level` is what the rule promises, for
-    `with_false` with the Bonferroni correction and for `false_share` otherwise.
+    `with_false` with the Bonferroni correction and for `false_share` otherwise, and `kept`
+    says whether the runs agree with it.
     """
     keys = [*KEY, "command", "min_depth", "rule"]
     groups: dict[tuple, list[dict[str, str]]] = defaultdict(list)
@@ -926,7 +947,9 @@ def summarise(runs: list[dict[str, str]]) -> list[dict]:
         right = np.array([sum(int(row[name] or 0) for name in others) for row in rows])
         false = np.array([int(row["false"]) for row in rows])
         line["with_false"] = f"{(false > 0).mean():.4f}"
-        line["false_share"] = f"{(false / np.maximum(false + right, 1)).mean():.4f}"
+        share = false / np.maximum(false + right, 1)
+        line["false_share"] = f"{share.mean():.4f}"
+        line["kept"] = kept(line["rule"], false, share)
         line["false_hits"] = f"{false.mean():.2f}"
         promised = {"posterior": f"{1 - POSTERIOR:.2f}", "bayes_factor": ""}
         line["level"] = promised.get(line["rule"], f"{LEVEL:.2f}")
@@ -958,7 +981,15 @@ def summarise_stated(stated: list[dict[str, str]]) -> list[dict]:
 
 SUMMARY = [*KEY, "command", "min_depth", "rule", "runs"]
 SUMMARY += [f"{what}_{name}" for what in ("power", "any") for name in FOUND]
-SUMMARY += ["with_false", "false_share", "false_hits", "level", "tested", "no_test"]
+SUMMARY += [
+    "with_false",
+    "false_share",
+    "false_hits",
+    "level",
+    "kept",
+    "tested",
+    "no_test",
+]
 SUMMARY += ["axes_explain", "excess", "median_depth"]
 RELIABILITY = [
     *KEY,
