@@ -150,6 +150,7 @@ fn params(folder: &Path, output: &str) -> carriage::CarriageParams {
         threshold: 0.05,
         screen: 0.1,
         exposure: ExposureOptions::default(),
+        tested_only: false,
         emit_all: true,
         group1: "M".into(),
         group2: "F".into(),
@@ -234,6 +235,54 @@ fn library_that_goes_with_the_sex_makes_no_false_markers() {
     let exposure = std::fs::read_to_string(folder.join("exposure.tsv")).unwrap();
     assert_eq!(exposure.lines().count(), INDIVIDUALS + 1);
     assert!(exposure.starts_with("individual\tsize_factor\taxis_1"));
+}
+
+/// Individuals without a group are not tested, but they take part, and the option leaves them out.
+#[test]
+fn individuals_without_a_group_are_counted_as_others() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    let popmap = folder.join("popmap.tsv");
+    write_table(SMALL, &folder.join("markers.tsv"), &popmap);
+    // Every fourth individual loses its group, and one more has a third one
+    let groups: String = (0..INDIVIDUALS)
+        .filter(|i| i % 4 != 3)
+        .map(|i| {
+            let group = match (i, is_male(i)) {
+                (0, _) => "U",
+                (_, true) => "M",
+                _ => "F",
+            };
+            format!("fish{i}\t{group}\n")
+        })
+        .collect();
+    std::fs::write(&popmap, groups).unwrap();
+
+    let mut own = params(folder, "all.tsv");
+    carriage::run(&own).unwrap();
+    let (comment, rows) = read(&folder.join("all.tsv"));
+    assert!(
+        comment.contains("n_group1:17;n_group2:18;n_others:13;"),
+        "{comment}"
+    );
+    assert!(comment.contains("n_strata:1;"), "{comment}");
+    let linked = SMALL.common + SMALL.polymorphic..SMALL.common + SMALL.polymorphic + LINKED;
+    for marker in linked {
+        let row = &rows[&marker];
+        assert_eq!(row["Signif"], "True", "{row:?}");
+        assert!(row["M_Carriers"].parse::<f64>().unwrap() <= 17.0, "{row:?}");
+        assert!(row["M_Present"].parse::<usize>().unwrap() <= 17, "{row:?}");
+    }
+    // The carriage of the others is written as well
+    let carriers = std::fs::read_to_string(folder.join("carriers.tsv")).unwrap();
+    let columns = |text: &str| text.lines().next().unwrap().split('\t').count();
+    assert_eq!(columns(&carriers), INDIVIDUALS + 1);
+
+    own.tested_only = true;
+    carriage::run(&own).unwrap();
+    assert!(read(&folder.join("all.tsv")).0.contains("n_others:0;"));
+    let carriers = std::fs::read_to_string(folder.join("carriers.tsv")).unwrap();
+    assert_eq!(columns(&carriers), 35 + 1);
 }
 
 #[test]

@@ -420,6 +420,7 @@ fn tool_definitions() -> Value {
                     "threshold": { "type": "number", "default": 0.05 },
                     "screen": { "type": "number", "default": 0.1 },
                     "max_axes": { "type": "integer", "minimum": 0, "default": 10 },
+                    "tested_only": { "type": "boolean", "default": false, "description": "Leave out the individuals of neither group, who help to tell a lost marker from a missing one" },
                     "emit_all": { "type": "boolean", "default": false },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
                 },
@@ -1101,6 +1102,7 @@ fn call_run_carriage(args: &Value) -> Result<String, String> {
             max_axes: usize::from(opt_u16(args, "max_axes", 10)?),
             ..Default::default()
         },
+        tested_only: opt_bool(args, "tested_only", false)?,
         emit_all: opt_bool(args, "emit_all", false)?,
         group1,
         group2,

@@ -22,6 +22,11 @@
 //! component of the prior by a sum. Individuals who could not have shown the marker then add
 //! nothing to the statistic. When every individual could, it is the G statistic of the table
 //! of presence.
+//!
+//! Individuals of the table that belong to neither group take part as well, in strata of their
+//! own and with \\(g_i = 0\\). They say nothing about the difference between the groups, but
+//! they show what each library does to the marker. When one library goes with a group in a small
+//! sample, only they can tell a lost marker from a missing one.
 
 use crate::commands::cmh::load_popmap_and_strata;
 use crate::exposure::{Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve};
@@ -46,8 +51,14 @@ const LOGIT: f64 = 13.0;
 const RIDGE: f64 = 1e-3;
 /// Weight of the penalty on the logarithm of the depth.
 const WEAK: f64 = 1e-4;
-/// Bounds of the logarithm of the depth.
-const DEPTHS: (f64, f64) = (-3.0, 9.0);
+/// Lower bound of the logarithm of the depth.
+const LEAST_DEPTH: f64 = -3.0;
+/// A carrier shows at most `exp` of this times the reads of the deepest individual. Without a
+/// bound, the reads of a shallow marker fit as strays of a deep one that nobody carries.
+const DEPTH_ABOVE_READS: f64 = 3.0;
+/// Least reads of a carrier in the first guesses.
+const GUESSES: [f64; 2] = [2.0, 0.0];
+const SETTLE_ROUNDS: usize = 12;
 const MAX_ROUNDS: usize = 80;
 const TOLERANCE: f64 = 1e-6;
 
@@ -75,6 +86,8 @@ pub struct CarriageParams {
     pub screen: f64,
     /// Settings of the exposure model.
     pub exposure: ExposureOptions,
+    /// Leave out the individuals of neither group, who otherwise help to learn the loads.
+    pub tested_only: bool,
     /// Emit every fitted marker.
     pub emit_all: bool,
     /// First group name. Empty means auto-resolve from popmap.
@@ -83,14 +96,16 @@ pub struct CarriageParams {
     pub group2: String,
 }
 
-/// The compared individuals.
+/// The individuals of the model: first those of both groups, then the others.
 struct Design {
     /// Column of each individual in the depth table
     columns: Vec<usize>,
-    /// +1/2 in the first group and -1/2 in the second
+    /// +1/2 in the first group, -1/2 in the second and 0 in neither
     contrast: Vec<f64>,
     stratum: Vec<usize>,
+    /// The strata of both groups come first, and individuals of neither have strata of their own
     n_strata: usize,
+    n_compared_strata: usize,
     /// Twice the stratum, plus one in the second group: who shares it, shares the logit
     cell: Vec<usize>,
     log_size: Vec<f64>,
@@ -108,7 +123,7 @@ enum Model {
     Null,
     /// Different by a common log odds ratio
     Free,
-    /// One in the group with this sign and zero in the other
+    /// One in the group with this sign and zero in the other; free in individuals of neither
     Complete(f64),
 }
 
@@ -187,6 +202,8 @@ struct Reads<'a> {
     /// Constant of the negative binomial distribution
     constant: &'a [f64],
     size: f64,
+    /// Upper bound of the logarithm of the depth
+    most: f64,
 }
 
 /// Result for one marker.
@@ -221,6 +238,14 @@ impl Design {
         self.columns.len()
     }
 
+    /// The columns of the individuals of both groups.
+    fn compared(&self) -> impl Iterator<Item = &usize> + Clone {
+        let grouped = self.columns.iter().zip(&self.contrast);
+        grouped
+            .take_while(|(_, contrast)| **contrast != 0.0)
+            .map(|(column, _)| column)
+    }
+
     /// Set the rows of one and the axes, `q` values for each individual.
     fn set_axes(&mut self, x: Vec<f64>, q: usize) {
         self.products = x
@@ -240,18 +265,28 @@ impl Design {
         sum
     }
 
+    /// The contrast of the individuals in a cell.
+    fn contrast_of(&self, cell: usize) -> f64 {
+        if cell / 2 < self.n_compared_strata {
+            0.5 - (cell % 2) as f64
+        } else {
+            0.0
+        }
+    }
+
     /// Logit of the probability of carriage in a cell.
-    fn logit(cell: usize, state: &State, model: Model) -> f64 {
-        let contrast = 0.5 - (cell % 2) as f64;
+    fn logit(&self, cell: usize, state: &State, model: Model) -> f64 {
+        let contrast = self.contrast_of(cell);
         match model {
-            Model::Complete(sign) => LOGIT * sign * contrast.signum(),
+            Model::Complete(sign) if contrast != 0.0 => LOGIT * sign * contrast.signum(),
             _ => (state.alpha[cell / 2] + state.beta * contrast).clamp(-LOGIT, LOGIT),
         }
     }
 
-    /// First guesses of who carries the marker: those with two reads; or everyone, and those
-    /// without reads have lost it; or only those with many reads, and the others show strays.
-    fn starts(&self, depth: &[f64]) -> Vec<State> {
+    /// First guesses of who carries the marker, by the least number of reads of a carrier:
+    /// those with two reads; everyone, and those without reads have lost it; or only those with
+    /// many reads, and the others show strays.
+    fn guesses(&self, depth: &[f64]) -> Vec<(f64, State)> {
         let many = depth.iter().copied().fold(0.0, f64::max) / 4.0;
         let guess = |least: f64| {
             let mut sums = vec![[0.0f64; 2]; self.n_strata];
@@ -267,7 +302,7 @@ impl Design {
             }
             let mut theta = vec![0.0; self.q];
             theta[0] = (reads / f64::max(carriers, 1.0)).max(0.3).ln();
-            State {
+            let state = State {
                 theta,
                 alpha: sums
                     .iter()
@@ -275,13 +310,61 @@ impl Design {
                     .collect(),
                 beta: 0.0,
                 carriage: vec![0.0; self.len()],
-            }
+            };
+            (least, state)
         };
-        let mut starts = vec![guess(2.0), guess(0.0)];
+        let mut guesses = GUESSES.map(guess).to_vec();
         if depth.iter().any(|&y| y >= 2.0 && y < many) {
-            starts.push(guess(many));
+            guesses.push(guess(many));
         }
-        starts
+        guesses
+    }
+
+    /// Fit the depth and the loads to the individuals with at least `least` reads.
+    ///
+    /// The few reads of a library that loses the marker look like strays as long as the loads
+    /// are zero, so a guess about the carriers leads to its peak only with the loads that fit it.
+    fn settle(&self, reads: &Reads, prior: &LoadPrior, least: f64, state: &mut State) {
+        let mut terms = vec![Term::default(); self.len()];
+        for _ in 0..SETTLE_ROUNDS {
+            for (i, term) in terms.iter_mut().enumerate() {
+                if reads.depth[i] >= least {
+                    let mean = self.log_mean(i, state).exp();
+                    let over = 1.0 + mean / reads.size;
+                    term.depth = (reads.depth[i] - mean) / over;
+                    term.expected[0] = mean / over;
+                }
+            }
+            // Without a term for the carriage, the depth and the loads have a block of their own
+            let (mut step, mut hess) = self.slopes(prior, Model::Null, state, &terms, false);
+            let m = step.len();
+            if cholesky(&mut hess, m).is_none() {
+                return;
+            }
+            cholesky_solve(&hess, &mut step, m);
+            step[self.q..].fill(0.0);
+            let longest = step.iter().fold(0.0f64, |top, s| top.max(s.abs()));
+            *state = self.moved(reads, state, &step, 1.0 / longest.max(1.0));
+            if longest < 0.1 {
+                return;
+            }
+        }
+    }
+
+    /// Upper bound of the logarithm of the depth, from the deepest individual.
+    fn most(&self, depth: &[f64]) -> f64 {
+        let in_typical = depth
+            .iter()
+            .zip(&self.log_size)
+            .map(|(y, size)| y * (-size).exp());
+        in_typical.fold(1.0, f64::max).ln() + DEPTH_ABOVE_READS
+    }
+
+    /// Logarithm of the expected depth of an individual that carries the marker.
+    fn log_mean(&self, i: usize, state: &State) -> f64 {
+        let x = &self.x[i * self.q..(i + 1) * self.q];
+        let linear: f64 = x.iter().zip(&state.theta).map(|(x, t)| x * t).sum();
+        (self.log_size[i] + linear).clamp(-8.0, 12.0)
     }
 
     /// Logarithm of the likelihood with its penalties, and its derivatives for each individual.
@@ -297,17 +380,15 @@ impl Design {
         // Probability of carriage and the logarithms of it and of its complement in each cell
         let shares: Vec<(f64, f64, f64)> = (0..2 * self.n_strata)
             .map(|cell| {
-                let logit = Self::logit(cell, state, model);
+                let logit = self.logit(cell, state, model);
                 let (up, down) = ((-logit).exp(), logit.exp());
                 (1.0 / (1.0 + up), -up.ln_1p(), -down.ln_1p())
             })
             .collect();
         let mut total = 0.0;
         for (i, term) in terms.iter_mut().enumerate() {
-            let x = &self.x[i * self.q..(i + 1) * self.q];
             let y = reads.depth[i];
-            let linear: f64 = x.iter().zip(&state.theta).map(|(x, t)| x * t).sum();
-            let eta = (self.log_size[i] + linear).clamp(-8.0, 12.0);
+            let eta = self.log_mean(i, state);
             let mean = eta.exp();
             let spread = (mean / reads.size).ln_1p();
             let (share, ln_share, ln_rest) = shares[self.cell[i]];
@@ -372,7 +453,13 @@ impl Design {
         let m = match model {
             Model::Null => q + k,
             Model::Free => q + k + 1,
+            Model::Complete(_) if k > self.n_compared_strata => q + k,
             Model::Complete(_) => q,
+        };
+        // Complete linkage leaves nothing to fit in the strata of both groups
+        let settled = match model {
+            Model::Complete(_) => self.n_compared_strata,
+            _ => 0,
         };
         let pick = |term: &Term| if exact { term.exact } else { term.expected };
         let depth = self.information(terms.iter().map(|term| pick(term)[0]));
@@ -406,7 +493,7 @@ impl Design {
             }
         }
         if m > q {
-            for (cell, &(slope, bend)) in cells.iter().enumerate() {
+            for (cell, &(slope, bend)) in cells.iter().enumerate().skip(2 * settled) {
                 let own = q + cell / 2;
                 grad[own] += slope;
                 hess[own * m + own] += bend;
@@ -414,7 +501,7 @@ impl Design {
                     hess[own * m + a] += mixed[cell * q + a];
                 }
                 if model == Model::Free {
-                    let (last, g) = (q + k, 0.5 - (cell % 2) as f64);
+                    let (last, g) = (q + k, self.contrast_of(cell));
                     grad[last] += g * slope;
                     hess[last * m + own] += g * bend;
                     hess[last * m + last] += g * g * bend;
@@ -423,7 +510,10 @@ impl Design {
                     }
                 }
             }
-            for own in q..m {
+            for own in q..q + settled {
+                hess[own * m + own] = 1.0;
+            }
+            for own in q + settled..m {
                 let value = state.alpha.get(own - q).copied().unwrap_or(state.beta);
                 grad[own] -= RIDGE * value;
                 hess[own * m + own] += RIDGE;
@@ -439,6 +529,7 @@ impl Design {
     /// steps of an EM algorithm, which are many and small.
     fn step(
         &self,
+        reads: &Reads,
         prior: &LoadPrior,
         model: Model,
         state: &State,
@@ -447,7 +538,11 @@ impl Design {
         let (mut grad, exact) = self.slopes(prior, model, state, terms, true);
         let m = grad.len();
         // A depth that would leave its bounds stays there, and the others move alone
-        let bound = if grad[0] < 0.0 { DEPTHS.0 } else { DEPTHS.1 };
+        let bound = if grad[0] < 0.0 {
+            LEAST_DEPTH
+        } else {
+            reads.most
+        };
         let fixed = state.theta[0] == bound;
         if fixed {
             grad[0] = 0.0;
@@ -473,13 +568,13 @@ impl Design {
     }
 
     /// The state after a step. A long step is shortened as a whole, so it still leads upwards.
-    fn moved(&self, state: &State, step: &[f64], part: f64) -> State {
+    fn moved(&self, reads: &Reads, state: &State, step: &[f64], part: f64) -> State {
         let mut next = state.clone();
         let (depth, shares) = step.split_at(self.q);
         for (value, step) in next.theta.iter_mut().zip(depth) {
             *value += part * step;
         }
-        next.theta[0] = next.theta[0].clamp(DEPTHS.0, DEPTHS.1);
+        next.theta[0] = next.theta[0].clamp(LEAST_DEPTH, reads.most);
         for (value, step) in next
             .alpha
             .iter_mut()
@@ -498,14 +593,14 @@ impl Design {
         let mut tried = terms.clone();
         let mut like = self.terms(reads, prior, model, state, &mut terms);
         'climb: for _ in 0..MAX_ROUNDS {
-            let Some(step) = self.step(prior, model, state, &terms) else {
+            let Some(step) = self.step(reads, prior, model, state, &terms) else {
                 break;
             };
             let (depth, shares) = step.split_at(self.q);
             let longest = |part: &[f64]| part.iter().fold(0.0f64, |top, s| top.max(s.abs()));
             let mut part = 1.0 / (longest(depth)).max(longest(shares) / 3.0).max(1.0);
             loop {
-                let mut next = self.moved(state, &step, part);
+                let mut next = self.moved(reads, state, &step, part);
                 let value = self.terms(reads, prior, model, &mut next, &mut tried);
                 if value >= like {
                     let gain = value - like;
@@ -559,9 +654,12 @@ impl Design {
             let like = self.fit(reads, prior, model, &mut state);
             (like, state)
         };
-        let starts = self.starts(reads.depth);
+        let mut guesses = self.guesses(reads.depth);
+        for (least, state) in &mut guesses {
+            self.settle(reads, prior, *least, state);
+        }
         let mut found = [0, 1].map(|k| {
-            let states = known[k].iter().map(|(_, state)| state).chain(&starts);
+            let states = known[k].iter().chain(&guesses).map(|(_, state)| state);
             states
                 .map(|state| fit(models[k], state.clone()))
                 .collect::<Vec<_>>()
@@ -585,6 +683,7 @@ impl Design {
                 .map(|(&y, &f)| libm::lgamma(y + size) - base - f)
                 .collect::<Vec<f64>>()
         });
+        let most = self.most(depth);
         let settings: Vec<(Reads, &LoadPrior, f64)> = (0..SIZES.len())
             .flat_map(|k| exposure.priors.iter().rev().map(move |prior| (k, prior)))
             .map(|(k, prior)| {
@@ -593,6 +692,7 @@ impl Design {
                     factorial: &factorial,
                     constant: &constants[k],
                     size: SIZES[k],
+                    most,
                 };
                 let weight = prior.share.ln() + exposure.size_weights[k].ln();
                 (reads, prior, weight)
@@ -665,18 +765,19 @@ impl Design {
     fn screen(&self, depths: &[u16], min_depth: u16) -> f64 {
         let mut lowest = 1.0f64;
         for least in [1, min_depth] {
-            let mut strata = vec![[0u32; 4]; self.n_strata + 1];
-            for (i, &column) in self.columns.iter().enumerate() {
+            let all = self.n_compared_strata;
+            let mut strata = vec![[0u32; 4]; all + 1];
+            for (i, &column) in self.compared().enumerate() {
                 let group = usize::from(self.contrast[i] < 0.0);
                 let shows = u32::from(depths[column] >= least);
-                for s in [self.stratum[i], self.n_strata] {
+                for s in [self.stratum[i], all] {
                     strata[s][group] += shows;
                     strata[s][group + 2] += 1;
                 }
             }
             let tables: Vec<(u32, u32, u32, u32)> =
                 strata.iter().map(|t| (t[0], t[1], t[2], t[3])).collect();
-            for part in [&tables[self.n_strata..], &tables[..self.n_strata]] {
+            for part in [&tables[all..], &tables[..all]] {
                 let result = stats::cochran_mantel_haenszel(part, false);
                 if result.n_informative_strata > 0 {
                     lowest = lowest.min(result.p_value);
@@ -737,6 +838,78 @@ struct CarriageRow {
     fit: CarriageFit,
 }
 
+/// The individuals of both groups, and after them those of neither unless they are left out.
+///
+/// An individual without a stratum is not compared when the others have one.
+fn compared_and_others(
+    names: &[String],
+    popmap: &Popmap,
+    groups: &GroupConfig,
+    strata: Option<&Strata>,
+    exposure: &Exposure,
+    params: &CarriageParams,
+) -> Design {
+    let contrast = |name: &String| match popmap.get_group(name) {
+        Some(group) if group == groups.group1 => 0.5,
+        Some(group) if group == groups.group2 => -0.5,
+        _ => 0.0,
+    };
+    let label = |name: &String| match strata {
+        Some(strata) => strata.get(name).map(String::as_str),
+        None => Some(""),
+    };
+    let mut compared = Vec::new();
+    let mut others = Vec::new();
+    for (column, name) in names.iter().enumerate() {
+        match (contrast(name), label(name)) {
+            (contrast, Some(label)) if contrast != 0.0 => compared.push((column, contrast, label)),
+            (_, label) if exposure.size[column] > 0.0 => {
+                others.push((column, 0.0, label.unwrap_or("")));
+            }
+            _ => {}
+        }
+    }
+    if params.tested_only {
+        others.clear();
+    }
+
+    let mut design = Design {
+        columns: Vec::new(),
+        contrast: Vec::new(),
+        stratum: Vec::new(),
+        n_strata: 0,
+        n_compared_strata: 0,
+        cell: Vec::new(),
+        log_size: Vec::new(),
+        x: Vec::new(),
+        products: Vec::new(),
+        q: 1,
+    };
+    let r = exposure.n_axes;
+    let mut x = Vec::new();
+    for individuals in [compared, others] {
+        design.n_compared_strata = design.n_strata;
+        let mut labels: Vec<&str> = Vec::new();
+        for (column, contrast, label) in individuals {
+            let known = labels.iter().position(|known| *known == label);
+            let own = design.n_compared_strata + known.unwrap_or(labels.len());
+            if known.is_none() {
+                labels.push(label);
+            }
+            design.columns.push(column);
+            design.contrast.push(contrast);
+            design.stratum.push(own);
+            design.cell.push(2 * own + usize::from(contrast < 0.0));
+            design.log_size.push(exposure.size[column].ln());
+            x.push(1.0);
+            x.extend_from_slice(&exposure.axes[column * r..(column + 1) * r]);
+        }
+        design.n_strata += labels.len();
+    }
+    design.set_axes(x, r + 1);
+    design
+}
+
 /// Run `carriage` against an open marker stream, which has to store depths and sequences.
 pub fn run_with_source<S: MarkerStream>(
     source: &S,
@@ -756,48 +929,7 @@ pub fn run_with_source<S: MarkerStream>(
         log::warn!("carriage: no axes of exposure, only the size factors are in use");
     }
 
-    let mut labels: Vec<&str> = Vec::new();
-    let mut design = Design {
-        columns: Vec::new(),
-        contrast: Vec::new(),
-        stratum: Vec::new(),
-        n_strata: 0,
-        cell: Vec::new(),
-        log_size: Vec::new(),
-        x: Vec::new(),
-        products: Vec::new(),
-        q: exposure.n_axes + 1,
-    };
-    let mut x = Vec::new();
-    for (column, name) in names.iter().enumerate() {
-        let contrast = match popmap.get_group(name) {
-            Some(group) if group == groups.group1 => 0.5,
-            Some(group) if group == groups.group2 => -0.5,
-            _ => continue,
-        };
-        let label = match strata {
-            Some(strata) => match strata.get(name) {
-                Some(label) => label.as_str(),
-                None => continue,
-            },
-            None => "",
-        };
-        let stratum = labels.iter().position(|known| *known == label);
-        let own = stratum.unwrap_or(labels.len());
-        design.stratum.push(own);
-        design.cell.push(2 * own + usize::from(contrast < 0.0));
-        if stratum.is_none() {
-            labels.push(label);
-        }
-        design.columns.push(column);
-        design.contrast.push(contrast);
-        design.log_size.push(exposure.size[column].ln());
-        x.push(1.0);
-        let r = exposure.n_axes;
-        x.extend_from_slice(&exposure.axes[column * r..(column + 1) * r]);
-    }
-    design.set_axes(x, exposure.n_axes + 1);
-    design.n_strata = labels.len();
+    let design = compared_and_others(names, popmap, &groups, strata, &exposure, params);
     let totals = [0.5, -0.5].map(|sign| design.contrast.iter().filter(|&&g| g == sign).count());
     if totals.contains(&0) {
         return Err("carriage: the depth table needs individuals of both groups".into());
@@ -806,7 +938,7 @@ pub fn run_with_source<S: MarkerStream>(
     let tested = AtomicU64::new(0);
     let evaluate = |marker: &crate::marker::Marker| -> Option<CarriageRow> {
         let depths = &marker.individual_depths;
-        let own = design.columns.iter().map(|&column| depths[column]);
+        let own = design.compared().map(|&column| depths[column]);
         let shown = own.clone().filter(|&d| d >= params.min_depth).count();
         if shown == 0 {
             return None;
@@ -817,7 +949,8 @@ pub fn run_with_source<S: MarkerStream>(
         {
             return None;
         }
-        let depth: Vec<f64> = own.clone().map(f64::from).collect();
+        let columns = design.columns.iter();
+        let depth: Vec<f64> = columns.map(|&column| f64::from(depths[column])).collect();
         let mut shows = [0; 2];
         for (d, &g) in own.zip(&design.contrast) {
             shows[usize::from(g < 0.0)] += u32::from(d >= params.min_depth);
@@ -850,9 +983,9 @@ pub fn run_with_source<S: MarkerStream>(
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
     writeln!(
         output,
-        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};group1:{};group2:{};n_group1:{};n_group2:{};n_tested:{};n_fitted:{}",
+        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};group1:{};group2:{};n_group1:{};n_group2:{};n_others:{};n_tested:{};n_fitted:{}",
         params.min_depth,
-        design.n_strata,
+        design.n_compared_strata,
         Cg(params.threshold),
         Cg(params.screen),
         exposure.n_axes,
@@ -861,6 +994,7 @@ pub fn run_with_source<S: MarkerStream>(
         groups.group2,
         totals[0],
         totals[1],
+        design.len() - totals[0] - totals[1],
         tested,
         rows.len()
     )?;
@@ -882,7 +1016,7 @@ pub fn run_with_source<S: MarkerStream>(
         None => None,
     };
     // One parameter for each stratum and one for the difference are fixed at a bound
-    let complete_df = design.n_strata as u32 + 1;
+    let complete_df = design.n_compared_strata as u32 + 1;
     for ((row, &(p, _)), &q) in rows.iter().zip(&p_values).zip(&q_values) {
         let corrected = stats::bonferroni_correct(p, tested);
         if !params.emit_all && q >= params.threshold {
@@ -890,10 +1024,12 @@ pub fn run_with_source<S: MarkerStream>(
         }
         let fit = &row.fit;
         let mut carry = [0.0; 2];
-        for (value, &g) in fit.carriage.iter().zip(&design.contrast) {
+        let mut unsure = 0.0;
+        let compared = &fit.carriage[..totals[0] + totals[1]];
+        for (value, &g) in compared.iter().zip(&design.contrast) {
             carry[usize::from(g < 0.0)] += value;
+            unsure += 4.0 * value * (1.0 - value);
         }
-        let unsure: f64 = fit.carriage.iter().map(|c| 4.0 * c * (1.0 - c)).sum();
         writeln!(
             output,
             "{}\t{}\t{}\t{}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
@@ -963,6 +1099,13 @@ mod tests {
             contrast: groups.to_vec(),
             stratum: strata.to_vec(),
             n_strata: strata.iter().max().unwrap() + 1,
+            n_compared_strata: strata
+                .iter()
+                .zip(groups)
+                .filter(|(_, g)| **g != 0.0)
+                .map(|(s, _)| s + 1)
+                .max()
+                .unwrap(),
             cell: strata
                 .iter()
                 .zip(groups)
@@ -996,6 +1139,48 @@ mod tests {
         let carriers: f64 = fit.carriage.iter().sum();
         assert!((carriers - 21.0).abs() < 1e-3);
         assert!(stats::chi2_sf(fit.complete, 2) < 1e-9);
+
+        // Individuals of neither group say nothing about the difference
+        let (mut groups, mut strata, mut depth) = (groups, vec![0; 40], depth);
+        for i in 0..12 {
+            groups.push(0.0);
+            strata.push(1);
+            depth.push([60.0, 0.0, 0.0][i % 3]);
+        }
+        let design = self::design(&groups, &strata);
+        let more = design.test(&depth, &Exposure::flat(vec![1.0; 52]));
+        assert!((more.statistic - g).abs() < 0.01, "{} {g}", more.statistic);
+        assert!((more.log_odds - odds).abs() < 0.02, "{}", more.log_odds);
+        assert!((more.complete - fit.complete).abs() < 0.05);
+    }
+
+    /// Two libraries go with the two groups, and the second one loses the marker nearly always.
+    /// Individuals of neither group show the same loss, so it is no difference in carriage.
+    #[test]
+    fn others_tell_a_lost_marker_from_a_missing_one() {
+        let groups: Vec<f64> = (0..72)
+            .map(|i| [0.5, -0.5, 0.0, 0.0, 0.0, 0.0][i / 12])
+            .collect();
+        let strata: Vec<usize> = (0..72).map(|i| usize::from(i >= 24)).collect();
+        let few = [0.0, 1.0, 0.0, 1.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0, 0.0, 1.0];
+        let depth: Vec<f64> = (0..72)
+            .map(|i| if (i / 12) % 2 == 0 { 20.0 } else { few[i % 12] })
+            .collect();
+        let mut exposure = Exposure::flat(vec![1.0; 72]);
+        exposure.n_axes = 1;
+        exposure.priors = vec![LoadPrior {
+            share: 1.0,
+            precision: vec![25.0],
+            log_det: 25.0f64.ln(),
+        }];
+        let [alone, together] = [24, 72].map(|n| {
+            let mut design = design(&groups[..n], &strata[..n]);
+            let x = (0..n).flat_map(|i| [1.0, [1.0, -1.0][(i / 12) % 2]]);
+            design.set_axes(x.collect(), 2);
+            design.test(&depth[..n], &exposure).statistic
+        });
+        assert!(alone > 10.0, "{alone}");
+        assert!(together < 1.0, "{together}");
     }
 
     /// Individuals who could not have shown the marker are no evidence for its absence.
@@ -1020,6 +1205,7 @@ mod tests {
 
     /// Sixty individuals of two groups with one axis that goes with the group, as a library
     /// does, and markers that leave room for two readings: few carriers, or many with few reads.
+    /// There can be others of neither group.
     struct Simulated {
         design: Design,
         exposure: Exposure,
@@ -1027,18 +1213,21 @@ mod tests {
     }
 
     impl Simulated {
-        fn new() -> Self {
-            let groups: Vec<f64> = (0..60).map(|i| if i < 30 { 0.5 } else { -0.5 }).collect();
-            let strata: Vec<usize> = (0..60).map(|i| (i / 10) % 2).collect();
+        fn new(others: usize) -> Self {
+            let n = 60 + others;
+            let groups: Vec<f64> = (0..n).map(|i| [0.5, -0.5, 0.0][(i / 30).min(2)]).collect();
+            let strata: Vec<usize> = (0..n)
+                .map(|i| if i < 60 { (i / 10) % 2 } else { 2 })
+                .collect();
             let mut design = design(&groups, &strata);
-            let x = (0..60)
+            let x = (0..n)
                 .flat_map(|i| {
-                    let sign = if i % 5 < 3 { 2.0 } else { -2.0 };
-                    [1.0, sign * groups[i]]
+                    let sign = if i % 5 < 3 { 1.0 } else { -1.0 };
+                    [1.0, if (30..60).contains(&i) { -sign } else { sign }]
                 })
                 .collect();
             design.set_axes(x, 2);
-            let mut exposure = Exposure::flat(vec![1.0; 60]);
+            let mut exposure = Exposure::flat(vec![1.0; n]);
             exposure.n_axes = 1;
             exposure.priors = [(0.6, 0.1f64), (0.3, 0.5), (0.1, 2.0)]
                 .into_iter()
@@ -1066,7 +1255,7 @@ mod tests {
         fn marker(&mut self) -> Vec<f64> {
             let depth = 0.5 + 12.0 * self.uniform();
             let (load, share) = (3.0 * self.uniform() - 1.5, self.uniform());
-            (0..60)
+            (0..self.design.len())
                 .map(|i| {
                     if self.uniform() > share {
                         return 0.0;
@@ -1085,15 +1274,22 @@ mod tests {
         fn guess(&mut self) -> State {
             State {
                 theta: vec![4.0 * self.uniform() - 1.0, 4.0 * self.uniform() - 2.0],
-                alpha: (0..2).map(|_| 6.0 * self.uniform() - 3.0).collect(),
+                alpha: (0..self.design.n_strata)
+                    .map(|_| 6.0 * self.uniform() - 3.0)
+                    .collect(),
                 beta: 8.0 * self.uniform() - 4.0,
-                carriage: vec![0.0; 60],
+                carriage: vec![0.0; self.design.len()],
             }
         }
     }
 
     /// Call `each` with the reads and the prior of every size and prior of a marker.
-    fn for_each_part(depth: &[f64], exposure: &Exposure, mut each: impl FnMut(&Reads, &LoadPrior)) {
+    fn for_each_part(
+        design: &Design,
+        depth: &[f64],
+        exposure: &Exposure,
+        mut each: impl FnMut(&Reads, &LoadPrior),
+    ) {
         let factorial: Vec<f64> = depth.iter().map(|&y| libm::lgamma(y + 1.0)).collect();
         for size in SIZES {
             let constant: Vec<f64> = depth
@@ -1106,6 +1302,7 @@ mod tests {
                 factorial: &factorial,
                 constant: &constant,
                 size,
+                most: design.most(depth),
             };
             for prior in exposure.priors.iter().rev() {
                 each(&reads, prior);
@@ -1115,14 +1312,15 @@ mod tests {
 
     #[test]
     fn slopes_are_those_of_the_likelihood() {
-        let mut data = Simulated::new();
-        for _ in 0..20 {
+        let mut both = [0, 20].map(Simulated::new);
+        for round in 0..30 {
+            let data = &mut both[round % 2];
             let (depth, state) = (data.marker(), data.guess());
             let (design, exposure) = (&data.design, &data.exposure);
-            for_each_part(&depth, exposure, |reads, prior| {
+            for_each_part(design, &depth, exposure, |reads, prior| {
                 for model in [Model::Null, Model::Free, Model::Complete(1.0)] {
                     let slopes = |state: &State| {
-                        let mut terms = vec![Term::default(); 60];
+                        let mut terms = vec![Term::default(); design.len()];
                         let mut state = state.clone();
                         let like = design.terms(reads, prior, model, &mut state, &mut terms);
                         let (grad, hess) = design.slopes(prior, model, &state, &terms, true);
@@ -1134,11 +1332,14 @@ mod tests {
                     }
                     let (_, grad, hess) = slopes(&state);
                     let m = grad.len();
-                    for a in 0..m {
+                    // Complete linkage fixes the coefficients of the strata of both groups
+                    let fixed =
+                        |a: usize| matches!(model, Model::Complete(_)) && (2..2 + 2).contains(&a);
+                    for a in (0..m).filter(|&a| !fixed(a)) {
                         let mut step = vec![0.0; m];
                         step[a] = 1e-5;
-                        let [(up, up_grad, _), (down, down_grad, _)] =
-                            [1.0, -1.0].map(|part| slopes(&design.moved(&state, &step, part)));
+                        let [(up, up_grad, _), (down, down_grad, _)] = [1.0, -1.0]
+                            .map(|part| slopes(&design.moved(reads, &state, &step, part)));
                         let slope = (up - down) / 2e-5;
                         assert!((slope - grad[a]).abs() < 1e-4 * (1.0 + slope.abs()));
                         for b in 0..=a {
@@ -1154,15 +1355,19 @@ mod tests {
 
     #[test]
     fn no_random_start_leads_to_a_higher_peak() {
-        let mut data = Simulated::new();
+        let mut both = [0, 20].map(Simulated::new);
         let mut missed = Vec::new();
-        for marker in 0..150 {
+        for marker in 0..200 {
+            let data = &mut both[marker % 2];
             let depth = data.marker();
+            if depth.iter().filter(|&&y| y > 0.0).count() < LEAST_CARRIERS {
+                continue;
+            }
             let guesses: Vec<State> = (0..8).map(|_| data.guess()).collect();
             let (design, exposure) = (&data.design, &data.exposure);
             let parts = design.parts(&depth, exposure);
             let mut part = 0;
-            for_each_part(&depth, exposure, |reads, prior| {
+            for_each_part(design, &depth, exposure, |reads, prior| {
                 let weight = prior.share.ln() + (1.0f64 / 3.0).ln();
                 for (model, name, own) in [
                     (Model::Null, "null", parts[part].null),

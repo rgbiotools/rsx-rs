@@ -858,6 +858,10 @@ with or without --strata <FILE>.")]
         /// Most markers from which the exposure is learned
         #[arg(long = "panel-size", default_value = "16000", value_name = "N")]
         panel_size: usize,
+        /// Leave out the individuals of neither group, who help to tell a lost marker from a
+        /// missing one
+        #[arg(long = "tested-only")]
+        tested_only: bool,
         /// Emit every fitted marker
         #[arg(long = "all")]
         emit_all: bool,
@@ -1286,6 +1290,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             screen,
             max_axes,
             panel_size,
+            tested_only,
             emit_all,
             groups,
         } => {
@@ -1304,6 +1309,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     max_axes,
                     panel_size,
                 },
+                tested_only,
                 emit_all,
                 group1,
                 group2,
