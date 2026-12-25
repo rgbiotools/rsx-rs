@@ -6,6 +6,7 @@
 use crate::bitset::GroupMask;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
+use crate::smallest_p::Comparison;
 use crate::source::MarkerStream;
 use crate::stats;
 use crate::stats::Cg;
@@ -162,15 +163,26 @@ pub fn run_with_source<S: MarkerStream>(
         }
     };
 
+    let comparison = Comparison {
+        groups: [&groups.group1, &groups.group2],
+        totals: [total_g1, total_g2],
+        method: params.test_method,
+        correction: params.correction,
+        level: f64::from(params.signif_threshold),
+        n_markers,
+    };
+    comparison.warn("distrib");
+
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
     writeln!(
         output,
-        "#source:rsx-distrib;min_depth:{};signif_threshold:{};correction:{};n_markers:{};n_tests:{}",
+        "#source:rsx-distrib;min_depth:{};signif_threshold:{};correction:{};n_markers:{};n_tests:{};smallest_p:{}",
         params.min_depth,
         Cg(threshold_note),
         corr_label,
         n_markers,
-        n_tests
+        n_tests,
+        comparison.smallest_p()
     )?;
     if params.output_bayes {
         writeln!(
