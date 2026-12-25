@@ -56,7 +56,8 @@ rsx_freq <- function(table_path, output_file, min_depth = 1L) {
 #' @param output_file Output path (TSV).
 #' @param min_depth Minimum depth threshold.
 #' @param signif_threshold Significance threshold.
-#' @param group1,group2 Group labels to contrast (e.g. "M", "F").
+#' @param group1,group2 Group labels to contrast (e.g. "M", "F"). Without them,
+#'   the two groups of the population map in the order in which it has them.
 #' @param correction Multiple-testing correction: "bonferroni", "fdr", "none".
 #' @param test Statistical test: "chisq", "fisher", "gtest".
 #' @param output_bayes Also emit Bayesian columns.
@@ -243,7 +244,7 @@ rsx_triage <- function(table_path, popmap_path, output_file,
                        bf_group2_beta = 1.0,
                        bf_null_alpha = 1.0,
                        bf_null_beta = 1.0,
-                       group1 = "M", group2 = "F",
+                       group1 = "", group2 = "",
                        posterior_linked_family = "fixed",
                        posterior_linked_probability = linked_probability,
                        posterior_linked_alpha = 1.0,

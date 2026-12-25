@@ -162,8 +162,8 @@ class TriageParams:
     correction: Literal["bonferroni", "fdr", "none"] = "bonferroni"
     test: Literal["chisq", "fisher", "gtest"] = "chisq"
     output_fasta: bool = False
-    group1: str = "M"
-    group2: str = "F"
+    group1: str = ""
+    group2: str = ""
 
 # --------------------------------------------------------------------------- #
 # Low-level direct bindings (for power users / compatibility)

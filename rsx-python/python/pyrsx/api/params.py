@@ -41,5 +41,6 @@ class TriageParams:
     correction: Literal["bonferroni", "fdr", "none"] = "bonferroni"
     test: Literal["chisq", "fisher", "gtest"] = "chisq"
     output_fasta: bool = False
-    group1: str = "M"
-    group2: str = "F"
+    # Without names the population map gives the two groups, in its order
+    group1: str = ""
+    group2: str = ""

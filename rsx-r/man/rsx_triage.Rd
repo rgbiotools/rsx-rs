@@ -22,8 +22,8 @@ rsx_triage(
   bf_group2_beta = 1,
   bf_null_alpha = 1,
   bf_null_beta = 1,
-  group1 = "M",
-  group2 = "F",
+  group1 = "",
+  group2 = "",
   posterior_linked_family = "fixed",
   posterior_linked_probability = linked_probability,
   posterior_linked_alpha = 1,
@@ -66,7 +66,8 @@ marker prevalence under the group-2-linked alternative.}
 \item{bf_null_alpha, bf_null_beta}{Beta-prior shape parameters for marker
 prevalence under the null model.}
 
-\item{group1, group2}{Group labels to contrast (e.g. "M", "F").}
+\item{group1, group2}{Group labels to contrast (e.g. "M", "F"). Without them,
+the two groups of the population map in the order in which it has them.}
 
 \item{posterior_linked_family, posterior_null_family}{Posterior prevalence
 family: \code{"fixed"} uses its explicit probability; \code{"beta"} integrates over

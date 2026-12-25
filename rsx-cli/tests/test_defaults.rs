@@ -18,9 +18,9 @@ const COMMANDS: [&str; 8] = [
     "process", "freq", "distrib", "signif", "triage", "depth", "merge", "pca",
 ];
 
-/// Parameters without a counterpart: the names of the two groups, the way to the median, which
-/// gives the same numbers, and how the table object of Python takes its settings.
-const WITHOUT_OPTION: [&str; 6] = ["group1", "group2", "groups", "streaming", "params", "k"];
+/// Parameters without a counterpart: the way to the median, which gives the same numbers, and how
+/// the table object of Python takes its settings.
+const WITHOUT_OPTION: [&str; 3] = ["streaming", "params", "k"];
 
 /// Read a file of the repository.
 fn source(path: &str) -> String {
@@ -51,9 +51,11 @@ fn parameters(text: &str) -> Vec<&str> {
     panic!("the list of parameters does not end");
 }
 
-/// A value of R or Python as JSON. `None` and the name of another parameter become `null`.
+/// A value of R or Python as JSON. `None`, an empty text and the name of another parameter
+/// become `null`.
 fn value_of(text: &str) -> Value {
     match text {
+        "\"\"" => Value::Null,
         "TRUE" | "True" => Value::Bool(true),
         "FALSE" | "False" => Value::Bool(false),
         _ if text.starts_with('"') => Value::from(text.trim_matches('"')),
@@ -79,6 +81,7 @@ fn compare(place: &str, parameters: &[&str], options: &BTreeMap<String, Value>) 
             continue;
         }
         let option = match name {
+            "group1" | "group2" => "groups".to_string(),
             "n_components" => "components".to_string(),
             "output_bayes" => "bayes".to_string(),
             "prior" => "prior-probability".to_string(),
