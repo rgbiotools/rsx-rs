@@ -4,6 +4,17 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Changed
+- The release workflow installs `dist` from an archive with a pinned SHA256 and
+  no longer runs a downloaded script.
+- `CITATION.cff` lists the Zenodo record of the paper as data and not as an
+  identifier of the software.
+
+### Fixed
+- `benchmarks/check_literature_manifest.py` rejects an accession that is not a
+  BioProject, also in a commented row, and `run_literature_benchmarks.py` skips
+  commented rows.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

@@ -3,7 +3,8 @@ members = ["cargo:."]
 
 # Config for 'dist'
 [dist]
-# The preferred dist version to use in CI (Cargo.toml SemVer syntax)
+# The preferred dist version to use in CI (Cargo.toml SemVer syntax).
+# scripts/ci/install_pinned.sh installs it and holds its checksums: change both together.
 cargo-dist-version = "0.30.3"
 # CI backends to support
 ci = "github"
@@ -13,7 +14,7 @@ installers = ["shell"]
 # No Windows target: the default `map` feature pulls minimap2-sys, which does
 # not build on MSVC. Windows users build from source without the map feature.
 targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu"]
-# Allow SHA-pinned actions in .github/workflows/release.yml
+# Allow SHA-pinned actions and checked downloads in .github/workflows/release.yml
 allow-dirty = ["ci"]
 
 [dist.github-custom-runners]
