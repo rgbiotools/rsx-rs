@@ -115,6 +115,41 @@ fn a_perfect_marker_needs_enough_individuals() {
 }
 
 #[test]
+fn perfect_markers_after_the_false_discovery_rate() {
+    let section = "Is one marker linked to sex?";
+    // How many markers of ten males and no female, among 100,000, get a q-value below 0.05
+    let needed = |p: f64| {
+        let passes = |perfect: u64| {
+            let q = stats::benjamini_hochberg_weighted(&[(p, perfect), (1.0, 100_000 - perfect)]);
+            q[0] < 0.05
+        };
+        let found = (1..1_000).find(|&perfect| passes(perfect)).unwrap();
+        // The largest rank decides: M p / i < 0.05
+        assert!(100_000.0 * p / (found as f64) < 0.05);
+        assert!(found == 1 || 100_000.0 * p / (found as f64 - 1.0) >= 0.05);
+        found
+    };
+    let fisher = stats::fisher_exact(10, 0, 10, 10);
+    let gtest = stats::g_test(10, 0, 10, 10);
+    shows(
+        section,
+        &[
+            &format!("needs {} of them", needed(fisher)),
+            &format!(
+                "and {} with the chi-squared test",
+                needed(stats::p_association(10, 0, 10, 10))
+            ),
+            &format!("\\(p = {gtest:.8}\\)"),
+            &format!("number is {:.0} times larger", fisher / gtest),
+        ],
+    );
+    // A single perfect marker passes Bonferroni with the G-test only
+    assert_eq!(needed(gtest), 1);
+    assert!(stats::bonferroni_correct(gtest, 100_000) < 0.05);
+    assert!(stats::bonferroni_correct(fisher, 100_000) >= 0.05);
+}
+
+#[test]
 fn the_same_marker_in_more_than_one_lake() {
     let section = "Does the link hold in every lake?";
     // Common in the lake with many males, rare in the lake with many females: a false hit of
@@ -142,6 +177,17 @@ fn the_same_marker_in_more_than_one_lake() {
     close(turnover.breslow_day_p, tail(breslow_day));
     assert_eq!(turnover.breslow_day_df, 1);
 
+    // No link in the first lake and a complete one in the second. 3 of 4 males and 1 of 4
+    // females have the common odds ratio 9, and so have 6 of 8 and 2 of 8
+    let uneven = stats::cochran_mantel_haenszel(&[(2, 2, 4, 4), (8, 0, 8, 8)], true);
+    let link = (4.0f64 - 0.5).powi(2) / (4.0 / 7.0 + 16.0 / 15.0);
+    close(uneven.chi2, link);
+    close(uneven.common_odds_ratio, 9.0);
+    let correction = 1.0 / (3.0 / 8.0 + 3.0 / 4.0);
+    let corrected = 8.0 / 3.0 + 4.0 * 4.0 / 3.0 - correction;
+    close(uneven.breslow_day_stat, corrected);
+    close(uneven.breslow_day_p, tail(corrected));
+
     // A marker of all males and no female in both lakes has no finite odds ratio to compare
     let complete = stats::cochran_mantel_haenszel(&[(5, 0, 5, 5), (5, 0, 5, 5)], true);
     assert!(complete.common_odds_ratio.is_infinite());
@@ -156,8 +202,28 @@ fn the_same_marker_in_more_than_one_lake() {
             &format!("{:.3}", tail(chi_squared)),
             &format!("{breslow_day:.1}"),
             &format!("{:.4}", tail(breslow_day)),
+            &format!("{link:.2}"),
+            &format!("{:.4}", tail(link)),
+            &format!("{correction:.2}"),
+            &format!("{corrected:.2}"),
+            &format!("{:.4}", tail(corrected)),
         ],
     );
+}
+
+#[test]
+fn an_exact_test_keeps_its_level_without_a_link() {
+    // For every number of carriers, the probability of a table with p < 0.05
+    for (males, females) in [(10, 10), (28, 15)] {
+        for carriers in 1..males + females {
+            let below: f64 = (carriers.saturating_sub(females)..=carriers.min(males))
+                .filter(|&x| stats::fisher_exact(x, carriers - x, males, females) < 0.05)
+                .map(|x| choose(males, x) * choose(females, carriers - x))
+                .sum::<f64>()
+                / choose(males + females, carriers);
+            assert!(below < 0.05, "{carriers} carriers: {below}");
+        }
+    }
 }
 
 #[test]
@@ -367,6 +433,39 @@ fn em_with_two_parts() {
             &format!("{share:.4}"),
             &format!("After {} steps", steps.len() - 1),
         ],
+    );
+}
+
+#[test]
+fn the_share_falls_without_linked_markers_and_the_likelihood_never_does() {
+    // Logarithm of the probability of the table, up to a constant
+    let likelihood = |counts: &[(u32, u32)], share: f64| -> f64 {
+        counts
+            .iter()
+            .map(|&(x, y)| (share * likelihood_ratio(x, y, 4, 4) + 1.0 - share).ln())
+            .sum()
+    };
+    let mut counts = Vec::new();
+    for (x, y, count) in KINDS {
+        counts.extend(vec![(x, y); count as usize]);
+    }
+    for (table, climbs) in [(&counts[..], true), (&counts[3..], false)] {
+        let mut before = 0.01;
+        for step in 1..=6 {
+            let (share, _) = stats::empirical_bayes_em(table, 4, 4, 0.9, step);
+            assert_eq!(share > before, climbs, "step {step}: {before} to {share}");
+            assert!(likelihood(table, share) >= likelihood(table, before));
+            before = share;
+        }
+    }
+    let after = |steps| stats::empirical_bayes_em(&counts[3..], 4, 4, 0.9, steps).0;
+    let mean = (12.0 * probability(likelihood_ratio(2, 2, 4, 4), 0.01)
+        + 5.0 * probability(likelihood_ratio(1, 0, 4, 4), 0.01))
+        / 17.0;
+    close(after(1), mean);
+    shows(
+        "How large is the linked share?",
+        &[&format!("{:.5}", after(1)), &format!("{:.6}", after(2))],
     );
 }
 

@@ -15,11 +15,29 @@ All notable changes to rsx-rs are documented here.
   an RTX 5070 with the time of each copy and of the calculation, next to the CPU of this
   version. The raw files are in `benchmarks/results`, and `benchmarks/plot_cuda_benchmarks.py`
   draws the figures from them. The older A100 file and its figures are gone.
+- `benchmarks/sexcheck_panel_size.py` draws small panels from one table and asks `sexcheck` for
+  their system. The table on the statistics page comes from it.
+- `pixi run -e benchmark test-benchmarks` tests the benchmark scripts and compares the numbers
+  of the manual with the raw results. CI runs it.
+- `rsxcore::commands::pca::accumulate_gram_streaming` is public, so that a program can time or
+  use the pass over the markers alone.
+
+### Changed
+- **`cmh` applies the correction of Tarone (1985) to the Breslow-Day test**, as the notes for
+  0.4.0 and the citations say. Up to now it wrote the plain sum. `BreslowDay_Stat` becomes a
+  little smaller and `BreslowDay_P` a little larger when the differences between the strata do
+  not cancel, so a marker close to `--heterogeneity-threshold` can lose its flag. The other
+  columns stay the same.
+- The example `benchmark_cuda_coverage` writes two times for one CPU core: `cpu_s` works out
+  every marker anew, and `cpu_rsx_s` is the code of the commands. It does not write the name of
+  the host.
 
 ### Fixed
-- The manual named columns of `sexcheck` that the command does not write, said that the CUDA
-  backend computes the chi-squared test only, and said that `cmh` applies the correction of
-  Tarone. The command computes the plain Breslow-Day sum.
+- The manual named columns of `sexcheck` that the command does not write, and said that the
+  CUDA backend computes the chi-squared test only. The table of outputs in the README named
+  columns that `dosage`, `cmh`, `assoc`, `windows`, `alleles` and `discover` do not write.
+- The help of `sexcheck` and of its MCP tool said that it infers environmental sex
+  determination. The answer `undifferentiated` means that too few markers follow the groups.
 
 ## [0.5.0] - 2026-12-25
 

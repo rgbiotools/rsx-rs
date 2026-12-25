@@ -95,9 +95,9 @@ Fisher's number is the exact one. The chi-squared test is a little too careful
 here, and the G-test gives a /p/-value nine times too small.
 
 *How many fish do you need?* The best marker there is, in all males and in no
-female, still has to beat chance over the whole table. With the correction for
-many markers (see below) at a level of 0.05, it does so only when the table has no
-more markers than this:
+female, still has to beat chance over the whole table. With the Bonferroni correction
+(see below) at a level of 0.05, it does so only when the table has no more markers than
+this:
 
 | Males, and as many females | Chi-squared | Fisher |
 |---+---+---|
@@ -108,9 +108,18 @@ more markers than this:
 | 15 | 156,919 | 3.9 million |
 | 20 | 26.7 million | 3.4 billion |
 
-A RAD table often has 100,000 markers. With ten males and ten females, =signif= can
-then never give a hit, whatever the biology. Zero hits from such a panel say nothing
-about the species.
+A RAD table often has 100,000 markers. With ten males and ten females, neither of these
+two tests can then give a hit after Bonferroni, whatever the biology. Zero hits from such
+a panel say nothing about the species.
+
+Two other choices do give hits there, and you should know what they stand on:
+
+- =--correction fdr= asks less when many markers are perfect. It needs 22 of them in the
+  100,000 with Fisher's test, and 114 with the chi-squared test. A large region that only
+  one sex has can give so many, a small one cannot.
+- =--test gtest= lets a single perfect marker pass, with \(p = 0.00000014\). The exact
+  number is 77 times larger, so the hit comes from the approximation and not from the
+  fish.
 
 *When not to use it.*
 
@@ -143,12 +152,16 @@ ratio
 
 which is 1 without a link. A second test, of Breslow and Day, asks whether the lakes
 agree with each other. Let \(A_k\) be the number of male carriers that would give lake
-\(k\) the common odds ratio. The sum
+\(k\) the common odds ratio, and \(d_k = x_k - A_k\) the difference from it. Then
 
-\[ \mathrm{BD} = \sum_k (x_k - A_k)^2 \, B_k, \qquad B_k = \frac{1}{A_k} + \frac{1}{m_k - A_k} + \frac{1}{c_k - A_k} + \frac{1}{f_k - c_k + A_k} \]
+\[ \mathrm{BD} = \sum_k d_k^2 \, B_k - \frac{\left( \sum_k d_k \right)^2}{\sum_k 1 / B_k}, \qquad B_k = \frac{1}{A_k} + \frac{1}{m_k - A_k} + \frac{1}{c_k - A_k} + \frac{1}{f_k - c_k + A_k} \]
 
-has a chi-squared distribution with one degree of freedom less than there are lakes. A
-small /p/-value here means that the link is not the same in every lake.
+has a chi-squared distribution with one degree of freedom less than there are lakes.
+\(1 / B_k\) is the variance of the number of male carriers in lake \(k\) at that odds ratio.
+The part after the minus sign is the correction of Tarone. The odds ratio above is quick to
+work out, but it does not quite make the differences add up to zero, and the correction
+takes out what is left of them. It is small as a rule. A small /p/-value here means that the
+link is not the same in every lake.
 
 *The steps.*
 
@@ -157,7 +170,11 @@ small /p/-value here means that the link is not the same in every lake.
    It says nothing about a link.
 3. Add up \(x_k - E_k\) and \(V_k\), and work out \(\chi^2\), \(p\) and the odds ratio.
 4. With two or more strata left and a finite odds ratio above zero, work out BD.
-5. Correct \(p\) over all markers (next section).
+5. Correct \(p\) over all markers. =cmh= always takes the method of Benjamini and Hochberg
+   (next section) and has no =--correction=. It writes the markers with a /q/-value below
+   =-q= (0.05), and also those whose lakes disagree with a /p/-value below
+   =--heterogeneity-threshold= (0.01). These have =True= in the column =Heterogeneous=, so
+   look at their =CMH_Q= too before you call them linked.
 
 *By hand.*
 
@@ -166,6 +183,7 @@ small /p/-value here means that the link is not the same in every lake.
 | A lake effect | 36 of 40, 9 of 10 | 1 of 10, 4 of 40 |
 | A shared link | 4 of 5, 1 of 5 | 4 of 5, 1 of 5 |
 | The sexes change places | 4 of 5, 1 of 5 | 1 of 5, 4 of 5 |
+| A link in lake B only | 2 of 4, 2 of 4 | 8 of 8, 0 of 8 |
 
 - /A lake effect./ In one pot, 37 of 50 males and 13 of 50 females carry the marker:
   \(\chi^2 = 21.16\) and \(p = 0.0000042\), a clear hit. But in lake A 90% of both
@@ -180,6 +198,13 @@ small /p/-value here means that the link is not the same in every lake.
   the odds ratio is 1. But the lakes disagree: every \(A_k\) is 2.5, \(B_k = 4 / 2.5\), and
   \(\mathrm{BD} = 2 \cdot 1.5^2 \cdot 1.6 = 7.2\) with \(p = 0.0073\). The marker follows the
   males in one lake and the females in the other, so look at each lake.
+- /A link in lake B only./ Here the first test alone would mislead: \(\chi^2 = 7.48\) with
+  \(p = 0.0062\). The odds ratio is \((2 \cdot 2 / 8 + 8 \cdot 8 / 16) / (2 \cdot 2 / 8) = 9\).
+  Three of 4 males and 1 of 4 females have this odds ratio, \(3 \cdot 3 / (1 \cdot 1)\), and so
+  have 6 of 8 and 2 of 8. So \(A\) is 3 and 6, and the differences are \(-1\) and 2. With
+  \(B = 8/3\) and \(4/3\), the sum is \(1 \cdot 8/3 + 4 \cdot 4/3 = 8\). The correction is
+  \((2 - 1)^2 / (3/8 + 3/4) = 0.89\), which leaves \(\mathrm{BD} = 7.11\) and \(p = 0.0077\).
+  The lakes disagree, and the link rests on lake B.
 
 *When not to use it.*
 
@@ -187,15 +212,16 @@ small /p/-value here means that the link is not the same in every lake.
   and no calculation can take them apart. Only new fish can.
 - When you do not know the populations, or one goes over into the next. Then use
   =assoc=, which takes the ancestry from the markers.
-- The test of Breslow and Day needs expected counts of about 5 in each lake. =rsx=
-  gives the plain sum, without the correction of Tarone. When the odds ratio is zero
-  or infinite, as for a marker of all males and no female, it gives \(p = 1\), which
-  does not mean that the lakes agree.
+- The test of Breslow and Day needs expected counts of about 5 in each lake. The small
+  numbers above show the steps only. When the odds ratio is zero or infinite, as for a
+  marker of all males and no female, =rsx= gives \(p = 1\), which does not mean that the
+  lakes agree.
 
 * Many markers at once
 
-*The question.* A table has 100,000 markers. At \(p < 0.05\) we expect 5,000 of them
-to look linked when none is. Which hits can you still believe?
+*The question.* A table has 100,000 markers. When none is linked, an exact test at
+\(p < 0.05\) still lets up to 5,000 of them look linked. With few fish it is fewer, because a
+count of fish moves in whole steps and so does \(p\). Which hits can you still believe?
 
 *The mathematics.* Let \(M\) be the number of markers that were tested: those that at
 least one individual carries. There are two ways to be strict.
@@ -338,7 +364,9 @@ The direction is the sex with the higher frequency.
 - With \(\pi = 0.001\) the first probability is 0.44, and with \(\pi = 0.1\) it is 0.99.
 
 The last line is the important one: for a middling marker the answer is your \(\pi\) as much
-as your data. A marker that passes only with one choice of \(\pi\) is a lead, not a result.
+as your data. A marker that passes only with one choice of \(\pi\) is a lead, not a result. You
+set \(\pi\) with =--prior-probability= and \(s\) with =--linked-probability=. Run =triage= with
+two or three values of \(\pi\), and see which markers stay.
 
 *When not to use it.*
 
@@ -366,8 +394,8 @@ probabilities of its counts from the last section,
 \[ \text{E:} \quad r_g = \frac{\pi L_{1g}}{\pi L_{1g} + (1 - \pi) L_{0g}}, \qquad\qquad \text{M:} \quad \pi^{\text{new}} = \frac{1}{G} \sum_{g = 1}^{G} r_g \]
 
 \(r_g\) is the probability that marker \(g\) is linked, and the sum of all \(r_g\) is the
-expected number of linked markers. No step can make the table less likely, so \(\pi\) climbs
-until it stands still.
+expected number of linked markers. No step can make the table less likely. \(\pi\) itself
+goes up or down, whichever way the markers pull it, until it stands still.
 
 *The steps* of =empirical_bayes_em= in the library. No command uses it; =sexcheck= uses the
 version of the next section.
@@ -391,6 +419,10 @@ share is \((3 \cdot 0.3576 + 12 \cdot 0.00017 + 5 \cdot 0.00077) / 20 = 0.0539\)
 step starts from there and gives 0.1154. After 11 steps the share stands still at 0.1396. It
 is a little below the \(3/20\) that you would count, because four males and four females leave
 some doubt about each marker: \(r\) of the first kind ends at 0.90.
+
+Take the three markers of the first kind away, and the same steps go down: from 0.01 to
+0.00035, to 0.000012, and on towards zero. That is the right answer for a table without a
+linked marker.
 
 *When not to use it.*
 
@@ -479,6 +511,8 @@ labels agree with them. For the rockcod both shares sit at the lowest value that
   and "female" for others, 200 times for each of seven panel sizes from 4 + 4 to 14 + 14. The
   right answer is =undifferentiated=. It was =XY= or =ZW= in 4 of the 1,400 panels. So look at
   the counted markers with =triage=, and at their places in a genome with =map=.
+  =benchmarks/sexcheck_panel_size.py= draws these panels and those of the next table, and with its
+  seed =tench= it draws the same ones again.
 - When one sex has fewer reads. A lost marker counts as a missing one, so a marker of both
   sexes can become a marker of the sex with more reads. Compare the sexes with =depth=.
 
@@ -532,10 +566,16 @@ are the shifts of a library, a family and a population. Each kind has a normal d
 zero, with its own variance. Such a model is called /hierarchical/.
 
 Now set the three variances to zero. The shifts vanish, and all males have one probability and all
-females have another. The number of carriers then has a binomial distribution, and with a flat
-belief about each probability, the probability of the counts is \(M(x, m) \, M(y, f)\). That is the
-Bayes factor from above. So the simple methods on this page /are/ the hierarchical model, under the
-assumption that libraries, families and populations do not differ.
+females have another. With a flat belief about each of the two, the probability of the carriers is
+\(M(x, m) \, M(y, f)\). If sex has no effect either, \(\beta = 0\), then all fish share one
+probability, and with a flat belief about it the carriers have the probability
+\(M(x + y, m + f)\). The ratio of the two is the Bayes factor from above. So the Bayes factor
+compares this model with an effect of sex against the same model without one, under the assumption
+that libraries, families and populations do not differ.
+
+The posterior of =signif= and =triage= rests on the same assumption, but not on flat beliefs: it
+sets the probabilities to 0.9 and 0.1 for a linked marker and to 0.5 for any other. =sexcheck= also
+has 0.9 and 0.1 for a linked marker, and a flat belief for the others.
 
 *By hand.* How wrong can that go? All of ten males carry a marker, and none of ten females:
 
@@ -568,8 +608,17 @@ marker, and fit the hierarchical model to one marker at a time with a program su
 R package =brms=, the formula is
 ~carries ~ sex + (1 | library) + (1 | family)~ with a Bernoulli family. It gives a range for
 \(\beta\) that has the doubt about families and libraries in it. For all markers of a table this
-takes far too long. With two or three families the variance cannot be estimated, and the range
-follows from the prior that you set.
+takes far too long. Three things to know before you read the range:
+
+- /Set a belief about \(\beta\)./ When all males and no female carry the marker, a larger \(\beta\)
+  always fits better, so the fish give no upper end. =brms= has a flat belief by default, and the fit
+  then runs away. Give it for example ~prior = set_prior("normal(0, 5)", class = "b")~. The upper
+  end of the range then comes from this line and not from your fish. Read the lower end: is it
+  clearly above zero?
+- /The effect comes out too large./ You chose these markers because they fit the sex of these fish.
+  Test the best ones in fish that had no part in the choice.
+- /Two or three families are too few/ to estimate how much families differ. The range then follows
+  from the belief that you set about that.
 
 * Sources
 
@@ -578,12 +627,17 @@ follows from the prior that you set.
 - G-test: Woolf (1957), https://doi.org/10.1111/j.1469-1809.1972.tb00293.x
 - Strata: Cochran (1954), https://doi.org/10.2307/3001616, and Mantel and Haenszel (1959),
   https://doi.org/10.1093/jnci/22.4.719
+- Do the strata agree: Breslow and Day (1980), /Statistical Methods in Cancer Research/, volume 1,
+  IARC Scientific Publications 32, with the correction of Tarone (1985),
+  https://doi.org/10.1093/biomet/72.1.91
 - Bonferroni correction: Dunn (1961), https://doi.org/10.1080/01621459.1961.10482090
 - /q/-values: Benjamini and Hochberg (1995), https://doi.org/10.1111/j.2517-6161.1995.tb02031.x
 - Bayes factors: Kass and Raftery (1995), https://doi.org/10.1080/01621459.1995.10476572
 - EM algorithm: Dempster, Laird and Rubin (1977),
   https://doi.org/10.1111/j.2517-6161.1977.tb01600.x
 - Hierarchical models in R: Bürkner (2017), https://doi.org/10.18637/jss.v080.i01
+- Beliefs for a marker that separates the sexes fully: Gelman et al. (2008),
+  https://doi.org/10.1214/08-AOAS191
 - The public panels: Feron et al. (2021), https://doi.org/10.1111/1755-0998.13360
 
 The options of the commands are in :doc:`../reference/commands`, and the citations of the methods for
