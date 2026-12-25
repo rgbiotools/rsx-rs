@@ -10,8 +10,12 @@
 //! device backend evaluates all three for the whole table before the writing
 //! pass. Counts cost eight bytes per marker; marker text is never retained.
 
+#[cfg(any(feature = "parallel", feature = "arrow-output"))]
+use crate::bitset::BitsetRow;
 use crate::bitset::GroupMask;
 use crate::compute_backend::{AssociationCounts, PValueBackend, compute_bayes_evidence_batch};
+#[cfg(any(feature = "parallel", feature = "arrow-output"))]
+use crate::marker::Marker;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
@@ -321,6 +325,108 @@ fn write_row<W: Write>(output: &mut W, row: &TriageRow) -> std::io::Result<()> {
     )
 }
 
+/// What the rows of one comparison have in common.
+#[cfg(any(feature = "parallel", feature = "arrow-output"))]
+struct Comparison<'a> {
+    group1: &'a str,
+    group2: &'a str,
+    mask_g1: &'a GroupMask,
+    mask_g2: &'a GroupMask,
+    total_g1: u32,
+    total_g2: u32,
+    n_markers: u64,
+    strict_threshold: f64,
+}
+
+/// Rows with at least one call, in table order. Without any, the one row that ranks
+/// highest, the first of equal ones.
+#[cfg(any(feature = "parallel", feature = "arrow-output"))]
+fn called_or_best_rows<S: MarkerStream>(
+    source: &S,
+    params: &TriageParams,
+    comparison: &Comparison,
+) -> std::io::Result<Vec<TriageRow>> {
+    let &Comparison {
+        group1,
+        group2,
+        mask_g1,
+        mask_g2,
+        total_g1,
+        total_g2,
+        n_markers,
+        strict_threshold,
+    } = comparison;
+    let lattice = TriageLattice::build(&params.bayes_model, total_g1, total_g2);
+    let row_of = |marker: &Marker, g1: u32, g2: u32, (p, bf, posterior): (f64, f64, f64)| {
+        build_triage_row(
+            &marker.id,
+            &marker.sequence,
+            group1,
+            group2,
+            g1,
+            g2,
+            total_g1,
+            total_g2,
+            p,
+            stats::bonferroni_correct(p, n_markers),
+            bf,
+            posterior,
+            p < strict_threshold,
+            posterior > params.posterior_threshold,
+            bf > params.bayes_factor_threshold,
+        )
+    };
+    let called = |presence: &BitsetRow, n_ind: u32| {
+        if n_ind == 0 {
+            return None;
+        }
+        let g1 = presence.count_masked(mask_g1);
+        let g2 = presence.count_masked(mask_g2);
+        let evidence = lattice.get(g1, g2, &params.bayes_model);
+        let (p, bf, posterior) = evidence;
+        let called = p < strict_threshold
+            || posterior > params.posterior_threshold
+            || bf > params.bayes_factor_threshold;
+        called.then_some((g1, g2, evidence))
+    };
+
+    #[cfg(feature = "parallel")]
+    let rows = source.par_filter_map_presence(called, |(g1, g2, evidence), marker| {
+        row_of(marker, g1, g2, evidence)
+    })?;
+    #[cfg(not(feature = "parallel"))]
+    let rows = {
+        let mut rows = Vec::new();
+        source.for_each(|marker| {
+            if let Some((g1, g2, evidence)) = called(&marker.presence, marker.n_individuals) {
+                rows.push(row_of(marker, g1, g2, evidence));
+            }
+        })?;
+        rows
+    };
+    if !rows.is_empty() {
+        return Ok(rows);
+    }
+
+    let mut best: Option<TriageRow> = None;
+    source.for_each(|marker| {
+        if marker.n_individuals == 0 {
+            return;
+        }
+        let g1 = marker.presence.count_masked(mask_g1);
+        let g2 = marker.presence.count_masked(mask_g2);
+        let evidence = lattice.get(g1, g2, &params.bayes_model);
+        let (p, bf, posterior) = evidence;
+        if best
+            .as_ref()
+            .is_none_or(|best| scores_beat(posterior, bf, p, best))
+        {
+            best = Some(row_of(marker, g1, g2, evidence));
+        }
+    })?;
+    Ok(best.into_iter().collect())
+}
+
 /// Run the command from the paths in `params`.
 pub fn run(params: &TriageParams) -> Result<(), Box<dyn std::error::Error>> {
     let table_path = Path::new(&params.markers_table_path);
@@ -401,105 +507,25 @@ pub fn run_with_source<S: MarkerStream>(
         );
     }
 
-    let lattice = TriageLattice::build(&params.bayes_model, total_g1, total_g2);
-
     #[cfg(feature = "parallel")]
     if batched.is_none() {
-        let hits = source.par_filter_map_presence(
-            |presence, n_ind| {
-                if n_ind == 0 {
-                    return None;
-                }
-                let g1 = presence.count_masked(&mask_g1);
-                let g2 = presence.count_masked(&mask_g2);
-                let (p, bf, posterior) = lattice.get(g1, g2, &params.bayes_model);
-                let strict_call = p < strict_threshold;
-                let posterior_call = posterior > params.posterior_threshold;
-                let bayes_factor_call = bf > params.bayes_factor_threshold;
-                if strict_call || posterior_call || bayes_factor_call {
-                    Some((
-                        g1,
-                        g2,
-                        p,
-                        bf,
-                        posterior,
-                        strict_call,
-                        posterior_call,
-                        bayes_factor_call,
-                    ))
-                } else {
-                    None
-                }
-            },
-            |(g1, g2, p, bf, posterior, strict_call, posterior_call, bayes_factor_call), marker| {
-                let p_corrected = stats::bonferroni_correct(p, n_markers);
-                build_triage_row(
-                    &marker.id,
-                    &marker.sequence,
-                    &groups.group1,
-                    &groups.group2,
-                    g1,
-                    g2,
-                    total_g1,
-                    total_g2,
-                    p,
-                    p_corrected,
-                    bf,
-                    posterior,
-                    strict_call,
-                    posterior_call,
-                    bayes_factor_call,
-                )
-            },
-        )?;
-
-        if !hits.is_empty() {
-            for row in &hits {
-                write_row(&mut output, row)?;
-            }
-            return Ok(());
-        }
-
-        // Zero called rows: fall back to selecting the single best exploratory marker
-        // deterministically in table order.
-        let mut best_exploratory: Option<TriageRow> = None;
-        source.for_each(|marker| {
-            if marker.n_individuals == 0 {
-                return;
-            }
-            let g1 = marker.presence.count_masked(&mask_g1);
-            let g2 = marker.presence.count_masked(&mask_g2);
-            let (p, bf, posterior) = lattice.get(g1, g2, &params.bayes_model);
-            let keep = best_exploratory
-                .as_ref()
-                .is_none_or(|best| scores_beat(posterior, bf, p, best));
-            if keep {
-                let p_corrected = stats::bonferroni_correct(p, n_markers);
-                best_exploratory = Some(build_triage_row(
-                    &marker.id,
-                    &marker.sequence,
-                    &groups.group1,
-                    &groups.group2,
-                    g1,
-                    g2,
-                    total_g1,
-                    total_g2,
-                    p,
-                    p_corrected,
-                    bf,
-                    posterior,
-                    false,
-                    false,
-                    false,
-                ));
-            }
-        })?;
-        if let Some(row) = best_exploratory {
+        let comparison = Comparison {
+            group1: &groups.group1,
+            group2: &groups.group2,
+            mask_g1: &mask_g1,
+            mask_g2: &mask_g2,
+            total_g1,
+            total_g2,
+            n_markers,
+            strict_threshold,
+        };
+        for row in called_or_best_rows(source, params, &comparison)? {
             write_row(&mut output, &row)?;
         }
         return Ok(());
     }
 
+    let lattice = TriageLattice::build(&params.bayes_model, total_g1, total_g2);
     let mut write_err: Option<std::io::Error> = None;
     let mut called_rows = 0_u64;
     let mut best_exploratory: Option<TriageRow> = None;
@@ -644,9 +670,6 @@ pub fn run_to_arrow_with_source<S: MarkerStream>(
     };
     popmap.resolve_groups(&mut groups)?;
 
-    let g1_name = groups.group1.clone();
-    let g2_name = groups.group2.clone();
-
     let total_g1 = popmap.get_count(&groups.group1);
     let total_g2 = popmap.get_count(&groups.group2);
 
@@ -712,74 +735,18 @@ pub fn run_to_arrow_with_source<S: MarkerStream>(
         class_b.append_value(row.class);
     };
 
-    let lattice = TriageLattice::build(&params.bayes_model, total_g1, total_g2);
-    let mut called_rows = 0_u64;
-    let mut best_exploratory: Option<TriageRow> = None;
-
-    source.for_each(|marker| {
-        if marker.n_individuals == 0 {
-            return;
-        }
-
-        let g1 = marker.presence.count_masked(&mask_g1);
-        let g2 = marker.presence.count_masked(&mask_g2);
-        let (p, bf, posterior) = lattice.get(g1, g2, &params.bayes_model);
-        let p_corrected = stats::bonferroni_correct(p, n_markers);
-        let strict_call = p < corrected_threshold;
-        let posterior_call = posterior > params.posterior_threshold;
-        let bayes_factor_call = bf > params.bayes_factor_threshold;
-        let called = strict_call || posterior_call || bayes_factor_call;
-        if !called {
-            let keep = best_exploratory
-                .as_ref()
-                .is_none_or(|best| scores_beat(posterior, bf, p, best));
-            if keep {
-                best_exploratory = Some(build_triage_row(
-                    &marker.id,
-                    &marker.sequence,
-                    &g1_name,
-                    &g2_name,
-                    g1,
-                    g2,
-                    total_g1,
-                    total_g2,
-                    p,
-                    p_corrected,
-                    bf,
-                    posterior,
-                    strict_call,
-                    posterior_call,
-                    bayes_factor_call,
-                ));
-            }
-            return;
-        }
-
-        called_rows += 1;
-        let row = build_triage_row(
-            &marker.id,
-            &marker.sequence,
-            &g1_name,
-            &g2_name,
-            g1,
-            g2,
-            total_g1,
-            total_g2,
-            p,
-            p_corrected,
-            bf,
-            posterior,
-            strict_call,
-            posterior_call,
-            bayes_factor_call,
-        );
-        append_row(&row);
-    })?;
-
-    if called_rows == 0
-        && let Some(row) = best_exploratory
-    {
-        append_row(&row);
+    let comparison = Comparison {
+        group1: &groups.group1,
+        group2: &groups.group2,
+        mask_g1: &mask_g1,
+        mask_g2: &mask_g2,
+        total_g1,
+        total_g2,
+        n_markers,
+        strict_threshold: corrected_threshold,
+    };
+    for row in &called_or_best_rows(source, params, &comparison)? {
+        append_row(row);
     }
 
     let batch = RecordBatch::try_new(
@@ -950,5 +917,70 @@ mod tests {
             total_rows, n_data_tsv,
             "Arrow and file paths must agree on the number of qualifying markers"
         );
+    }
+
+    /// Name, tag, counts and calls of each row are the same in the file and in the
+    /// batch. Without a call both hold the best row, the first of equal ones.
+    #[cfg(feature = "arrow-output")]
+    #[test]
+    fn arrow_rows_hold_the_cells_of_the_file() {
+        use arrow::array::AsArray;
+        use arrow::datatypes::{Float64Type, UInt32Type};
+
+        let (table, pop) = make_triage_fixture();
+        let directory = table.parent().expect("fixture table has parent");
+        // Thresholds that nothing reaches leave the best row. The markers 1 and 2 mirror
+        // each other, so they rank equal.
+        for (signif, posterior, bayes_factor, ids) in [
+            (0.05, 0.9, 10.0, vec!["1", "2"]),
+            (0.0, 1.0, f64::INFINITY, vec!["1"]),
+        ] {
+            let output = directory.join("cells.tsv");
+            let params = TriageParams {
+                markers_table_path: table.to_str().unwrap().to_string(),
+                popmap_file_path: pop.to_str().unwrap().to_string(),
+                output_file_path: output.to_str().unwrap().to_string(),
+                min_depth: 1,
+                signif_threshold: signif,
+                posterior_threshold: posterior,
+                bayes_factor_threshold: bayes_factor,
+                bayes_model: stats::DirectionalModel::directional_screening_v1(),
+                group1: "M".to_string(),
+                group2: "F".to_string(),
+                backend: PValueBackend::Cpu,
+            };
+            run(&params).unwrap();
+            let text = std::fs::read_to_string(&output).unwrap();
+            let file: Vec<Vec<&str>> = text
+                .lines()
+                .filter(|line| !line.starts_with('#'))
+                .skip(1)
+                .map(|line| line.split('\t').collect())
+                .collect();
+            assert_eq!(file.iter().map(|row| row[0]).collect::<Vec<_>>(), ids);
+
+            let batches = run_to_arrow(&params).unwrap();
+            assert_eq!(batches.len(), 1);
+            let batch = &batches[0];
+            assert_eq!(batch.num_rows(), file.len());
+            for (row, cells) in file.iter().enumerate() {
+                for column in [0, 1, 2, 6, 10, 19] {
+                    let text = batch.column(column).as_string::<i32>().value(row);
+                    assert_eq!(text, cells[column], "column {column}");
+                }
+                for column in [3, 4, 7, 8] {
+                    let count = batch.column(column).as_primitive::<UInt32Type>();
+                    assert_eq!(count.value(row).to_string(), cells[column]);
+                }
+                for column in [5, 9, 11, 12, 13, 14, 15] {
+                    let value = batch.column(column).as_primitive::<Float64Type>();
+                    assert_eq!(Cg(value.value(row)).to_string(), cells[column]);
+                }
+                for column in [16, 17, 18] {
+                    let call = batch.column(column).as_boolean().value(row);
+                    assert_eq!(call.to_string(), cells[column]);
+                }
+            }
+        }
     }
 }
