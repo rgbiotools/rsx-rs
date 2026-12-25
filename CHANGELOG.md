@@ -22,9 +22,28 @@ All notable changes to rsx-rs are documented here.
   Also available as the MCP tool `rsx_run_carriage`. The parts of the model come from
   Barnes et al. (2008), GATK-gCNV (2023) and RUV (2014), which `rsx cite` lists.
 
+### Changed
+- **Breaking, `rsxcore`:** `HydratedBayesProfile::digest_sha256` returns
+  `Result<String, ProfileError>`, like `to_toml`.
+- `stats::bayes_factor_2x2` returns NaN for a count above its group total, where it
+  stopped the program.
+- The packages build on arrow and parquet 60.2, pyo3 0.30 and zip 9.7. The oldest supported
+  Rust stays 1.88. With the feature `arrow-input`, `rsxcore` takes `RecordBatch` in
+  public functions, so callers need arrow 60 as well.
+
+### Removed
+- **Breaking, `rsxcore`:** `MarkersTableStream::iter`, which stopped the program when the
+  table could not be read. `try_iter` returns the error.
+
 ### Fixed
 - Numbers below 1e-308 came out as `infe-316` instead of `1.2e-316`, in every
   command that writes p-values.
+- `rsx discover --min-cluster-size 0` stopped with an internal error when no two markers were
+  linked.
+
+### Security
+- No advisory is known for the locked dependencies. The newer releases of zip, parquet and
+  pyo3 correct defects in functions that rsx does not call, such as the extraction of archives.
 
 ## [0.4.2] - 2026-12-14
 
