@@ -3,14 +3,16 @@
 
 //! Columns of an Arrow table as text and as depths.
 //!
-//! A column is converted once, when a source is built. After that every text column is a
-//! [`StringViewArray`] and every depth column a [`UInt16Array`], so reading a cell needs no
-//! test of the type. A column of a type that holds neither text nor depths, and a cell whose
-//! value cannot be kept, give an error that names them.
+//! A column is converted once, when a source is built. After that a text column has one of the
+//! three string types and a depth column is a [`UInt16Array`], so the type is resolved once for
+//! each column and not for each cell. A column of a type that holds neither text nor depths,
+//! and a cell whose value cannot be kept, give an error that names them.
 
 use std::fmt::Display;
 
-use arrow::array::{Array, ArrayAccessor, AsArray, StringViewArray, UInt16Array};
+use arrow::array::{
+    Array, ArrayAccessor, AsArray, LargeStringArray, StringArray, StringViewArray, UInt16Array,
+};
 use arrow::compute::cast;
 use arrow::datatypes::{
     ArrowPrimitiveType, DataType, Float16Type, Float32Type, Float64Type, Int8Type, Int16Type,
@@ -53,6 +55,41 @@ pub fn text_column(
             column: column.to_owned(),
             data_type: kind.clone(),
         }),
+    }
+}
+
+/// A column of one of the string types.
+pub(super) enum Text<'a> {
+    Utf8(&'a StringArray),
+    LargeUtf8(&'a LargeStringArray),
+    Utf8View(&'a StringViewArray),
+}
+
+impl<'a> Text<'a> {
+    /// The strings of a converted column.
+    pub(super) fn new(array: &'a dyn Array) -> Self {
+        match array.data_type() {
+            DataType::Utf8 => Self::Utf8(array.as_string()),
+            DataType::LargeUtf8 => Self::LargeUtf8(array.as_string()),
+            _ => Self::Utf8View(array.as_string_view()),
+        }
+    }
+
+    /// Text of a cell, which is empty for a null.
+    pub(super) fn cell(&self, row: usize) -> &'a str {
+        match *self {
+            Self::Utf8(values) => string(values, row),
+            Self::LargeUtf8(values) => string(values, row),
+            Self::Utf8View(values) => string(values, row),
+        }
+    }
+}
+
+fn string<'a>(values: impl ArrayAccessor<Item = &'a str>, row: usize) -> &'a str {
+    if values.is_null(row) {
+        ""
+    } else {
+        values.value(row)
     }
 }
 

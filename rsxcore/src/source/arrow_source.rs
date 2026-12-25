@@ -12,7 +12,7 @@
 use std::io;
 use std::sync::Arc;
 
-use arrow::array::{Array, ArrayRef, AsArray, StringViewArray};
+use arrow::array::{Array, ArrayRef, AsArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, UInt16Type};
 use arrow::record_batch::RecordBatch;
 
@@ -21,7 +21,7 @@ use crate::marker::Marker;
 use crate::popmap::Popmap;
 
 use super::MarkerStream;
-use super::columns::{depth_column, text_column};
+use super::columns::{Text, depth_column, text_column};
 
 /// In-memory Arrow source. Holds Arc'd RecordBatches so cloning is cheap
 /// (parallel iteration shares the underlying buffers).
@@ -29,7 +29,7 @@ pub struct ArrowMarkerSource {
     header: TableHeader,
     groups: Vec<String>,
     min_depth: u16,
-    /// Id and sequence as string views, and each depth column as `UInt16` without nulls
+    /// Id and sequence as strings, and each depth column as `UInt16` without nulls
     batches: Arc<[RecordBatch]>,
 }
 
@@ -126,8 +126,8 @@ impl ArrowMarkerSource {
         self.header.n_individuals
     }
 
-    /// Borrow the converted batches (e.g. for spilling to Parquet): id and sequence as string
-    /// views, and depths as `UInt16` without nulls.
+    /// Borrow the converted batches (e.g. for spilling to Parquet): id and sequence of one of
+    /// the string types, and depths as `UInt16` without nulls.
     pub fn batches(&self) -> &[RecordBatch] {
         &self.batches
     }
@@ -145,14 +145,14 @@ impl ArrowMarkerSource {
     {
         let mut marker = Marker::new(n_individuals);
         for batch in batches {
-            let ids = batch.column(0).as_string_view();
-            let sequences = batch.column(1).as_string_view();
+            let ids = Text::new(batch.column(0));
+            let sequences = Text::new(batch.column(1));
             let depths = depth_values(batch);
 
             for row in 0..batch.num_rows() {
                 marker.reset(false);
-                marker.id.push_str(text(ids, row));
-                marker.sequence.push_str(text(sequences, row));
+                marker.id.push_str(ids.cell(row));
+                marker.sequence.push_str(sequences.cell(row));
 
                 for (ind_idx, column) in depths.iter().enumerate() {
                     let depth = column[row];
@@ -278,13 +278,13 @@ fn convert(batch: &RecordBatch, first_row: usize) -> Result<RecordBatch, ArrowSo
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(batch.num_columns());
     for (index, (field, column)) in schema.fields().iter().zip(batch.columns()).enumerate() {
         let name = field.name();
-        if index < 2 {
-            columns.push(Arc::new(text_column(name, column, first_row)?));
-            fields.push(Field::new(name, DataType::Utf8View, true));
-        } else {
-            columns.push(Arc::new(depth_column(name, column, first_row)?));
-            fields.push(Field::new(name, DataType::UInt16, false));
-        }
+        let converted: ArrayRef = match column.data_type() {
+            _ if index >= 2 => Arc::new(depth_column(name, column, first_row)?),
+            DataType::Utf8 | DataType::LargeUtf8 => Arc::clone(column),
+            _ => Arc::new(text_column(name, column, first_row)?),
+        };
+        fields.push(Field::new(name, converted.data_type().clone(), index < 2));
+        columns.push(converted);
     }
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
         .map_err(|error| ArrowSourceError::Convert(error.to_string()))
@@ -296,15 +296,6 @@ fn depth_values(batch: &RecordBatch) -> Vec<&[u16]> {
     columns
         .map(|column| &column.as_primitive::<UInt16Type>().values()[..])
         .collect()
-}
-
-/// Text of a cell, which is empty for a null.
-fn text(values: &StringViewArray, row: usize) -> &str {
-    if values.is_null(row) {
-        ""
-    } else {
-        values.value(row)
-    }
 }
 
 /// Failure while reading an in-memory Arrow marker source.

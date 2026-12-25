@@ -7,7 +7,7 @@ All notable changes to rsx-rs are documented here.
 ### Changed
 - **Breaking, `rsxcore` with the feature `arrow-input`:** `ArrowSourceError` has the new
   variants `Convert`, `TextType`, `TextValue`, `DepthType` and `DepthValue`, and
-  `ArrowMarkerSource::batches` gives ids and sequences as string views and depths as `UInt16`
+  `ArrowMarkerSource::batches` gives ids and sequences as strings and depths as `UInt16`
   without nulls, whatever the types of the input. `source::text_column` reads a column of any
   string, number or dictionary type as text.
 - **`pyrsx`:** a depth in a DataFrame that is negative, above 65535 or not whole is an error
