@@ -1,5 +1,6 @@
 // GPL-3.0-or-later
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs::{self, File, OpenOptions};
@@ -279,11 +280,11 @@ fn verify_zip(path: &Path, expected_members: usize) -> Result<(), Box<dyn Error>
     if checksums.is_empty() {
         return Err("archive checksum manifest is empty".into());
     }
-    let archive_names: BTreeSet<String> = archive
+    let archive_names = archive
         .file_names()
-        .filter(|name| *name != "SHA256SUMS")
-        .map(str::to_owned)
-        .collect();
+        .filter(|name| !matches!(name.as_deref(), Ok("SHA256SUMS")))
+        .map(|name| name.map(Cow::into_owned))
+        .collect::<Result<BTreeSet<String>, _>>()?;
     let mut checked_names = BTreeSet::new();
     for line in checksums.lines() {
         let (expected, name) = line

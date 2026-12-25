@@ -51,7 +51,7 @@ fn complete_profile_hydrates_with_stable_digest() {
         Some(ParameterSource::InputProfile)
     );
     assert_eq!(
-        hydrated.digest_sha256(),
+        hydrated.digest_sha256().unwrap(),
         "d48d89852b1c18e9df533804defddba8ad9cb13d183c39ee586ba9e65795bd14"
     );
 
@@ -60,7 +60,10 @@ fn complete_profile_hydrates_with_stable_digest() {
         .unwrap()
         .hydrate(&ProfileOverrides::default())
         .unwrap();
-    assert_eq!(decoded.digest_sha256(), hydrated.digest_sha256());
+    assert_eq!(
+        decoded.digest_sha256().unwrap(),
+        hydrated.digest_sha256().unwrap()
+    );
 }
 
 #[test]

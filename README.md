@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-`rsx` builds a marker depth table from demultiplexed RAD-seq reads and tests markers for association with two groups named in a population map. The commands follow [RADSex](https://github.com/RomainFeron/RADSex) (`process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`) and extend them with `merge`, `pca`, `triage`, `dosage`, `cmh`, `assoc`, `sexcheck`, `windows`, `alleles`, `discover`, `cite`, and `mcp`. The library crate is `rsxcore`. The binary is `rsx` (`rsx-cli`). Python bindings are the `pyrsx` package; R bindings are `rsxr`.
+`rsx` builds a marker depth table from demultiplexed RAD-seq reads and tests markers for association with two groups named in a population map. The commands follow [RADSex](https://github.com/RomainFeron/RADSex) (`process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`) and extend them with `merge`, `pca`, `triage`, `dosage`, `cmh`, `carriage`, `assoc`, `sexcheck`, `windows`, `alleles`, `discover`, `cite`, and `mcp`. The library crate is `rsxcore`. The binary is `rsx` (`rsx-cli`). Python bindings are the `pyrsx` package; R bindings are `rsxr`.
 
 [![CI](https://github.com/rgbiotools/rsx-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/rgbiotools/rsx-rs/actions/workflows/ci.yml)
 [![Formal](https://github.com/rgbiotools/rsx-rs/actions/workflows/formal.yml/badge.svg)](https://github.com/rgbiotools/rsx-rs/actions/workflows/formal.yml)
@@ -27,7 +27,7 @@ The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), http
 
 ## Install
 
-Rust 1.88 or newer (edition 2024). The published binary is 0.4.2.
+Rust 1.88 or newer (edition 2024). The published binary is 0.5.0.
 
 ### HPC (EESSI 2026.06 & EasyBuild)
 
@@ -294,13 +294,14 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `map` | TSV | `Contig`, `Position`, `Length`, `Marker_id`, `Bias`, `P`, `CorrectedP`, `Signif`. One row per alignment with mapping quality at least `--min-quality` (default 20). Minimum allele frequency default is 0.1. |
 | `dosage` | TSV | X/Z 2:1 depth-ratio & hemizygosity scan: `Mean_G1`, `Mean_G2`, `Log2_Ratio`, `Welch_P`, `MWU_P`, `BF_Dosage`, `Posterior_Dosage`, `Dosage_Class`. |
 | `cmh` | TSV | Population-stratified Cochran–Mantel–Haenszel test across strata (`popmap` 3rd column): `CMH_Stat`, `P`, `CorrectedP`, `Common_OR`, `BD_Stat`, `BD_P`, `Heterogeneous`. |
+| `carriage` | TSV | Association with who *carries* a marker, for libraries that differ in depth or lose fragments: `{G}_Present`, `{G}_Carriers`, `Unsure`, `Depth`, `Log_OR`, `LR`, `P`, `CorrectedP`, `Q`, `Signif`, `Complete_LR`, `Complete_P`. |
 | `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `Score`, `Score_Stat`, `P`, `CorrectedP`, `Naive_P`, `Effect_Direction`. |
 | `sexcheck` | TSV | 3-component Directional Empirical Bayes EM (`XY` / `ZW` / `ESD` / `undetermined`) with per-individual `Post_Group1`, `Post_Group2`, `Inferred_Group`, `Concordant`, `Swap_Flag`. |
 | `windows` | TSV | `O(M)` sliding-window genomic SDR scanner over `map.tsv`: `ACAT_P`, `Fisher_P`, `CorrectedP`, `Kadane_Score`, `Signif`, and contig Kadane SDR peak spans. |
 | `alleles` | TSV | Exact Hamming-1 pigeonhole gametolog SNP clustering (`Shared_Seq`, `Alt_Seq`, `SNP_Pos`, `Ref_Base`, `Alt_Base`, `Hemi_Group`, `Allele_Class`). |
 | `discover` | TSV | Unsupervised popmap-free parallel bitset LD sex-cluster discovery (`Individual`, `PC1_Score`, `Cluster_Call`, `Cluster_Confidence`, optional `--markers-out`). |
-| `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (20 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
-| `mcp` | stdio | Zero-dependency JSON-RPC 2.0 Model Context Protocol server exposing 17 tools, 4 docs resources, and 2 guided workflow prompts. |
+| `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (23 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
+| `mcp` | stdio | Zero-dependency JSON-RPC 2.0 Model Context Protocol server exposing 18 tools, 4 docs resources, and 2 guided workflow prompts. |
 
 Tests: `chisq` (aliases `chi-squared`, `chi2`; default), `fisher` (`fisher-exact`), `gtest` (`g-test`, `g`). Corrections: `bonferroni` (`bonf`; default), `fdr` (`bh`, `benjamini-hochberg`), `none` (`disabled`). Backend: `cpu` (default) or `cuda` (`gpu`).
 
@@ -339,7 +340,7 @@ Command reference, tutorials, project news, live adoption stats, and the memory 
 - **Project News & Atom feed**: https://rsx.rgoswami.me/news.html (`feed.xml`)
 - **Usage & Adoption Statistics**: https://rsx.rgoswami.me/stats.html (`_static/stats.json`, aggregated weekly by [Meerkat](https://github.com/TurtleTech-ehf/meerkat) with cookieless [Antics](https://antics.turtletech.us/) docs telemetry)
 - **LLM Discovery**: https://rsx.rgoswami.me/llms.txt and https://rsx.rgoswami.me/llms-full.txt
-- **MCP Server (`rsx mcp`)**: built-in stdio JSON-RPC 2.0 Model Context Protocol server (`"command": "rsx", "args": ["mcp"]` — 17 tools; pairs with [`ookcite-mcp`](https://ookcite.turtletech.us/) for DOI auditing; see https://rsx.rgoswami.me/howto/mcp.html)
+- **MCP Server (`rsx mcp`)**: built-in stdio JSON-RPC 2.0 Model Context Protocol server (`"command": "rsx", "args": ["mcp"]` — 18 tools; pairs with [`ookcite-mcp`](https://ookcite.turtletech.us/) for DOI auditing; see https://rsx.rgoswami.me/howto/mcp.html)
 
 Library docs for the current tree: `cargo doc --open -p rsxcore --no-deps`.
 
@@ -383,7 +384,7 @@ Version cited in the paper: https://doi.org/10.5281/zenodo.20531539
 }
 ```
 
-For the software archive (v0.4.2) use `CITATION.cff` or the Zenodo record. Method-level citations for every command (20 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility archive has its own Zenodo BibTeX.
+For the software archive (v0.5.0) use `CITATION.cff` or the Zenodo record. Method-level citations for every command (23 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility archive has its own Zenodo BibTeX.
 
 ## Contributing
 

@@ -15,6 +15,10 @@ the library and CLI are versioned on
 
 * Recent releases
 
+- *0.5.0* -- =rsx carriage=: association with who carries a marker, for libraries that
+  differ in depth or lose fragments. It learns the expected depth of a carrier from
+  common markers, reports what the libraries explain, and warns when the groups differ
+  in more than one trait. P-values below 1e-308 are written correctly.
 - *0.4.2* -- Full codebase correctness & numerical stability audit: Windows 8 MB
   CLI stack reserve (fixes =0xc00000fd=), Ogita–Rump–Oishi =Sum2=/=Dot2=
   compensated summation and cancellation-free =1 - P= / =0.5 - P= fixes across

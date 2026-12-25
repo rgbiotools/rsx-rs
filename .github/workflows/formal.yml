@@ -3,6 +3,8 @@ on:
   push:
     branches: [main, design/ozaki-exact]
   pull_request:
+permissions:
+  contents: read
 jobs:
   sympy:
     runs-on: ubuntu-22.04

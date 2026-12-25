@@ -526,7 +526,7 @@ fn jacobi_tangent(theta: f64) -> f64 {
 /// Stores eigenvectors transposed (`vt[i * n + k] = V[k, i]`) so both the
 /// matrix-row and eigenvector rotations stream through contiguous cache lines
 /// and auto-vectorize cleanly, then transposes `vt` back to column-major `V`.
-fn jacobi_eigen(a: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn jacobi_eigen(a: &mut [f64], n: usize) -> (Vec<f64>, Vec<f64>) {
     let mut vt = vec![0.0f64; n * n];
     for i in 0..n {
         vt[i * n + i] = 1.0;

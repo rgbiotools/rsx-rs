@@ -9,10 +9,15 @@
 //! produces so the existing command logic does not have to care which
 //! source it received.
 
+use std::borrow::Cow;
 use std::io;
 use std::sync::Arc;
 
-use arrow::array::{Array, UInt16Array};
+use arrow::array::{
+    Array, ArrowPrimitiveType, AsArray, Float32Array, Float64Array, GenericStringArray, Int8Array,
+    Int16Array, Int32Array, Int64Array, LargeStringArray, OffsetSizeTrait, PrimitiveArray,
+    StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
+};
 use arrow::datatypes::SchemaRef;
 use arrow::record_batch::RecordBatch;
 
@@ -127,20 +132,19 @@ impl ArrowMarkerSource {
     {
         let mut marker = Marker::new(n_individuals);
         for batch in batches {
-            let cols: Vec<&dyn Array> = (0..batch.num_columns())
-                .map(|i| batch.column(i).as_ref())
+            let cols: Vec<Column> = batch
+                .columns()
+                .iter()
+                .map(|c| Column::new(c.as_ref()))
                 .collect();
 
             for row in 0..batch.num_rows() {
                 marker.reset(false);
-                marker.id.push_str(&array_value_as_string(cols[0], row));
-                marker
-                    .sequence
-                    .push_str(&array_value_as_string(cols[1], row));
+                marker.id.push_str(&cols[0].text(row));
+                marker.sequence.push_str(&cols[1].text(row));
 
                 for ind_idx in 0..n_individuals as usize {
-                    let col = cols[ind_idx + 2];
-                    let depth = array_value_as_u16(col, row);
+                    let depth = cols[ind_idx + 2].depth(row);
                     marker.individual_depths[ind_idx] = depth;
                     if depth >= min_depth {
                         marker.presence.set(ind_idx);
@@ -223,12 +227,13 @@ impl MarkerStream for ArrowMarkerSource {
             } else {
                 // Mixed, nullable, and non-u16 inputs retain the saturating
                 // conversion contract shared with Marker materialisation.
-                let depth_cols: Vec<&dyn Array> =
-                    (0..n_ind).map(|i| batch.column(i + 2).as_ref()).collect();
+                let depth_cols: Vec<Column> = (0..n_ind)
+                    .map(|i| Column::new(batch.column(i + 2).as_ref()))
+                    .collect();
                 for row in 0..n_rows {
                     let present = depth_cols
                         .iter()
-                        .filter(|column| array_value_as_u16(**column, row) >= min_depth)
+                        .filter(|column| column.depth(row) >= min_depth)
                         .count();
                     frequency[present] += 1;
                 }
@@ -325,195 +330,119 @@ impl std::fmt::Display for ArrowSourceError {
 
 impl std::error::Error for ArrowSourceError {}
 
-/// Coerce an Arrow column cell into a u16 depth value.
-///
-/// - Integer types saturate at `u16::MAX` (matches the TSV parser).
-/// - Floats round and clamp into u16.
-/// - Strings parse as decimal; junk → 0.
-/// - Anything else (including null) → 0.
-fn array_value_as_u16(array: &dyn Array, row: usize) -> u16 {
-    use arrow::array::*;
-    use arrow::datatypes::DataType;
+/// A column with its type resolved, so that reading a cell needs no test of the type.
+enum Column<'a> {
+    Int8(&'a Int8Array),
+    Int16(&'a Int16Array),
+    Int32(&'a Int32Array),
+    Int64(&'a Int64Array),
+    UInt8(&'a UInt8Array),
+    UInt16(&'a UInt16Array),
+    UInt32(&'a UInt32Array),
+    UInt64(&'a UInt64Array),
+    Float32(&'a Float32Array),
+    Float64(&'a Float64Array),
+    Utf8(&'a StringArray),
+    LargeUtf8(&'a LargeStringArray),
+    /// Any other type, whose cells read as nulls.
+    Other,
+}
 
-    if array.is_null(row) {
-        return 0;
+impl<'a> Column<'a> {
+    fn new(array: &'a dyn Array) -> Self {
+        (array.as_primitive_opt().map(Self::Int8))
+            .or_else(|| array.as_primitive_opt().map(Self::Int16))
+            .or_else(|| array.as_primitive_opt().map(Self::Int32))
+            .or_else(|| array.as_primitive_opt().map(Self::Int64))
+            .or_else(|| array.as_primitive_opt().map(Self::UInt8))
+            .or_else(|| array.as_primitive_opt().map(Self::UInt16))
+            .or_else(|| array.as_primitive_opt().map(Self::UInt32))
+            .or_else(|| array.as_primitive_opt().map(Self::UInt64))
+            .or_else(|| array.as_primitive_opt().map(Self::Float32))
+            .or_else(|| array.as_primitive_opt().map(Self::Float64))
+            .or_else(|| array.as_string_opt().map(Self::Utf8))
+            .or_else(|| array.as_string_opt().map(Self::LargeUtf8))
+            .unwrap_or(Self::Other)
     }
 
-    macro_rules! clamp_int {
-        ($arr:ty) => {{
-            let v = array.as_any().downcast_ref::<$arr>().unwrap().value(row) as i64;
-            if v <= 0 {
-                0
-            } else if v >= u16::MAX as i64 {
-                u16::MAX
-            } else {
-                v as u16
+    /// A cell as a depth.
+    ///
+    /// - Integers saturate at the bounds of `u16` (matches the TSV parser).
+    /// - Floats round and saturate; NaN and infinity count as 0.
+    /// - Strings parse as decimal; junk counts as 0.
+    /// - Nulls and cells of any other type count as 0.
+    fn depth(&self, row: usize) -> u16 {
+        let depth = match *self {
+            Self::Int8(values) => number(values, row).map(|v| saturated(v.into())),
+            Self::Int16(values) => number(values, row).map(|v| saturated(v.into())),
+            Self::Int32(values) => number(values, row).map(|v| saturated(v.into())),
+            Self::Int64(values) => number(values, row).map(saturated),
+            Self::UInt8(values) => number(values, row).map(u16::from),
+            Self::UInt16(values) => number(values, row),
+            Self::UInt32(values) => number(values, row).map(|v| saturated(v.into())),
+            Self::UInt64(values) => {
+                number(values, row).map(|v| u16::try_from(v).unwrap_or(u16::MAX))
             }
-        }};
-    }
-    macro_rules! clamp_uint {
-        ($arr:ty) => {{
-            let v = array.as_any().downcast_ref::<$arr>().unwrap().value(row) as u64;
-            if v >= u16::MAX as u64 {
-                u16::MAX
-            } else {
-                v as u16
-            }
-        }};
+            Self::Float32(values) => number(values, row).map(|v| rounded(v.into())),
+            Self::Float64(values) => number(values, row).map(rounded),
+            Self::Utf8(values) => string(values, row).map(parsed),
+            Self::LargeUtf8(values) => string(values, row).map(parsed),
+            Self::Other => None,
+        };
+        depth.unwrap_or(0)
     }
 
-    match array.data_type() {
-        DataType::Int8 => clamp_int!(Int8Array),
-        DataType::Int16 => clamp_int!(Int16Array),
-        DataType::Int32 => clamp_int!(Int32Array),
-        DataType::Int64 => clamp_int!(Int64Array),
-        DataType::UInt8 => clamp_uint!(UInt8Array),
-        DataType::UInt16 => clamp_uint!(UInt16Array),
-        DataType::UInt32 => clamp_uint!(UInt32Array),
-        DataType::UInt64 => clamp_uint!(UInt64Array),
-        DataType::Float32 => {
-            let v = array
-                .as_any()
-                .downcast_ref::<Float32Array>()
-                .unwrap()
-                .value(row);
-            if !v.is_finite() || v <= 0.0 {
-                0
-            } else if v >= u16::MAX as f32 {
-                u16::MAX
-            } else {
-                v.round() as u16
-            }
-        }
-        DataType::Float64 => {
-            let v = array
-                .as_any()
-                .downcast_ref::<Float64Array>()
-                .unwrap()
-                .value(row);
-            if !v.is_finite() || v <= 0.0 {
-                0
-            } else if v >= u16::MAX as f64 {
-                u16::MAX
-            } else {
-                v.round() as u16
-            }
-        }
-        DataType::Utf8 => {
-            let s = array
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .unwrap()
-                .value(row)
-                .trim();
-            crate::io::table_io::fast_parse_u16(s.as_bytes())
-        }
-        DataType::LargeUtf8 => {
-            let s = array
-                .as_any()
-                .downcast_ref::<LargeStringArray>()
-                .unwrap()
-                .value(row)
-                .trim();
-            crate::io::table_io::fast_parse_u16(s.as_bytes())
-        }
-        _ => 0,
+    /// A cell as a TSV-safe string: floats without their fraction, and nothing for a null, for
+    /// a float that is not finite and for a cell of any other type.
+    fn text(&self, row: usize) -> Cow<'a, str> {
+        let text = match *self {
+            Self::Int8(values) => number(values, row).map(|v| v.to_string()),
+            Self::Int16(values) => number(values, row).map(|v| v.to_string()),
+            Self::Int32(values) => number(values, row).map(|v| v.to_string()),
+            Self::Int64(values) => number(values, row).map(|v| v.to_string()),
+            Self::UInt8(values) => number(values, row).map(|v| v.to_string()),
+            Self::UInt16(values) => number(values, row).map(|v| v.to_string()),
+            Self::UInt32(values) => number(values, row).map(|v| v.to_string()),
+            Self::UInt64(values) => number(values, row).map(|v| v.to_string()),
+            Self::Float32(values) => number(values, row).and_then(|v| whole(v.into())),
+            Self::Float64(values) => number(values, row).and_then(whole),
+            Self::Utf8(values) => return string(values, row).unwrap_or("").into(),
+            Self::LargeUtf8(values) => return string(values, row).unwrap_or("").into(),
+            Self::Other => None,
+        };
+        text.unwrap_or_default().into()
     }
 }
 
-/// Coerce an Arrow column cell into a TSV-safe string.
-fn array_value_as_string(array: &dyn Array, row: usize) -> String {
-    use arrow::array::*;
-    use arrow::datatypes::DataType;
+/// Number in a cell, or none if the cell is null.
+fn number<T: ArrowPrimitiveType>(values: &PrimitiveArray<T>, row: usize) -> Option<T::Native> {
+    values.is_valid(row).then(|| values.value(row))
+}
 
-    if array.is_null(row) {
-        return String::new();
+/// String in a cell, or none if the cell is null.
+fn string<O: OffsetSizeTrait>(values: &GenericStringArray<O>, row: usize) -> Option<&str> {
+    values.is_valid(row).then(|| values.value(row))
+}
+
+fn saturated(depth: i64) -> u16 {
+    u16::try_from(depth.max(0)).unwrap_or(u16::MAX)
+}
+
+/// The conversion of the rounded number saturates at the bounds of `u16`.
+fn rounded(depth: f64) -> u16 {
+    if depth.is_finite() {
+        depth.round() as u16
+    } else {
+        0
     }
-    match array.data_type() {
-        DataType::Utf8 => array
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::LargeUtf8 => array
-            .as_any()
-            .downcast_ref::<LargeStringArray>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::Int8 => array
-            .as_any()
-            .downcast_ref::<Int8Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::Int16 => array
-            .as_any()
-            .downcast_ref::<Int16Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::Int32 => array
-            .as_any()
-            .downcast_ref::<Int32Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::Int64 => array
-            .as_any()
-            .downcast_ref::<Int64Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::UInt8 => array
-            .as_any()
-            .downcast_ref::<UInt8Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::UInt16 => array
-            .as_any()
-            .downcast_ref::<UInt16Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::UInt32 => array
-            .as_any()
-            .downcast_ref::<UInt32Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::UInt64 => array
-            .as_any()
-            .downcast_ref::<UInt64Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::Float32 => {
-            let v = array
-                .as_any()
-                .downcast_ref::<Float32Array>()
-                .unwrap()
-                .value(row);
-            if v.is_finite() {
-                (v.round() as i64).to_string()
-            } else {
-                String::new()
-            }
-        }
-        DataType::Float64 => {
-            let v = array
-                .as_any()
-                .downcast_ref::<Float64Array>()
-                .unwrap()
-                .value(row);
-            if v.is_finite() {
-                (v.round() as i64).to_string()
-            } else {
-                String::new()
-            }
-        }
-        _ => String::new(),
-    }
+}
+
+fn parsed(depth: &str) -> u16 {
+    crate::io::table_io::fast_parse_u16(depth.trim().as_bytes())
+}
+
+fn whole(value: f64) -> Option<String> {
+    value
+        .is_finite()
+        .then(|| (value.round() as i64).to_string())
 }

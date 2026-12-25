@@ -246,3 +246,117 @@ fn arrow_columnar_freq_matches_marker_stream_and_is_faster() {
         "columnar Arrow tile path should beat Marker materialisation: col={col_ns} stream={stream_ns}"
     );
 }
+
+/// Text and depth of a cell of each type: nulls, negative, broken and too large values, and
+/// types that hold neither.
+#[test]
+fn cells_of_every_type_are_read_as_text_and_depth() {
+    use arrow::array::*;
+    use std::sync::Arc;
+
+    let check = |column: ArrayRef, expected: &[(&str, u16)]| {
+        let kind = column.data_type().clone();
+        let sequence: ArrayRef = Arc::new(StringArray::from(vec!["ACGT"; column.len()]));
+        let batch = RecordBatch::try_from_iter_with_nullable([
+            ("id", Arc::clone(&column), true),
+            ("sequence", sequence, false),
+            ("ind", column, true),
+        ])
+        .unwrap();
+        let source = ArrowMarkerSource::from_batches(vec![batch], None, 1).unwrap();
+        let mut cells = Vec::new();
+        source
+            .for_each(|marker| cells.push((marker.id.clone(), marker.individual_depths[0])))
+            .unwrap();
+        let expected: Vec<(String, u16)> = expected
+            .iter()
+            .map(|&(text, depth)| (text.to_owned(), depth))
+            .collect();
+        assert_eq!(cells, expected, "{kind}");
+
+        let present = expected.iter().filter(|cell| cell.1 >= 1).count() as u32;
+        let frequency = source.freq_histogram_columnar(1).unwrap().unwrap();
+        assert_eq!(
+            frequency,
+            [expected.len() as u32 - present, present],
+            "{kind}"
+        );
+    };
+
+    check(
+        Arc::new(Int8Array::from(vec![None, Some(-3), Some(7), Some(127)])),
+        &[("", 0), ("-3", 0), ("7", 7), ("127", 127)],
+    );
+    check(
+        Arc::new(Int16Array::from(vec![None, Some(-3), Some(i16::MAX)])),
+        &[("", 0), ("-3", 0), ("32767", 32767)],
+    );
+    check(
+        Arc::new(Int32Array::from(vec![None, Some(i32::MIN), Some(70_000)])),
+        &[("", 0), ("-2147483648", 0), ("70000", u16::MAX)],
+    );
+    check(
+        Arc::new(Int64Array::from(vec![None, Some(-3), Some(i64::MAX)])),
+        &[("", 0), ("-3", 0), ("9223372036854775807", u16::MAX)],
+    );
+    check(
+        Arc::new(UInt8Array::from(vec![None, Some(0), Some(255)])),
+        &[("", 0), ("0", 0), ("255", 255)],
+    );
+    check(
+        Arc::new(UInt16Array::from(vec![None, Some(0), Some(u16::MAX)])),
+        &[("", 0), ("0", 0), ("65535", u16::MAX)],
+    );
+    check(
+        Arc::new(UInt32Array::from(vec![None, Some(9), Some(70_000)])),
+        &[("", 0), ("9", 9), ("70000", u16::MAX)],
+    );
+    check(
+        Arc::new(UInt64Array::from(vec![None, Some(9), Some(u64::MAX)])),
+        &[("", 0), ("9", 9), ("18446744073709551615", u16::MAX)],
+    );
+    let floats = [
+        ("", 0),
+        ("-3", 0),
+        ("0", 0),
+        ("7", 7),
+        ("65535", u16::MAX),
+        ("1000000000", u16::MAX),
+        ("", 0),
+        ("", 0),
+    ];
+    check(
+        Arc::new(Float32Array::from(vec![
+            None,
+            Some(-3.0),
+            Some(0.4),
+            Some(6.5),
+            Some(65_534.7),
+            Some(1e9),
+            Some(f32::NAN),
+            Some(f32::INFINITY),
+        ])),
+        &floats,
+    );
+    check(
+        Arc::new(Float64Array::from(vec![
+            None,
+            Some(-3.0),
+            Some(0.4),
+            Some(6.5),
+            Some(65_534.7),
+            Some(1e9),
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+        ])),
+        &floats,
+    );
+    let texts = vec![None, Some("7"), Some(" 12 "), Some("x"), Some("70000")];
+    let read = [("", 0), ("7", 7), (" 12 ", 12), ("x", 0), ("70000", 65535)];
+    check(Arc::new(StringArray::from(texts.clone())), &read);
+    check(Arc::new(LargeStringArray::from(texts)), &read);
+    check(
+        Arc::new(BooleanArray::from(vec![None, Some(true)])),
+        &[("", 0), ("", 0)],
+    );
+}

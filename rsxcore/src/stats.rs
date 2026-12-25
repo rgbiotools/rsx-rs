@@ -12,52 +12,28 @@ pub struct Cg(pub f64);
 
 impl fmt::Display for Cg {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // %g with 6 significant digits, strip trailing zeros.
-        // Exponent computed safely to avoid log10() floor off-by-one on
-        // powers of 10 and values near them (common fp hazard).
         let val = self.0;
-        if val == 0.0 {
-            return write!(f, "0");
-        }
-        let abs = val.abs();
-        let exp = safe_float_exponent(abs);
-        if (-4..6).contains(&exp) {
-            // Fixed notation
-            let precision = (5 - exp).max(0) as usize;
-            let formatted = format!("{:.*}", precision, val);
-            if formatted.contains('.') {
-                let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-                write!(f, "{trimmed}")
-            } else {
-                write!(f, "{formatted}")
+        // Six digits, correctly rounded, over the whole range of the type. As in C, the exponent
+        // after rounding decides about the notation
+        let scientific = format!("{val:.5e}");
+        let Some((mantissa, exp)) = scientific.split_once('e') else {
+            return write!(f, "{val}"); // infinite or not a number
+        };
+        let exp: i32 = exp.parse().map_err(|_| fmt::Error)?;
+        let trim = |digits: &str| -> String {
+            match digits.contains('.') {
+                true => digits.trim_end_matches('0').trim_end_matches('.').into(),
+                false => digits.into(),
             }
+        };
+        if val == 0.0 {
+            write!(f, "0")
+        } else if (-4..6).contains(&exp) {
+            write!(f, "{}", trim(&format!("{val:.*}", (5 - exp) as usize)))
         } else {
-            // Scientific notation
-            let mantissa = val / 10f64.powi(exp);
-            let formatted = format!("{:.5}", mantissa);
-            let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-            write!(f, "{trimmed}e{exp:+03}")
+            write!(f, "{}e{exp:+03}", trim(mantissa))
         }
     }
-}
-
-/// Robust base-10 exponent for %g-style formatting.
-/// Uses log10 + explicit boundary check/adjustment to handle
-/// cases where f64 log10(10^k) != k exactly.
-#[inline]
-fn safe_float_exponent(abs: f64) -> i32 {
-    if abs == 0.0 || !abs.is_finite() {
-        return 0;
-    }
-    let mut e = abs.log10().floor() as i32;
-    // Verify 10^e <= abs < 10^(e+1), adjust for fp error
-    if 10f64.powi(e) > abs && e > i32::MIN {
-        e -= 1;
-    }
-    if 10f64.powi(e + 1) <= abs {
-        e += 1;
-    }
-    e
 }
 
 /// Chi-squared statistic with Yates continuity correction for a 2x2 table.
@@ -603,15 +579,15 @@ fn validate_probability(prefix: &str, probability: f64) -> Result<(), BayesianMo
 /// Bayes Factor for association in a 2x2 contingency table.
 /// BF > 1: evidence for association. BF > 10: strong evidence.
 /// Uses the version-1 uniform Beta prior compatibility profile.
+///
+/// Returns NaN if a count exceeds its group total, because no table has such counts.
+/// [`bayes_factor_2x2_with_model`] names the count in an error instead.
 pub fn bayes_factor_2x2(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
-    bayes_factor_2x2_with_model(
-        n_g1,
-        n_g2,
-        total_g1,
-        total_g2,
-        &BayesFactorModel::uniform_v1(),
-    )
-    .expect("the version-1 uniform Bayes-factor profile is valid")
+    if n_g1 > total_g1 || n_g2 > total_g2 {
+        return f64::NAN;
+    }
+    let model = BayesFactorModel::uniform_v1();
+    bayes_factor_2x2_with_validated_model(n_g1, n_g2, total_g1, total_g2, &model)
 }
 
 /// Bayes Factor with independently configurable Beta priors.
@@ -2267,6 +2243,12 @@ mod tests {
     }
 
     #[test]
+    fn test_bayes_factor_of_an_impossible_table_is_nan() {
+        assert!(bayes_factor_2x2(11, 0, 10, 10).is_nan());
+        assert!(bayes_factor_2x2(0, 11, 10, 10).is_nan());
+    }
+
+    #[test]
     fn test_configurable_bayes_factor_uniform_profile_matches_compatibility_api() {
         let model = BayesFactorModel::uniform_v1();
         let configured = bayes_factor_2x2_with_model(10, 0, 10, 10, &model).unwrap();
@@ -2431,9 +2413,30 @@ mod tests {
         assert_eq!(format!("{}", Cg(1e-4)), "0.0001");
         // Very close to power of 10 from below
         assert_eq!(format!("{}", Cg(9.999999999999998)), "10");
+        // Rounding to six digits can lead to the next exponent, and to the other notation
+        assert_eq!(format!("{}", Cg(9.999999e-6)), "1e-05");
+        assert_eq!(format!("{}", Cg(9.9999999e-5)), "0.0001");
+        assert_eq!(format!("{}", Cg(999_999.9)), "1e+06");
         // Small scientific that must not become 0.000099999...
         let s = format!("{}", Cg(9.99999e-5));
         assert!(s == "9.99999e-05" || s == "0.0001" || s.starts_with("1e-04"));
+    }
+
+    #[test]
+    fn test_cg_smallest_and_other_numbers() {
+        assert_eq!(format!("{}", Cg(2.5e-308)), "2.5e-308");
+        assert_eq!(format!("{}", Cg(1.25e-316)), "1.25e-316");
+        assert_eq!(format!("{}", Cg(5e-324)), "4.94066e-324");
+        assert_eq!(format!("{}", Cg(-1.5e-310)), "-1.5e-310");
+        assert_eq!(format!("{}", Cg(1.7e308)), "1.7e+308");
+        assert_eq!(format!("{}", Cg(f64::INFINITY)), "inf");
+        assert_eq!(format!("{}", Cg(f64::NAN)), "NaN");
+        // Every number can be read again, to six digits
+        for exp in -323..=307 {
+            let val: f64 = format!("3.14159e{exp}").parse().unwrap();
+            let read: f64 = format!("{}", Cg(val)).parse().unwrap();
+            assert!((read / val - 1.0).abs() < 1e-5 || exp < -317, "{val:e}");
+        }
     }
 
     #[test]

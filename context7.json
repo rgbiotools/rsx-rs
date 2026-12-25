@@ -32,7 +32,7 @@
     "Always specify --groups M,F (or group1/group2) explicitly when comparing outputs byte-for-byte with C++ RADSex.",
     "In R (rsxr), prefer marker_table() with frequencies(), depth(), distrib(), signif_markers(), triage(), and pca_markers() for tibble workflows.",
     "In Python (pyrsx), prefer MarkerTable.from_path() for narwhals-backed DataFrame workflows.",
-    "Use `rsx mcp` to run the built-in stdio JSON-RPC 2.0 MCP server (17 tools across core + dosage/cmh/assoc/sexcheck/windows/alleles/discover) for AI-assisted RAD-seq analysis; pair with `ookcite-mcp` for DOI auditing and CSL bibliography formatting.",
+    "Use `rsx mcp` to run the built-in stdio JSON-RPC 2.0 MCP server (18 tools across core + dosage/cmh/carriage/assoc/sexcheck/windows/alleles/discover) for AI-assisted RAD-seq analysis; pair with `ookcite-mcp` for DOI auditing and CSL bibliography formatting.",
     "Run `rsx cite --all --format bibtex` or inspect root `citations.toml` for the 20 OokCite-verified method citations; suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`.",
     "On European HPC clusters mounting CVMFS, load EESSI 2026.06 with `module load rsx/0.2.10-GCCcore-15.2.0`.",
     "MSRV is Rust 1.88 (edition 2024); keep rsxcore/include/rsx.h and rsx-r/src/rsx.h synchronized."

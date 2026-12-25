@@ -61,6 +61,7 @@ printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion
 | =rsx_run_pca= | Run streaming exact-Gram sample-space PCA and return =summary.txt= including broken-stick dimensionality diagnostics. |
 | =rsx_run_dosage= | Detect X/Z 2:1 depth-ratio and hemizygous markers via library-size normalization, Welch /t/, Mann–Whitney /U/, and quasi-Poisson 2:1 log-BF. |
 | =rsx_run_cmh= | Run population-stratified Cochran–Mantel–Haenszel test with common odds ratio and Breslow–Day / Tarone homogeneity testing. |
+| =rsx_run_carriage= | Test association with who carries a marker when libraries differ in depth or in the fragments they keep. |
 | =rsx_run_assoc= | Run population-structure-adjusted Rao score test using leading streaming PCs or external covariates. |
 | =rsx_run_sexcheck= | Infer XY/ZW/undifferentiated sex-determination system via 3-component Empirical Bayes EM and flag sex-reversed or mislabelled samples. |
 | =rsx_run_windows= | Scan an =rsx map= TSV with sliding genomic windows (ACAT Cauchy, Fisher combined /p/, summed \(\log_{10}(\text{BF})\), Kadane SDR peaks). |
