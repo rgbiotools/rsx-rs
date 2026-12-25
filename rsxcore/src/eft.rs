@@ -3,10 +3,10 @@
 
 //! Error-free transformations and compensated summation for IEEE 754 binary64.
 //!
-//! Implements Knuth's [`two_sum`], FMA [`two_prod_fma`], and Ogita–Rump–Oishi
-//! compensated summation ([`Sum2`] / [`sum2`]) and dot products ([`dot2`]),
-//! matching the certified-numerics primitives used in `amsel` (Ogita, Rump,
-//! and Oishi, *SIAM J. Sci. Comput.* 26 (2005) 1955–1988).
+//! [`two_sum`] is due to Knuth (*The Art of Computer Programming*, vol. 2). [`two_prod_fma`]
+//! and the compensated sum ([`Sum2`], [`sum2`]) and dot product ([`dot2`]) follow Ogita, Rump
+//! and Oishi, "Accurate Sum and Dot Product", *SIAM J. Sci. Comput.* 26 (2005) 1955–1988,
+//! <https://doi.org/10.1137/030601818>.
 
 /// Knuth's error-free two-sum.
 ///

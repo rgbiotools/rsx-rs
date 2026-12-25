@@ -13,7 +13,8 @@ Publications, theses, and reproducibility packages that use ~rsx~.
   The reference publication: it introduces ~rsx~,
   benchmarks it against C++ RADSex v1.2.0 on four literature RAD-seq panels
   (41.9 billion bases), and reports the Bayesian marker-evidence layer.
-  Software archive: https://doi.org/10.5281/zenodo.20531538 .
+  Reproducibility package (data and workflow):
+  https://doi.org/10.5281/zenodo.20531538 .
 
 * Academic Work
 

@@ -112,7 +112,9 @@
   "sameAs": [
     "https://crates.io/crates/rsx-cli",
     "https://crates.io/crates/rsxcore",
-    "https://pypi.org/project/pyrsx/",
+    "https://pypi.org/project/pyrsx/"
+  ],
+  "relatedLink": [
     "https://doi.org/10.5281/zenodo.20531538"
   ]
 }

@@ -18,6 +18,17 @@ All notable changes to rsx-rs are documented here.
 - The FAQ answers "I found no marker. Does my species have no sex chromosome?" with a table of
   the animals needed.
 
+### Changed
+- The release workflow installs `dist` from an archive with a pinned SHA256 and
+  no longer runs a downloaded script.
+- `CITATION.cff` gives the paper as the preferred citation, and lists the Zenodo
+  record of the paper as data and not as an identifier of the software.
+
+### Fixed
+- `benchmarks/check_literature_manifest.py` rejects an accession that is not a
+  BioProject, also in a commented row, and `run_literature_benchmarks.py` skips
+  commented rows.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
@@ -283,18 +294,12 @@ All notable changes to rsx-rs are documented here.
 
 ## [0.2.9] - 2026-08-02
 
-### Added
-- **CUDA / signif**: optional `cuda` feature and explicit
-  `signif --backend cuda` path for batched `f64` Yates chi-square p-values;
-  record setup, transfer, kernel, and return timings without silent fallback.
+A build of the tag prints 0.2.6 for `rsx --version`.
 
-### Fixed
-- **depth**: exact and streaming modes report the mathematical median for even
-  sample counts by averaging the two middle depths; half-integer medians are
-  preserved in TSV output.
-- **triage**: preserve the strongest marker as an explicitly non-call
-  `exploratory` row when every marker falls below the configured strict,
-  posterior, and Bayes-factor thresholds.
+### Added
+- **stats**: `erfc_panelled`, a complementary error function on 24 centred
+  panels with coefficients that are already doubles, for equal p-values on every
+  platform. No command calls it; `chi_squared_p` stays with `libm`.
 
 ### Removed
 
@@ -312,16 +317,76 @@ All notable changes to rsx-rs are documented here.
 - `tests/test_precision.rs` asserts the shipped path tracks `erfc` to 1e-15 and
   stays inside [0, 1] across the same range the polynomial was fitted on.
 
+## [0.2.8] - 2026-07-29
+
+The version that the paper names. Only the tag exists: there are no binaries,
+and no packages on crates.io or PyPI. A build of the tag prints 0.2.6 for
+`rsx --version`.
+
+### Changed
+- **Association tests on the CPU**: choose the test once for each batch and not
+  for each marker. Over ten million markers the batch call took 1.94 times as
+  long as the scalar test, and now takes 1.10 times as long. Speedups of a
+  device that were measured against the batch call of 0.2.7 are therefore too
+  high.
+- `rsxcore/examples/benchmark_cuda_coverage.rs` adds the times of both transfer
+  directions for the kernels of the association tests and of the Bayesian
+  columns. For the Gram matrix it measures only the total.
+
+## [0.2.7] - 2026-07-29
+
+Only the tag exists: there are no binaries, and no packages on crates.io or
+PyPI. A build of the tag prints 0.2.6 for `rsx --version`.
+
+### Added
+- **CUDA backend** (optional `cuda` feature, `--backend cuda`): `signif` with the
+  chi-squared, Fisher and G-test and with the columns of `--bayes`, `triage` with
+  its p-value, Bayes factor and posterior, and the Gram matrix of `pca`. The
+  kernels are compiled for the compute capability of the device that runs them.
+  A run without a device stops with an error and does not fall back to the CPU.
+  `rsxcore/examples/benchmark_cuda_coverage.rs` prints the times of every
+  repetition with the name of the device.
+- **Run profiles**: `--profile FILE` reads a whole invocation from TOML, flags on
+  the command line win, and `--write-hydrated-profile FILE` writes the resolved
+  one before the analysis. `pyrsx` has the same models and their JSON Schema.
+- **`--reproducibility-archive FILE`**: a zip archive that is written before the
+  analysis and completed after it, also when the run fails. It holds the
+  profile, the lock files, a software bill of materials, and the SHA256 of every
+  member and of the executable.
+- **Bayesian model**: the prior, the prevalences, the direction weight, and the
+  Beta shapes of `distrib`, `signif` and `triage` are options on the command
+  line, in Python, in R and in the C API. The prevalence of the posterior can be
+  fixed or follow a Beta distribution.
+- **depth**: `--streaming-mode` and `--streaming-threshold-bytes`.
+
+### Fixed
+- **depth**: exact and streaming modes report the mathematical median for even
+  sample counts by averaging the two middle depths; half-integer medians are
+  preserved in TSV output.
+- **distrib**: FDR counts every marker as one test, and no longer every cell of
+  the table.
+- **triage**: preserve the strongest marker as an explicitly non-call
+  `exploratory` row when every marker falls below the configured strict,
+  posterior, and Bayes-factor thresholds.
+- **pyrsx**: `MarkerTable.triage` uses the `signif_threshold` that it is given,
+  and for a table in memory also the `bayes_factor_threshold`. Up to 0.2.6 it
+  took 0.05 and 10 in their place, so the same script can call other markers.
+  The first package on PyPI with this fix is 0.2.10.
+
+### Changed
+- The `mpi` feature takes `mpi` 0.8.2 from crates.io, which knows the status
+  fields of OpenMPI 5, in place of a branch of its repository.
+- `rsxcore/include/rsx.h` is part of the repository.
+
 ## [0.2.6] - 2026-07-06
 
 Correctness and robustness patch (process table metadata and error handling,
 `signif` thresholds/FDR streaming, C FFI UTF-8 validation, write-error
-propagation, `distrib` flag parity) plus full-suite nextest in CI. Software
-Zenodo concept DOI unchanged (`10.5281/zenodo.20531538`); deposit a new
-**version** of that record for 0.2.6. Whether the reproducibility archive
-(`10.5281/zenodo.20531539`) needs a new version depends on which workflows
-you re-run (see Fixed below — process/`min_depth` and FDR paths can change
-outputs).
+propagation, `distrib` flag parity) plus full-suite nextest in CI. The
+reproducibility package of the paper (data and workflow) keeps its DOI,
+`10.5281/zenodo.20531538`. Its first version (`10.5281/zenodo.20531539`) was
+made with 0.2.3, and the fixes of `process`/`min_depth` and FDR below can
+change its outputs.
 
 ### Fixed
 - **process**: `#Number of markers` header matches rows retained after
@@ -404,8 +469,8 @@ from it while `rsx-cli` `0.2.4` still depended on `rsxcore` `^0.2.3`.
 - Accompanying preprint: Goswami R, Goswami R. rsx: A high-performance
   streaming toolkit for RAD-seq sex determination. arXiv:2606.06434 (2026).
   https://arxiv.org/abs/2606.06434 (submitted to BMC Bioinformatics).
-  Software Zenodo: https://doi.org/10.5281/zenodo.20531538 .
-  Reproducibility archive: https://doi.org/10.5281/zenodo.20531539 .
+  Reproducibility package (data and workflow): https://doi.org/10.5281/zenodo.20531538 ,
+  first version https://doi.org/10.5281/zenodo.20531539 .
 
 ### Fixed
 - Prior-sensitivity heatmap now picks the cell annotation colour by value
