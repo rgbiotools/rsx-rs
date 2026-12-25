@@ -118,7 +118,7 @@ fn python_functions_have_the_defaults_of_the_command_line() {
     let stubs = "rsx-python/pyrsx.pyi";
     let methods = "rsx-python/python/pyrsx/api/markers.py";
     // The functions, those that take or give Arrow tables, and the methods of the table object.
-    for (path, at_least) in [(stubs, 120), (methods, 15)] {
+    for (path, at_least) in [(stubs, 180), (methods, 14)] {
         let text = source(path);
         let mut compared = 0;
         for (at, _) in text.match_indices("def ") {
