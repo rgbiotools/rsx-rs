@@ -6,6 +6,7 @@
 //! the field that it fills. What several commands share stands at the top, and the rest is
 //! in a module with the name of the command.
 
+use crate::compute_backend::PValueBackend;
 use crate::test_method::{CorrectionMethod, TestMethod};
 
 /// Worker threads of `process`.
@@ -18,6 +19,8 @@ pub const SIGNIF_THRESHOLD: f32 = 0.05;
 pub const CORRECTION: CorrectionMethod = CorrectionMethod::Bonferroni;
 /// Association test.
 pub const TEST_METHOD: TestMethod = TestMethod::ChiSquared;
+/// Where p-values, Bayes factors and the matrix of `pca` are computed.
+pub const BACKEND: PValueBackend = PValueBackend::Cpu;
 /// False-discovery rate by the method of Benjamini and Hochberg.
 pub const Q_THRESHOLD: f64 = 0.05;
 /// Posterior probability at which a marker counts as linked to sex.
@@ -52,10 +55,14 @@ pub mod triage {
 
 /// `depth`
 pub mod depth {
+    use crate::run_profile::StreamingMode;
+
     /// Share of the individuals that has to carry a marker of the median.
     pub const MIN_FREQUENCY: f32 = 0.75;
     /// File size above which the median comes from an external sort.
     pub const STREAMING_THRESHOLD_BYTES: u64 = 2_000_000_000;
+    /// Where the median is computed. The size of the file decides.
+    pub const STREAMING_MODE: StreamingMode = StreamingMode::Auto;
 }
 
 /// `map`
@@ -173,4 +180,10 @@ pub mod discover {
     pub const MIN_CLUSTER_SIZE: usize = 3;
     /// Most candidates that are compared with each other.
     pub const MAX_CANDIDATES: usize = 5_000;
+}
+
+/// `cite`
+pub mod cite {
+    /// Format of the references.
+    pub const FORMAT: &str = "text";
 }

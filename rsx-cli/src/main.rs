@@ -380,7 +380,7 @@ FASTA records look like:
         #[arg(long = "test", default_value = defaults::TEST_METHOD.as_str(), value_name = "TEST")]
         test_method: String,
         /// Where the p-values are computed: cpu (default) or cuda
-        #[arg(long = "backend", default_value = "cpu", value_name = "BACKEND")]
+        #[arg(long = "backend", default_value = defaults::BACKEND.name(), value_name = "BACKEND")]
         backend: String,
         /// Write FASTA instead of a depth table. Not valid with --correction fdr
         #[arg(short = 'a', long = "output-fasta")]
@@ -437,7 +437,7 @@ Strict calls use a Bonferroni threshold (signif_threshold / n_markers).")]
         #[arg(long = "posterior-threshold", default_value_t = defaults::POSTERIOR_THRESHOLD, value_name = "P")]
         posterior_threshold: f64,
         /// Where the p-value and Bayesian evidence are computed: cpu (default) or cuda
-        #[arg(long = "backend", default_value = "cpu", value_name = "BACKEND")]
+        #[arg(long = "backend", default_value = defaults::BACKEND.name(), value_name = "BACKEND")]
         backend: String,
         /// Bayes factor at or above which Bayes_Factor_Call is true
         #[arg(
@@ -495,7 +495,7 @@ A missing popmap group is left blank; the individual is still reported.")]
         )]
         min_frequency: f32,
         /// auto, memory, or streaming. auto streams above --streaming-threshold-bytes
-        #[arg(long = "streaming-mode", value_enum, default_value = "auto")]
+        #[arg(long = "streaming-mode", value_enum, default_value = defaults::depth::STREAMING_MODE.as_str())]
         streaming_mode: DepthStreamingMode,
         /// File size in bytes above which --streaming-mode auto uses the external sort
         #[arg(
@@ -717,7 +717,7 @@ Creates OUTPUT_DIR and writes:
         #[arg(short = 'r', long = "components", value_name = "N")]
         components: Option<usize>,
         /// Where the Gram matrix is accumulated: cpu (default) or cuda
-        #[arg(long = "backend", default_value = "cpu", value_name = "BACKEND")]
+        #[arg(long = "backend", default_value = defaults::BACKEND.name(), value_name = "BACKEND")]
         backend: String,
     },
 
@@ -1266,7 +1266,7 @@ Examples:
         #[arg(long = "all")]
         all: bool,
         /// Output format: text (default) or bibtex
-        #[arg(short = 'f', long = "format", value_enum, default_value = "text")]
+        #[arg(short = 'f', long = "format", value_enum, default_value = defaults::cite::FORMAT)]
         format: CitationFormat,
     },
 }

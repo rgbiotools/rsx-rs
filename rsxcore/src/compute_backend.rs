@@ -574,7 +574,7 @@ impl PValueBackend {
     }
 
     /// Stable token written into logs and profiles (`cpu` or `cuda`).
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Cpu => "cpu",
             Self::Cuda => "cuda",
