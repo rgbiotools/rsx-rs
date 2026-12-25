@@ -56,7 +56,7 @@ fn main() {
                 present1, present2, n, n,
             ));
         });
-        println!("fisher_lgamma\t{n}\t{fisher_old:.3}\t1");
+        println!("fisher_f64\t{n}\t{fisher_old:.3}\t1");
         println!(
             "fisher_integer\t{n}\t{fisher_new:.3}\t{:.3}",
             fisher_new / fisher_old

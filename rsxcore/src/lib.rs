@@ -41,6 +41,7 @@ pub mod ozaki_ii;
 pub mod popmap;
 pub mod run_profile;
 pub mod source;
+mod special;
 pub mod stats;
 pub mod status;
 pub mod test_method;

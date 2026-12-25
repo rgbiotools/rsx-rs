@@ -1,0 +1,264 @@
+// GPL-3.0-or-later
+// Copyright 2024--present rsx-rs developers
+
+//! Special functions behind the tests of [`crate::stats`].
+//!
+//! The number of steps of each function has a bound that does not depend on its arguments.
+//! The errors in the documentation are the largest ones against 50-digit values, which
+//! `scripts/mpmath/special_functions.py` calculates and `tests/data/special_functions.tsv`
+//! holds.
+//!
+//! The parts come from the NIST Digital Library of Mathematical Functions (DLMF), from Temme
+//! (1979, doi:10.1137/0510071), Didonato and Morris (1992, Algorithm 708,
+//! doi:10.1145/131766.131776), and Gil, Segura and Temme (2012, doi:10.1137/120872553).
+
+use crate::eft::Sum2;
+use std::f64::consts::TAU;
+
+/// Stirling's series for ln Γ(x) in powers of 1/x² (DLMF 5.11.1).
+const STIRLING: [f64; 8] = [
+    1.0 / 12.0,
+    -1.0 / 360.0,
+    1.0 / 1260.0,
+    -1.0 / 1680.0,
+    1.0 / 1188.0,
+    -691.0 / 360360.0,
+    1.0 / 156.0,
+    -3617.0 / 122400.0,
+];
+
+/// Smallest argument of [`stirling_correction`]. The first term left out is below 2e-18 there.
+const STIRLING_FROM: f64 = 10.0;
+
+/// ln Γ(x) - ((x - 1/2) ln x - x + ln(2π)/2) for x >= [`STIRLING_FROM`].
+fn stirling_correction(x: f64) -> f64 {
+    let t = 1.0 / (x * x);
+    STIRLING.iter().rev().fold(0.0, |sum, term| sum * t + term) / x
+}
+
+/// Number of terms after which [`log1p_gap`] is exact to 2e-18.
+const ATANH_TERMS: usize = 16;
+
+/// Coefficients 1/3, 1/5, 1/7, ... of atanh(s)/s without the first one.
+const ATANH: [f64; ATANH_TERMS] = {
+    let mut terms = [0.0; ATANH_TERMS];
+    let mut k = 0;
+    while k < ATANH_TERMS {
+        terms[k] = 1.0 / (2 * k + 3) as f64;
+        k += 1;
+    }
+    terms
+};
+
+/// m - ln(1 + m) for -1/2 <= m <= 1, without the digits that the two terms share.
+///
+/// With s = m/(2 + m), ln(1 + m) is 2 atanh(s) and m - 2s is m s.
+fn log1p_gap(m: f64) -> f64 {
+    let s = m / (2.0 + m);
+    let square = s * s;
+    let series = ATANH
+        .iter()
+        .rev()
+        .fold(0.0, |sum, term| sum * square + term);
+    s * (m - 2.0 * square * series)
+}
+
+/// o ln(o/e) + e - o >= 0, the part of a Poisson probability that depends on the distance of
+/// the observed `o` from the expected `e`. `gap` is e - o, which callers know better than the
+/// difference of the rounded numbers.
+fn deviance(o: f64, e: f64, gap: f64) -> f64 {
+    let m = gap / o;
+    if (-0.5..=1.0).contains(&m) {
+        o * log1p_gap(m)
+    } else {
+        gap - o * (e / o).ln()
+    }
+}
+
+/// Smallest `a` for [`gamma_q_near_mean`]. The coefficients in [`TEMME`] leave a relative
+/// error below 1e-15 there, while at 8 they leave 1e-14.
+const TEMME_FROM: f64 = 12.0;
+
+/// η/(λ - 1) in powers of η, with η²/2 = λ - 1 - ln λ and the sign of λ - 1.
+const TEMME: [f64; 26] = [
+    1.0,
+    -0.3333333333333333,
+    0.08333333333333333,
+    -0.014814814814814815,
+    0.0011574074074074073,
+    0.0003527336860670194,
+    -0.0001787551440329218,
+    3.919263178522438e-05,
+    -2.185448510679992e-06,
+    -1.85406221071516e-06,
+    8.296711340953087e-07,
+    -1.7665952736826078e-07,
+    6.707853543401498e-09,
+    1.0261809784240309e-08,
+    -4.382036018453353e-09,
+    9.14769958223679e-10,
+    -2.5514193994946248e-11,
+    -5.830772132550426e-11,
+    2.4361948020667415e-11,
+    -5.0276692801141755e-12,
+    1.1004392031956135e-13,
+    3.371763262400985e-13,
+    -1.392388722418162e-13,
+    2.8534893807047445e-14,
+    -5.139111834242572e-16,
+    -1.9752288294349442e-15,
+];
+
+/// Regularized upper incomplete gamma function Q(a, x) = Γ(a, x)/Γ(a) for a >= 1.
+///
+/// - a >= 12 and a/2 <= x <= 2a: Temme's uniform expansion.
+/// - Other x < a + 1: the series of P(a, x), and Q = 1 - P with P <= 0.87.
+/// - Other x: the continued fraction of Q(a, x).
+///
+/// Away from the mean the ratio of two terms stays below a constant, so a larger `a` needs no
+/// more steps: the series ends after 53 and the fraction after 38 at the latest.
+///
+/// The largest relative error is 2e-13, far out in the tail, where the rounding of x alone
+/// changes Q by as much. It is 2e-14 where Q is above 1e-16.
+pub(crate) fn gamma_q(a: f64, x: f64) -> f64 {
+    debug_assert!(a >= 1.0);
+    if x <= 0.0 {
+        1.0
+    } else if x.is_infinite() {
+        0.0
+    } else if a >= TEMME_FROM && (0.5 * a..=2.0 * a).contains(&x) {
+        gamma_q_near_mean(a, x)
+    } else if x < a + 1.0 {
+        1.0 - gamma_density(a, x) * lower_series(a, x)
+    } else {
+        gamma_density(a, x) * upper_fraction(a, x)
+    }
+}
+
+/// x^a e^(-x) / Γ(a).
+fn gamma_density(a: f64, x: f64) -> f64 {
+    if a < STIRLING_FROM {
+        (a * x.ln() - x - libm::lgamma(a)).exp()
+    } else {
+        (a / TAU).sqrt() * (-deviance(a, x, x - a) - stirling_correction(a)).exp()
+    }
+}
+
+/// Sum of x^n / (a (a + 1) ... (a + n)), the series of P(a, x) (DLMF 8.7.1).
+fn lower_series(a: f64, x: f64) -> f64 {
+    let mut order = a;
+    let mut term = 1.0 / a;
+    let mut sum = Sum2::from_value(term);
+    while term > sum.value() * 1e-16 {
+        order += 1.0;
+        term *= x / order;
+        sum.add(term);
+    }
+    sum.value()
+}
+
+/// Continued fraction of Γ(a, x) / (x^a e^(-x)) for x >= a + 1 (DLMF 8.9.2), by the method of
+/// Lentz.
+fn upper_fraction(a: f64, x: f64) -> f64 {
+    let mut b = x + 1.0 - a;
+    let mut c = f64::INFINITY;
+    let mut d = 1.0 / b;
+    let mut value = d;
+    for i in 1..=100 {
+        let i = f64::from(i);
+        let numerator = -i * (i - a);
+        b += 2.0;
+        d = 1.0 / (numerator * d + b);
+        c = b + numerator / c;
+        let factor = d * c;
+        value *= factor;
+        if (factor - 1.0).abs() < 1e-15 {
+            break;
+        }
+    }
+    value
+}
+
+/// Q(a, x) for a large `a` and x near it, by the expansion of Temme (1979; DLMF 8.12.4).
+///
+/// With λ = x/a and η as in [`TEMME`], Q = erfc(η sqrt(a/2))/2 + e^(-aη²/2)/sqrt(2πa) S. The
+/// derivative of Q gives ηS = S'/a + η/(λ - 1)/Γ*(a) - 1, where Γ*(a) is the factor that
+/// Stirling's formula lacks. The coefficients of S Γ*(a) = Σ βₙ ηⁿ thus follow from the last
+/// one downwards, βₙ₋₁ = fₙ + (n + 1) βₙ₊₁/a with fₙ from [`TEMME`], and Γ*(a) = 1 + β₁/a
+/// (Gil, Segura and Temme 2012).
+fn gamma_q_near_mean(a: f64, x: f64) -> f64 {
+    let m = (x - a) / a;
+    let half_square = log1p_gap(m);
+    let eta = (2.0 * half_square).sqrt().copysign(m);
+    let (mut above, mut own, mut sum) = (0.0, 0.0, 0.0);
+    for (n, f) in TEMME.iter().enumerate().skip(1).rev() {
+        let below = f + (n + 1) as f64 / a * above;
+        (above, own) = (own, below);
+        sum = sum * eta + below;
+    }
+    let s = sum / (1.0 + above / a);
+    let exponent = a * half_square;
+    0.5 * libm::erfc(exponent.sqrt().copysign(m)) + (-exponent).exp() / (TAU * a).sqrt() * s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats;
+
+    /// Rows of the table of reference values with this name: the arguments, then the value.
+    fn rows(name: &str) -> Vec<Vec<f64>> {
+        include_str!("../tests/data/special_functions.tsv")
+            .lines()
+            .filter_map(|line| line.strip_prefix(name)?.strip_prefix('\t'))
+            .map(|row| {
+                row.split('\t')
+                    .map(|field| field.parse().unwrap())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Compare `function` with the rows of the table that are `wanted`. The error of a
+    /// logarithm below 1 is absolute, because its exponential is what counts.
+    fn check(
+        name: &str,
+        bound: f64,
+        wanted: impl Fn(&[f64]) -> bool,
+        function: impl Fn(&[f64]) -> f64,
+    ) {
+        let mut rows = rows(name);
+        rows.retain(|row| wanted(row));
+        assert!(!rows.is_empty(), "no values of {name}");
+        let is_log = name.contains("beta");
+        let (mut worst, mut at) = (0.0, None);
+        for row in &rows {
+            let (value, own) = (row[row.len() - 1], function(row));
+            let unit = if is_log { value.abs().max(1.0) } else { value };
+            let error = (own - value).abs() / unit;
+            assert!(error < bound, "{name} {row:?}: {own:e}, error {error:e}");
+            if error > worst {
+                (worst, at) = (error, Some(row));
+            }
+        }
+        println!("{name}: {} values, error {worst:e} at {at:?}", rows.len());
+    }
+
+    // The bounds leave room for the logarithm and the exponential of other platforms
+
+    #[test]
+    fn gamma_q_matches_the_reference_values() {
+        check(
+            "gamma_q",
+            5e-13,
+            |row| row[0] >= 1.0,
+            |row| gamma_q(row[0], row[1]),
+        );
+        let central = |row: &[f64]| row[0] >= 1.0 && row[2] >= 1e-16;
+        check("gamma_q", 5e-14, central, |row| gamma_q(row[0], row[1]));
+        let whole = |row: &[f64]| (2.0 * row[0]).fract() == 0.0;
+        check("gamma_q", 5e-13, whole, |row| {
+            stats::chi2_sf(2.0 * row[1], (2.0 * row[0]) as u32)
+        });
+    }
+}
