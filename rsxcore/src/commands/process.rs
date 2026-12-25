@@ -268,13 +268,17 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Keep one tag of each group of tags with the same k-mer signature: the one with
+/// the most reads, and of several such tags the first in the order of the keys.
 fn apply_kmer_dedup(global: &mut ahash::AHashMap<PackedDnaKey, Vec<u16>>, k: usize) {
     log::info!(
         "K-mer deduplication (k={}): grouping {} markers",
         k,
         global.len()
     );
-    let keys: Vec<PackedDnaKey> = global.keys().cloned().collect();
+    // The map has another order in each run.
+    let mut keys: Vec<PackedDnaKey> = global.keys().cloned().collect();
+    keys.sort_unstable_by(|a, b| a.as_slice().cmp(b.as_slice()));
     let sequences: Vec<Vec<u8>> = keys
         .iter()
         .map(|key| crate::io::seq_reader::unpack_2bit(key.as_slice()))
@@ -288,14 +292,14 @@ fn apply_kmer_dedup(global: &mut ahash::AHashMap<PackedDnaKey, Vec<u16>>, k: usi
         n_groups,
         (1.0 - n_groups as f64 / n_before as f64) * 100.0
     );
-    // For each group, keep the representative with highest total depth
     let mut keep: ahash::AHashSet<usize> = ahash::AHashSet::new();
     for (_hash, indices) in &groups {
-        let best = indices.iter().copied().max_by_key(|&i| {
-            global
+        let best = indices.iter().copied().min_by_key(|&i| {
+            let reads = global
                 .get(&keys[i])
                 .map(|d| d.iter().map(|&v| v as u64).sum::<u64>())
-                .unwrap_or(0)
+                .unwrap_or(0);
+            (std::cmp::Reverse(reads), i)
         });
         if let Some(b) = best {
             keep.insert(b);
