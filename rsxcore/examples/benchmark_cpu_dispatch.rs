@@ -3,19 +3,28 @@
 
 //! Compare the direct scalar call with the dispatched one on the CPU path.
 //!
-//! Generalising the batch entry point over the test method once cost about a
-//! factor of two here, by moving the match inside the per-marker loop. This
-//! example is how that is checked.
+//! Usage: `benchmark_cpu_dispatch [markers] [chisq|fisher|gtest] [rounds]`
+//!
+//! The direct call works out every marker anew. The dispatched one works out
+//! each pair of group counts once and looks it up for every further marker with
+//! the same counts. The ratio shows what this saves on one core, and that the
+//! dispatch over the test methods costs nothing.
 
 use std::time::Instant;
 
 use rsx_core::compute_backend::{AssociationCounts, PValueBackend, compute_p_batch_with_metrics};
-use rsx_core::test_method::TestMethod;
+use rsx_core::test_method::{TestMethod, compute_p};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let markers: usize = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "10000000".into())
+        .parse()?;
+    let name = std::env::args().nth(2).unwrap_or_else(|| "chisq".into());
+    let test = TestMethod::parse_str(&name)?;
+    let rounds: usize = std::env::args()
+        .nth(3)
+        .unwrap_or_else(|| "3".into())
         .parse()?;
     let (t1, t2) = (24u32, 24u32);
     let counts: Vec<_> = (0..markers)
@@ -25,26 +34,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect();
 
-    for round in 1..=3 {
+    for round in 1..=rounds {
         let started = Instant::now();
         let direct: Vec<f64> = counts
             .iter()
-            .map(|c| rsx_core::stats::p_association(c.group1, c.group2, t1, t2))
+            .map(|c| compute_p(test, c.group1, c.group2, t1, t2))
             .collect();
         let direct_seconds = started.elapsed().as_secs_f64();
 
-        let dispatched = compute_p_batch_with_metrics(
-            PValueBackend::Cpu,
-            TestMethod::ChiSquared,
-            &counts,
-            t1,
-            t2,
-        )?;
+        let dispatched = compute_p_batch_with_metrics(PValueBackend::Cpu, test, &counts, t1, t2)?;
         let dispatched_seconds = dispatched.metrics.total_seconds;
 
         assert_eq!(direct.len(), dispatched.p_values.try_as_slice()?.len());
         println!(
-            "round {round}: direct={direct_seconds:.6}s dispatched={dispatched_seconds:.6}s ratio={:.2}",
+            "{name} {markers} markers, round {round}: direct={direct_seconds:.6}s dispatched={dispatched_seconds:.6}s ratio={:.2}",
             dispatched_seconds / direct_seconds
         );
     }
