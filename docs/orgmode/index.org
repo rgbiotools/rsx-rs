@@ -76,6 +76,8 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
 - Extended population & sex-chromosome algorithms:
   - =dosage= (X/Z 2:1 depth-ratio & hemizygosity detector)
   - =cmh= (stratified Cochran–Mantel–Haenszel + Breslow–Day homogeneity)
+  - =carriage= (association with who carries a marker, when libraries differ in
+    what they show)
   - =assoc= (PC-adjusted Rao efficient score test)
   - =sexcheck= (Empirical Bayes EM XY/ZW/ESD inference & swap/sex-reversal QC)
   - =windows= (genomic SDR sliding-window scanner with ACAT Cauchy & Kadane peaks)
@@ -83,7 +85,7 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
   - =discover= (popmap-free bitset LD sex-cluster discovery & sample partition)
 - =merge= (external sort for 75M+ tables), streaming =pca=, method-aware =cite=
   (audited via [[https://ookcite.turtletech.us/][OokCite]] and tracked with
-  [[https://meerkat.turtletech.us/][Meerkat]]), and 17-tool stdio =mcp= server
+  [[https://meerkat.turtletech.us/][Meerkat]]), and 18-tool stdio =mcp= server
 - Byte-identical TSV to C++ RADSex when groups are specified explicitly
 - Bounded-memory streaming on multi-GB tables; =rayon= parallelism, rolling
   2-bit canonical k-mer minimizers, 256-entry LUT unpacking, lazy presence-only
