@@ -2,8 +2,8 @@
 //! The R and the Python package state the defaults of the command line.
 //!
 //! `rsx-python/src/lib.rs` takes them from `rsx_core::defaults`. The other files hold numbers that
-//! the compiler does not see: the functions of R with their manual pages, and the type stubs and
-//! the table object of Python.
+//! the compiler does not see: the functions of R with their manual pages, and the type stubs, the
+//! table object and the command line of Python.
 
 mod help;
 
@@ -20,7 +20,7 @@ const COMMANDS: [&str; 8] = [
 
 /// Parameters without a counterpart: the names of the two groups, the way to the median, which
 /// gives the same numbers, and how the table object of Python takes its settings.
-const WITHOUT_OPTION: [&str; 5] = ["group1", "group2", "streaming", "params", "k"];
+const WITHOUT_OPTION: [&str; 6] = ["group1", "group2", "groups", "streaming", "params", "k"];
 
 /// Read a file of the repository.
 fn source(path: &str) -> String {
@@ -160,6 +160,49 @@ fn python_settings_of_triage_have_the_defaults_of_the_command_line() {
         let compared = compare(&format!("{path}: TriageParams"), &fields, &options);
         assert!(compared >= 25, "{path}: {compared} defaults");
     }
+}
+
+/// The option that a call of `click.option` declares, as `name = default`.
+fn click_option(parameters: &[&str]) -> Option<String> {
+    let name = (parameters.iter()).find_map(|text| text.strip_prefix("\"--"))?;
+    let default = (parameters.iter()).find_map(|text| match *text {
+        "is_flag=True" => Some("False"),
+        _ => text.strip_prefix("default="),
+    })?;
+    Some(format!("{} = {default}", name.trim_end_matches('"')))
+}
+
+#[test]
+fn python_command_line_has_the_defaults_of_the_command_line() {
+    let path = "rsx-python/python/pyrsx/cli.py";
+    let text = source(path);
+    let mut blocks = text.split("\n@main.command()\n");
+    // The first block declares the priors, some of them as pairs of a name and a default.
+    let priors = blocks.next().unwrap_or_default();
+    let pairs = (priors.match_indices("(\"--")).filter_map(|(at, _)| {
+        let pair = parameters(&priors[at..]);
+        (pair.len() == 2).then(|| format!("{} = {}", pair[0].trim_matches(['"', '-']), pair[1]))
+    });
+    let options = |block: &str| -> Vec<String> {
+        let start = "click.option";
+        (block.match_indices("click.option("))
+            .filter_map(|(at, _)| click_option(&parameters(&block[at + start.len()..])))
+            .collect()
+    };
+    let mut declared = vec![("distrib", options(priors))];
+    declared[0].1.extend(pairs);
+    for block in blocks {
+        let (_, rest) = block.split_once("\ndef ").expect("a function");
+        let (command, _) = rest.split_once('(').expect("its parameters");
+        declared.push((command, options(block)));
+    }
+    let mut compared = 0;
+    for (command, declared) in &declared {
+        let declared: Vec<&str> = declared.iter().map(String::as_str).collect();
+        let place = format!("{path}: {command}");
+        compared += compare(&place, &declared, &help::defaults_of(command));
+    }
+    assert!(compared >= 40, "{path}: {compared} defaults");
 }
 
 #[test]
