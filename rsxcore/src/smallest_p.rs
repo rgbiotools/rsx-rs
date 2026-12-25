@@ -127,6 +127,10 @@ impl Comparison<'_> {
             return None;
         }
 
+        let tested = match self.n_markers {
+            1 => "1 marker was tested".into(),
+            n => format!("{n} markers were tested"),
+        };
         let [g1, g2] = self.groups;
         let test = match self.method {
             TestMethod::ChiSquared => "the chi-squared test with Yates' correction",
@@ -154,8 +158,7 @@ impl Comparison<'_> {
             None => "No number of animals is enough, because p-values stop at 1e-16".into(),
         };
         Some(format!(
-            "{} markers were tested in {n1} {g1} and {n2} {g2}. A perfect marker, in all of one group and none of the other, reaches p = {} in {test}, but {marker} passes only below {}{corrected}. {consequence}, so finding none does not mean that the species has no sex chromosome. {remedy}",
-            self.n_markers,
+            "{tested} in {n1} {g1} and {n2} {g2}. A perfect marker, in all of one group and none of the other, reaches p = {} in {test}, but {marker} passes only below {}{corrected}. {consequence}, so finding none does not mean that the species has no sex chromosome. {remedy}",
             Cg(p),
             Cg(limit),
         ))
@@ -376,10 +379,13 @@ mod tests {
         // Without correction the limit is the level itself, which three and three do not reach
         let warning = Comparison {
             totals: [3, 3],
+            n_markers: 1,
             ..frogs(CorrectionMethod::None, TestMethod::Fisher)
         }
         .warning()
         .unwrap();
-        assert!(warning.contains("only below 0.05. No marker"), "{warning}");
+        for part in ["1 marker was tested in 3", "only below 0.05. No marker"] {
+            assert!(warning.contains(part), "{part}: {warning}");
+        }
     }
 }
