@@ -17,8 +17,8 @@ use arrow::array::{
 };
 use arrow::compute::cast;
 use arrow::datatypes::{
-    ArrowNativeType, ArrowPrimitiveType, DataType, Float16Type, Float32Type, Float64Type, Int8Type,
-    Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
+    ArrowPrimitiveType, DataType, Float16Type, Float32Type, Float64Type, Int8Type, Int16Type,
+    Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
 };
 
 use super::arrow_source::ArrowSourceError;
@@ -52,12 +52,22 @@ pub fn text_column(
             || matches!(kind, DataType::Null | DataType::Dictionary(_, _)) =>
         {
             let text = converted(array, &DataType::Utf8View)?;
-            Ok(text.as_string_view().clone())
+            Ok(copy_nulls(text.as_string_view()))
         }
         kind => Err(ArrowSourceError::TextType {
             column: column.to_owned(),
             data_type: kind.clone(),
         }),
+    }
+}
+
+/// The text with a null buffer of its own. The text of a dictionary has that of its keys.
+fn copy_nulls(text: &StringViewArray) -> StringViewArray {
+    match text.clone().into_parts() {
+        (views, buffers, Some(nulls)) => {
+            StringViewArray::new(views, buffers, Some(nulls.iter().collect()))
+        }
+        _ => text.clone(),
     }
 }
 
