@@ -468,10 +468,16 @@ fn pca(
 // Arrow IPC bridge helpers
 // --------------------------------------------------------------------------- //
 
-/// Decode an Arrow IPC popmap payload into a real `Popmap`. The popmap is
+/// A name that is not blank.
+fn present(name: Option<&str>) -> Option<&str> {
+    name.filter(|name| !name.trim().is_empty())
+}
+
+/// Decode an Arrow IPC popmap payload into a real `Popmap`. An individual or a group without a
+/// name is an error, which gives the column and the row. The popmap is
 /// tiny (one row per individual), so we still flow it through a hidden TSV
 /// because `Popmap::from_file` is the only constructor exposed by the core.
-fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<(Popmap, NamedTempFile)> {
+fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<Popmap> {
     use std::io::Write;
 
     if ipc_bytes.is_empty() {
@@ -504,9 +510,23 @@ fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<(Popmap, NamedTempFile)> {
             text_column(schema.field(index).name(), batch.column(index), first_row)
                 .map_err(|e| PyrsxError::new_err(format!("popmap: {e}")))
         };
-        // A missing name is written as an empty one
-        for (individual, group) in text(0)?.iter().zip(text(1)?.iter()) {
-            let (individual, group) = (individual.unwrap_or(""), group.unwrap_or(""));
+        for (row, names) in text(0)?.iter().zip(text(1)?.iter()).enumerate() {
+            let missing = |index: usize, what: &str| {
+                PyrsxError::new_err(format!(
+                    "popmap: column \"{}\", row {} (the first is 0): {what}",
+                    schema.field(index).name(),
+                    first_row + row
+                ))
+            };
+            let individual = present(names.0)
+                .ok_or_else(|| missing(0, "the name of the individual is missing"))?;
+            let group = present(names.1).ok_or_else(|| {
+                let what = "drop the rows without a group, or give these individuals a group name";
+                missing(
+                    1,
+                    &format!("the group of \"{individual}\" is missing; {what}"),
+                )
+            })?;
             writeln!(w, "{individual}\t{group}")
                 .map_err(|e| PyrsxError::new_err(format!("write popmap row: {e}")))?;
         }
@@ -516,9 +536,19 @@ fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<(Popmap, NamedTempFile)> {
         .map_err(|e| PyrsxError::new_err(format!("flush popmap tsv: {e}")))?;
     drop(w);
 
-    let popmap = Popmap::from_file(tmp.path())
-        .map_err(|e| PyrsxError::new_err(format!("read popmap: {e}")))?;
-    Ok((popmap, tmp))
+    Popmap::from_file(tmp.path()).map_err(|e| PyrsxError::new_err(format!("read popmap: {e}")))
+}
+
+/// The marker table of an Arrow IPC payload. Other Python threads run while it is read.
+fn markers_from_ipc(
+    py: Python<'_>,
+    ipc_bytes: &[u8],
+    popmap: Option<&Popmap>,
+    min_depth: u16,
+    overhead: f64,
+) -> PyResult<MarkerTableSource> {
+    py.detach(|| MarkerTableSource::from_arrow_ipc(ipc_bytes, popmap, min_depth, overhead))
+        .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))
 }
 
 /// Read an output TSV produced by a low-level rsx command and return it
@@ -799,14 +829,14 @@ fn triage_to_arrow_from_arrow(
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
 ) -> PyResult<Py<PyAny>> {
-    let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
-    let source = MarkerTableSource::from_arrow_ipc(
+    let popmap = py.detach(|| popmap_from_ipc(popmap_ipc))?;
+    let source = markers_from_ipc(
+        py,
         markers_ipc,
         Some(&popmap),
         min_depth,
         cmd_overhead::TRIAGE,
-    )
-    .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    )?;
 
     let params = rsx_core::commands::triage::TriageParams {
         markers_table_path: String::new(),
@@ -851,8 +881,10 @@ fn triage_to_arrow_from_arrow(
         backend: rsx_core::compute_backend::PValueBackend::Cpu,
     };
 
-    let batches = rsx_core::commands::triage::run_to_arrow_with_source(&source, &popmap, &params)
-        .map_err(|e| PyrsxError::new_err(e.to_string()))?;
+    let batches = py.detach(|| {
+        rsx_core::commands::triage::run_to_arrow_with_source(&source, &popmap, &params)
+            .map_err(|e| PyrsxError::new_err(e.to_string()))
+    })?;
     batches_to_pyarrow_table(py, &batches)
 }
 
@@ -864,8 +896,7 @@ fn pca_to_arrow_from_arrow(
     min_depth: u16,
     n_components: Option<usize>,
 ) -> PyResult<Py<PyAny>> {
-    let source = MarkerTableSource::from_arrow_ipc(markers_ipc, None, min_depth, cmd_overhead::PCA)
-        .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    let source = markers_from_ipc(py, markers_ipc, None, min_depth, cmd_overhead::PCA)?;
 
     let params = rsx_core::commands::pca::PcaParams {
         markers_table_path: String::new(),
@@ -874,8 +905,10 @@ fn pca_to_arrow_from_arrow(
         n_components,
         backend: rsx_core::compute_backend::PValueBackend::Cpu,
     };
-    let res = rsx_core::commands::pca::run_to_arrow_with_source(&source, &params)
-        .map_err(|e| PyrsxError::new_err(e.to_string()))?;
+    let res = py.detach(|| {
+        rsx_core::commands::pca::run_to_arrow_with_source(&source, &params)
+            .map_err(|e| PyrsxError::new_err(e.to_string()))
+    })?;
 
     let eigenvalues = batches_to_pyarrow_table(py, &[res.eigenvalues])?;
     let loadings = batches_to_pyarrow_table(py, &[res.loadings])?;
@@ -903,9 +936,7 @@ fn pca_to_arrow_from_arrow(
 #[pyfunction]
 #[pyo3(signature = (markers_ipc, min_depth=1))]
 fn freq_from_arrow(py: Python<'_>, markers_ipc: &[u8], min_depth: u16) -> PyResult<Py<PyAny>> {
-    let source =
-        MarkerTableSource::from_arrow_ipc(markers_ipc, None, min_depth, cmd_overhead::FREQ)
-            .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    let source = markers_from_ipc(py, markers_ipc, None, min_depth, cmd_overhead::FREQ)?;
 
     let out =
         NamedTempFile::new().map_err(|e| PyrsxError::new_err(format!("freq output temp: {e}")))?;
@@ -938,13 +969,11 @@ fn depth_from_arrow(
     popmap_ipc: &[u8],
     min_frequency: f32,
 ) -> PyResult<Py<PyAny>> {
-    let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
+    let popmap = py.detach(|| popmap_from_ipc(popmap_ipc))?;
     // depth reads `individual_depths`; min_depth=1 matches the file-based
     // behaviour where the parser stores raw depths and the command does
     // its own thresholding via `min_frequency`.
-    let source =
-        MarkerTableSource::from_arrow_ipc(markers_ipc, Some(&popmap), 1, cmd_overhead::DEPTH)
-            .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    let source = markers_from_ipc(py, markers_ipc, Some(&popmap), 1, cmd_overhead::DEPTH)?;
 
     let out =
         NamedTempFile::new().map_err(|e| PyrsxError::new_err(format!("depth output temp: {e}")))?;
@@ -1001,14 +1030,14 @@ fn distrib_from_arrow(
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
 ) -> PyResult<Py<PyAny>> {
-    let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
-    let source = MarkerTableSource::from_arrow_ipc(
+    let popmap = py.detach(|| popmap_from_ipc(popmap_ipc))?;
+    let source = markers_from_ipc(
+        py,
         markers_ipc,
         Some(&popmap),
         min_depth,
         cmd_overhead::DISTRIB,
-    )
-    .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    )?;
 
     let out = NamedTempFile::new()
         .map_err(|e| PyrsxError::new_err(format!("distrib output temp: {e}")))?;
@@ -1102,14 +1131,14 @@ fn signif_from_arrow(
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
 ) -> PyResult<Py<PyAny>> {
-    let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
-    let source = MarkerTableSource::from_arrow_ipc(
+    let popmap = py.detach(|| popmap_from_ipc(popmap_ipc))?;
+    let source = markers_from_ipc(
+        py,
         markers_ipc,
         Some(&popmap),
         min_depth,
         cmd_overhead::SIGNIF,
-    )
-    .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    )?;
 
     let out = NamedTempFile::new()
         .map_err(|e| PyrsxError::new_err(format!("signif output temp: {e}")))?;
