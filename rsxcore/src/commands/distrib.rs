@@ -131,7 +131,7 @@ pub fn run_with_source<S: MarkerStream>(
         }
     }
 
-    let n_tests = n_markers;
+    let n_tests = source.n_tests(n_markers);
     let (p_corrected_vals, signif_flags, corr_label, threshold_note): (
         Vec<f64>,
         Vec<bool>,
@@ -145,10 +145,10 @@ pub fn run_with_source<S: MarkerStream>(
             (corr, flags, "none", thr)
         }
         CorrectionMethod::Bonferroni => {
-            let thr = params.signif_threshold as f64 / n_markers.max(1) as f64;
+            let thr = params.signif_threshold as f64 / n_tests.max(1) as f64;
             let corr: Vec<f64> = cells
                 .iter()
-                .map(|c| stats::bonferroni_correct(c.3, n_markers.max(1)))
+                .map(|c| stats::bonferroni_correct(c.3, n_tests.max(1)))
                 .collect();
             let flags: Vec<bool> = cells.iter().map(|c| c.3 < thr).collect();
             (corr, flags, "bonferroni", thr)
@@ -156,7 +156,7 @@ pub fn run_with_source<S: MarkerStream>(
         CorrectionMethod::Fdr => {
             let thr = params.signif_threshold as f64;
             let weighted: Vec<(f64, u64)> = cells.iter().map(|c| (c.3, c.2)).collect();
-            let q = stats::benjamini_hochberg_weighted(&weighted);
+            let q = stats::benjamini_hochberg_weighted_among(&weighted, n_tests);
             let flags: Vec<bool> = q.iter().map(|&qi| qi < thr).collect();
             (q, flags, "fdr", thr)
         }

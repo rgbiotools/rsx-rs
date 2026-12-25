@@ -55,6 +55,12 @@ pub trait MarkerStream {
     fn groups(&self) -> &[String];
     /// Number of markers present in at least one individual.
     fn count_markers(&self) -> std::io::Result<u64>;
+    /// Number of tests that a correction has to allow for when `n_rows` markers of the source are
+    /// tested for a difference between two groups. It is larger than `n_rows` when the rows were
+    /// chosen from more markers for such a difference.
+    fn n_tests(&self, n_rows: u64) -> u64 {
+        n_rows
+    }
 
     /// Call `f` once per marker, in table order.
     fn for_each<F>(&self, f: F) -> std::io::Result<()>
@@ -162,6 +168,10 @@ impl MarkerStream for crate::markers_table::MarkersTableStream {
 
     fn count_markers(&self) -> std::io::Result<u64> {
         self.count_markers()
+    }
+
+    fn n_tests(&self, n_rows: u64) -> u64 {
+        self.n_tests(n_rows)
     }
 
     fn for_each<F>(&self, f: F) -> std::io::Result<()>

@@ -361,10 +361,19 @@ fn lfact(n: u64) -> f64 {
 /// Apply Benjamini-Hochberg FDR correction to a vector of p-values.
 /// Returns adjusted p-values (q-values). Controls FDR at the given level.
 pub fn benjamini_hochberg(p_values: &[f64]) -> Vec<f64> {
+    benjamini_hochberg_among(p_values, 0)
+}
+
+/// [`benjamini_hochberg`] for p-values that were chosen from `n_tests` tests.
+///
+/// The p-values of the other tests count as 1. The adjusted p-values are those of all tests
+/// together when the chosen ones are the smallest, and too large when they are not.
+pub fn benjamini_hochberg_among(p_values: &[f64], n_tests: u64) -> Vec<f64> {
     let m = p_values.len();
     if m == 0 {
         return Vec::new();
     }
+    let tests = n_tests.max(m as u64) as f64;
 
     // Sort indices by p-value
     let mut indices: Vec<usize> = (0..m).collect();
@@ -375,7 +384,7 @@ pub fn benjamini_hochberg(p_values: &[f64]) -> Vec<f64> {
 
     for (rank_rev, &idx) in indices.iter().rev().enumerate() {
         let rank = m - rank_rev; // 1-based rank from sorted order
-        let adjusted = p_values[idx] * m as f64 / rank as f64;
+        let adjusted = p_values[idx] * tests / rank as f64;
         cummin = cummin.min(adjusted);
         q_values[idx] = cummin.min(1.0);
     }
@@ -389,10 +398,17 @@ pub fn benjamini_hochberg(p_values: &[f64]) -> Vec<f64> {
 /// that value. Entries with zero weight do not belong to the testing universe
 /// and receive an adjusted p-value of one.
 pub fn benjamini_hochberg_weighted(p_values: &[(f64, u64)]) -> Vec<f64> {
+    benjamini_hochberg_weighted_among(p_values, 0)
+}
+
+/// [`benjamini_hochberg_weighted`] for p-values that were chosen from `n_tests` tests, as in
+/// [`benjamini_hochberg_among`].
+pub fn benjamini_hochberg_weighted_among(p_values: &[(f64, u64)], n_tests: u64) -> Vec<f64> {
     let total_weight: u64 = p_values.iter().map(|(_, weight)| weight).sum();
     if total_weight == 0 {
         return vec![1.0; p_values.len()];
     }
+    let tests = n_tests.max(total_weight) as f64;
 
     let mut indices: Vec<usize> = p_values
         .iter()
@@ -411,7 +427,7 @@ pub fn benjamini_hochberg_weighted(p_values: &[(f64, u64)]) -> Vec<f64> {
     let mut q_values = vec![1.0; p_values.len()];
     let mut cummin = f64::INFINITY;
     for &index in indices.iter().rev() {
-        let adjusted = p_values[index].0 * total_weight as f64 / rank_end[index] as f64;
+        let adjusted = p_values[index].0 * tests / rank_end[index] as f64;
         cummin = cummin.min(adjusted);
         q_values[index] = cummin.min(1.0);
     }

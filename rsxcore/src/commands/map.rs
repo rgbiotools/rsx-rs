@@ -4,7 +4,8 @@
 //! `map` command: align markers to a reference genome and compute metrics.
 //!
 //! Pass 1: count markers for Bonferroni (fast, no alignment). A table that
-//! `signif` or `subset` wrote states how many markers were tested before.
+//! `signif` or `subset` wrote states how many markers were tested before, and
+//! the correction uses that number.
 //! Pass 2: align each candidate marker, compute stats, and write in table order.
 
 use crate::bitset::GroupMask;
@@ -72,28 +73,6 @@ fn load_contig_lengths(genome_path: &Path) -> std::io::Result<HashMap<String, u6
         lengths.insert(current_contig, current_length);
     }
     Ok(lengths)
-}
-
-/// Number of markers tested before `signif` or `subset` chose the rows of a table.
-///
-/// Both write it into the comment line of their table. The rows that are left
-/// were chosen for their p-values, so a correction for their number alone would
-/// be too lenient.
-fn tested_before(table_path: &Path) -> std::io::Result<Option<u64>> {
-    let reader = std::io::BufReader::new(std::fs::File::open(table_path)?);
-    for line in reader.lines() {
-        let line = line?;
-        if !line.starts_with('#') {
-            break;
-        }
-        if line.starts_with("#source:rsx-signif;") || line.starts_with("#source:rsx-subset;") {
-            return Ok(line
-                .split(';')
-                .find_map(|field| field.strip_prefix("n_markers:"))
-                .and_then(|value| value.trim().parse().ok()));
-        }
-    }
-    Ok(None)
 }
 
 /// Why an aligned marker gets no row in the output.
@@ -206,7 +185,7 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
     };
     let stream1 = MarkersTableStream::open(table_path, Some(&popmap), config1)?;
     let n_rows = stream1.count_markers()?;
-    let n_markers = tested_before(table_path)?.map_or(n_rows, |tested| tested.max(n_rows));
+    let n_markers = stream1.n_tests(n_rows);
     log::info!("map pass 1: {n_rows} markers in the table, {n_markers} tested");
 
     let effective_n_markers = if matches!(
@@ -477,30 +456,6 @@ mod tests {
     }
 
     #[test]
-    fn tested_before_reads_the_comment_of_signif_and_subset_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let table = dir.path().join("markers.tsv");
-        let header = "id\tsequence\tm1\tf1\n0\tACGT\t5\t0\n";
-        for (comment, expected) in [
-            ("", None),
-            ("#Number of markers : 7\n", None),
-            ("#source:rsx-triage;min_depth:5;n_markers:7\n", None),
-            (
-                "#source:rsx-signif;min_depth:5;signif_threshold:0.05;correction:bonferroni;test:chisq;n_markers:421169\n",
-                Some(421_169),
-            ),
-            (
-                "#source:rsx-subset;min_depth:5;filters:M=[1,9],F=[0,4],individuals=[1,9];signif_threshold:0.05;bonferroni:true;n_markers:300\n",
-                Some(300),
-            ),
-            ("#source:rsx-signif;min_depth:5;n_markers:none\n", None),
-        ] {
-            std::fs::write(&table, format!("{comment}{header}")).unwrap();
-            assert_eq!(tested_before(&table).unwrap(), expected, "{comment}");
-        }
-    }
-
-    #[test]
     fn map_corrects_for_the_markers_tested_before_the_table_was_filtered() {
         let sequence = "ACGTCTGAACCGTATGCGATCGTTAGGCCTAATCGATCGGCATGCTAGTCAGGCTACGTTAGCAATCGATGCGTTACGTAGCTAGCGATCGTTACGAATG";
         let flank = "CAGTACGTAGCTAGTCGTACGATCGTAGCTGACTGATCGTAGCTGACTGATCGTAGCTAGTCGTACGATC";
@@ -523,22 +478,55 @@ mod tests {
         std::fs::write(&popmap, groups).unwrap();
         let depths = [["9"; 6], ["0"; 6]].concat().join("\t");
 
-        for (comment, tested, significant) in [
-            ("#Number of markers : 1", 1, "True"),
+        let header = format!("id\tsequence\t{}\n", names.join("\t"));
+        let row = format!("0\t{sequence}\t{depths}\n");
+        let write = |path: &Path, comment: &str, rest: &str| {
+            std::fs::write(path, format!("{comment}\n{header}{row}{rest}")).unwrap();
+        };
+
+        // The same marker, chosen by `subset` without a correction from a table with 999 others
+        let whole = dir.path().join("whole.tsv");
+        let chosen = dir.path().join("chosen.tsv");
+        let others: String = (1..1000)
+            .map(|id| format!("{id}\tACGT\t{}\n", ["9"; 12].join("\t")))
+            .collect();
+        write(&whole, "#Number of markers : 1000", &others);
+        crate::commands::subset::run(&crate::commands::subset::SubsetParams {
+            markers_table_path: whole.to_str().unwrap().to_string(),
+            popmap_file_path: popmap.to_str().unwrap().to_string(),
+            output_file_path: chosen.to_str().unwrap().to_string(),
+            min_depth: 1,
+            signif_threshold: 0.05,
+            correction: crate::test_method::CorrectionMethod::None,
+            test_method: crate::test_method::TestMethod::ChiSquared,
+            output_bayes: false,
+            output_fasta: false,
+            group1: "M".into(),
+            group2: "F".into(),
+            min_group1: 6,
+            min_group2: 0,
+            max_group1: 6,
+            max_group2: 0,
+            min_individuals: 0,
+            max_individuals: 12,
+        })
+        .unwrap();
+
+        for (table, comment, tested, significant) in [
+            (&table, Some("#Number of markers : 1"), 1, "True"),
             (
-                "#source:rsx-signif;min_depth:1;signif_threshold:0.05;correction:bonferroni;test:chisq;n_markers:1000",
+                &table,
+                Some(
+                    "#source:rsx-signif;min_depth:1;signif_threshold:0.05;correction:bonferroni;test:chisq;n_markers:1000",
+                ),
                 1000,
                 "False",
             ),
+            (&chosen, None, 1000, "False"),
         ] {
-            std::fs::write(
-                &table,
-                format!(
-                    "{comment}\nid\tsequence\t{}\n0\t{sequence}\t{depths}\n",
-                    names.join("\t")
-                ),
-            )
-            .unwrap();
+            if let Some(comment) = comment {
+                write(table, comment, "");
+            }
             run(&MapParams {
                 markers_table_path: table.to_str().unwrap().to_string(),
                 popmap_file_path: popmap.to_str().unwrap().to_string(),

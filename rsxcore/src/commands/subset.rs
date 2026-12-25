@@ -3,7 +3,8 @@
 
 //! `subset` command: extract a filtered subset of markers.
 //!
-//! Two-pass filtering with table-order output.
+//! Two-pass filtering with table-order output. The comment line states how many markers were
+//! tested before the rows were chosen, with and without a correction.
 
 use crate::bitset::GroupMask;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
@@ -74,15 +75,15 @@ pub fn run(params: &SubsetParams) -> Result<(), Box<dyn std::error::Error>> {
         min_depth: params.min_depth,
     };
     let stream1 = MarkersTableStream::open(table_path, Some(&popmap), config1)?;
-    let n_markers = stream1.count_markers()?;
+    let n_tests = stream1.n_tests(stream1.count_markers()?);
 
-    let effective_n_markers = if matches!(
+    let correct_for = if matches!(
         params.correction,
         crate::test_method::CorrectionMethod::None
     ) {
         1u64
     } else {
-        n_markers
+        n_tests
     };
 
     // Pass 2: filter and write in table order
@@ -136,7 +137,7 @@ pub fn run(params: &SubsetParams) -> Result<(), Box<dyn std::error::Error>> {
                 params.correction,
                 crate::test_method::CorrectionMethod::None
             ),
-            effective_n_markers
+            n_tests
         )?;
         if params.output_bayes {
             writeln!(
@@ -173,7 +174,7 @@ pub fn run(params: &SubsetParams) -> Result<(), Box<dyn std::error::Error>> {
                 && marker.n_individuals <= params.max_individuals
             {
                 let p = lattice.p(g1, g2);
-                let p_corr = stats::bonferroni_correct(p, effective_n_markers);
+                let p_corr = stats::bonferroni_correct(p, correct_for);
 
                 let mut m = marker.clone();
                 m.p = p;
@@ -224,7 +225,7 @@ pub fn run(params: &SubsetParams) -> Result<(), Box<dyn std::error::Error>> {
                     && n_ind <= params.max_individuals
                 {
                     let p = lattice.p(g1, g2);
-                    let p_corr = stats::bonferroni_correct(p, effective_n_markers);
+                    let p_corr = stats::bonferroni_correct(p, correct_for);
                     Some((p, p_corr))
                 } else {
                     None

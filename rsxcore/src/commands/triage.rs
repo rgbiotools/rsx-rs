@@ -351,7 +351,7 @@ pub fn run_with_source<S: MarkerStream>(
     let total_g1 = popmap.get_count(&groups.group1);
     let total_g2 = popmap.get_count(&groups.group2);
 
-    let n_markers = source.count_markers()?;
+    let n_markers = source.n_tests(source.count_markers()?);
     let strict_threshold = if n_markers > 0 {
         params.signif_threshold as f64 / n_markers as f64
     } else {
@@ -660,7 +660,7 @@ pub fn run_to_arrow_with_source<S: MarkerStream>(
         mask_g2.count(),
     )?;
 
-    let n_markers = source.count_markers()?;
+    let n_markers = source.n_tests(source.count_markers()?);
     let corrected_threshold = if n_markers > 0 {
         params.signif_threshold as f64 / n_markers as f64
     } else {
