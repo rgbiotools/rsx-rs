@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from benchmarks.thread_sweep import changed_outputs, command_line, main, read_csv, summarize
+from benchmarks.thread_sweep import changed_outputs, command_line, first_cores, main, read_csv, summarize
 
 
 def run(threads, wall, sha="a", command="signif"):
@@ -61,6 +61,28 @@ class ThreadSweepTests(unittest.TestCase):
                 self.assertEqual(main(argv), status)
                 self.assertEqual(len(read_csv(raw)), 8)
                 self.assertEqual(len(read_csv(summary)), 4)
+
+    def test_a_pinned_run_has_one_core_for_each_thread(self):
+        self.assertEqual(first_cores(2, {9, 4, 7}), {4, 7})
+        with self.assertRaises(ValueError):
+            first_cores(4, {9, 4, 7})
+
+    def test_warm_runs_are_not_in_the_results(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            table, calls, program = root / "table.tsv", root / "calls", root / "rsx"
+            table.write_text("id\tsequence\tx\n")
+            program.write_text(
+                f'#!/bin/sh\nnproc >> {calls}\nwhile [ "$1" != -o ]; do shift; done\necho same > "$2"\n'
+            )
+            program.chmod(program.stat().st_mode | stat.S_IXUSR)
+            argv = ["--program", f"new={program}", "--dataset", "x", "--table", str(table)]
+            argv += ["--popmap", str(table), "--commands", "freq", "--threads", "1,2", "--rounds", "2"]
+            argv += ["--workdir", tmp, "--raw", str(root / "raw.csv"), "--summary", str(root / "summary.csv")]
+            self.assertEqual(main([*argv, "--pin", "--warm"]), 0)
+            self.assertEqual(len(read_csv(root / "raw.csv")), 4)
+            # Two runs for each measured one, on as many cores as threads
+            self.assertEqual(calls.read_text().split(), ["1", "1", "2", "2"] * 2)
 
 
 if __name__ == "__main__":

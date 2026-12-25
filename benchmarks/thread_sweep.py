@@ -6,6 +6,11 @@ numbers of threads before the next round starts, so that a slow minute of the
 machine does not fall on one case only. The raw file has one row for each run, the
 summary has the median, the smallest and the largest wall time of each case.
 
+A core that was idle runs slower for a while, which can add half to the time of a
+short command at one thread. With --pin a run stays on the first cores that the script
+may use, one for each thread, and with --warm the same run goes first without a
+measurement.
+
 The script ends with status 1 when a program writes other bytes at another number
 of threads or in another round.
 
@@ -90,12 +95,25 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def timed(args: list[str], threads: int) -> dict[str, str]:
+def first_cores(threads: int, allowed: set[int]) -> set[int]:
+    """One core for each thread, the lowest ones that are allowed."""
+    if len(allowed) < threads:
+        raise ValueError(f"{threads} threads need as many cores, and {len(allowed)} are allowed")
+    return set(sorted(allowed)[:threads])
+
+
+def timed(args: list[str], threads: int, cores: set[int] | None = None) -> dict[str, str]:
     """Run one process and return its times and its largest resident memory."""
     env = os.environ | {"RAYON_NUM_THREADS": str(threads), "RSX_NO_CITE": "1"}
     with tempfile.TemporaryFile() as log:
         start = time.perf_counter()
-        child = subprocess.Popen(args, env=env, stdout=log, stderr=log)
+        child = subprocess.Popen(
+            args,
+            env=env,
+            stdout=log,
+            stderr=log,
+            preexec_fn=(lambda: os.sched_setaffinity(0, cores)) if cores else None,
+        )
         _, status, usage = os.wait4(child.pid, 0)
         wall = time.perf_counter() - start
         child.returncode = os.waitstatus_to_exitcode(status)
@@ -175,6 +193,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--min-depth", type=int, default=None, help="default: 10 for tables, 1 for process")
     parser.add_argument("--threads", default="1,2,4,8,16")
     parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--pin", action="store_true", help="keep each run on one core for each thread")
+    parser.add_argument("--warm", action="store_true", help="run each case once more, not measured, before it")
     parser.add_argument("--workdir", type=Path, help="folder for the outputs, on a local disk")
     parser.add_argument("--raw", type=Path, required=True, help="CSV of all runs; rows of other runs are kept")
     parser.add_argument("--summary", type=Path, required=True)
@@ -223,7 +243,10 @@ def main(argv: list[str] | None = None) -> int:
                             "threads": str(threads),
                             "round": str(round_),
                         }
-                        row |= timed(line, threads)
+                        cores = first_cores(threads, os.sched_getaffinity(0)) if args.pin else None
+                        if args.warm:
+                            timed(line, threads, cores)
+                        row |= timed(line, threads, cores)
                         row["output_sha256"] = sha256(output)
                         output.unlink()
                         rows.append(row)
