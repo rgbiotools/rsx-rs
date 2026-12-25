@@ -623,25 +623,39 @@ fn columns_without_any_value_are_empty_text_and_no_depth() {
     }
 }
 
-/// The message of a batch is one block of memory. The text of a source does not keep it when the
-/// depths are converted.
+/// The message of a batch is one block of memory. No column of a source keeps it when depths are
+/// converted.
 #[test]
-fn text_does_not_keep_the_memory_of_the_message() {
+fn a_source_does_not_keep_the_message_of_converted_depths() {
     let rows = 1000;
-    let strings = |kind: &DataType| {
-        let text = StringArray::from_iter_values((0..rows).map(|row| format!("{row:0>20}")));
-        cast(&text, kind).unwrap()
-    };
-    for kind in [DataType::Utf8, DataType::LargeUtf8, DataType::Utf8View] {
+    let dictionary = DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Utf8));
+    // Strings of at most 12 bytes are stored inside a string view
+    let cell = |row: usize, width: usize| (row != 1).then(|| format!("{row:0>width$}"));
+    for kind in [
+        DataType::Utf8,
+        DataType::LargeUtf8,
+        DataType::Utf8View,
+        dictionary,
+    ] {
+        let strings = |width: usize| {
+            let text: StringArray = (0..rows).map(|row| cell(row, width)).collect();
+            cast(&text, &kind).unwrap()
+        };
         let mut columns = vec![
-            ("id".to_owned(), strings(&kind)),
-            ("sequence".to_owned(), strings(&kind)),
+            ("id".to_owned(), strings(4)),
+            ("sequence".to_owned(), strings(20)),
+            ("ind".to_owned(), Arc::new(UInt16Array::from(vec![4; rows]))),
         ];
         for individual in 0..50 {
             let depths: ArrayRef = Arc::new(Float64Array::from(vec![4.0; rows]));
             columns.push((format!("ind{individual}"), depths));
         }
-        let batch = RecordBatch::try_from_iter(columns).unwrap();
+        let batch = RecordBatch::try_from_iter_with_nullable(
+            columns
+                .into_iter()
+                .map(|(name, column)| (name, column, true)),
+        )
+        .unwrap();
         let mut bytes = Vec::new();
         let mut writer =
             arrow::ipc::writer::StreamWriter::try_new(&mut bytes, &batch.schema()).unwrap();
@@ -652,19 +666,30 @@ fn text_does_not_keep_the_memory_of_the_message() {
         let mut row = 0;
         source
             .for_each(|marker| {
-                assert_eq!(marker.id, format!("{row:0>20}"));
-                assert_eq!(marker.sequence, marker.id);
+                assert_eq!(marker.id, cell(row, 4).unwrap_or_default());
+                assert_eq!(marker.sequence, cell(row, 20).unwrap_or_default());
+                assert_eq!(marker.individual_depths, [4; 51]);
                 row += 1;
             })
             .unwrap();
         assert_eq!(row, rows);
-        for column in &source.batches()[0].columns()[..2] {
+        for (index, column) in source.batches()[0].columns().iter().enumerate() {
             let size = column.get_buffer_memory_size();
-            assert!(
-                size < 100_000,
-                "{kind}: {size} bytes for {rows} texts of 20"
-            );
+            assert!(size < 100_000, "column {index} from {kind}: {size} bytes");
         }
+    }
+}
+
+/// Depths without nulls are kept as they are, and depths with nulls are converted. Both kinds of
+/// batch have the same types afterwards.
+#[test]
+fn kept_and_converted_batches_have_one_schema() {
+    let mixed: ArrayRef = Arc::new(UInt16Array::from(vec![Some(3), Some(0), None, Some(7)]));
+    for kind in [DataType::Utf8, DataType::LargeUtf8, DataType::Utf8View] {
+        let text = cast(&texts(), &kind).unwrap();
+        let read = cells(&text, &text, &mixed).unwrap();
+        let depths: Vec<u16> = read.iter().map(|cell| cell.2).collect();
+        assert_eq!(depths, [3, 0, 0, 7], "{kind}");
     }
 }
 

@@ -21,7 +21,7 @@ use crate::marker::Marker;
 use crate::popmap::Popmap;
 
 use super::MarkerStream;
-use super::columns::{Text, depth_column, text_column};
+use super::columns::{Text, copy_text, depth_column, is_depths, text_column};
 
 /// In-memory Arrow source. Holds Arc'd RecordBatches so cloning is cheap
 /// (parallel iteration shares the underlying buffers).
@@ -272,15 +272,22 @@ impl MarkerStream for ArrowMarkerSource {
 }
 
 /// A batch with the types that the source reads. `first_row` is the number of rows before it.
+///
+/// The columns of a batch from a stream are parts of one block of memory, which stays until the
+/// last of them is dropped. When the depths are stored as they are read, they are most of that
+/// block, and the batch keeps it. Otherwise no column of the result has a part of it.
 fn convert(batch: &RecordBatch, first_row: usize) -> Result<RecordBatch, ArrowSourceError> {
     let schema = batch.schema();
+    let keep = batch.columns().iter().skip(2).all(is_depths);
     let mut fields = Vec::with_capacity(batch.num_columns());
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(batch.num_columns());
     for (index, (field, column)) in schema.fields().iter().zip(batch.columns()).enumerate() {
         let name = field.name();
         let converted: ArrayRef = match column.data_type() {
+            _ if index >= 2 && keep => Arc::clone(column),
             _ if index >= 2 => Arc::new(depth_column(name, column, first_row)?),
-            DataType::Utf8 | DataType::LargeUtf8 => Arc::clone(column),
+            DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View if keep => Arc::clone(column),
+            DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => copy_text(column)?,
             _ => Arc::new(text_column(name, column, first_row)?),
         };
         fields.push(Field::new(name, converted.data_type().clone(), index < 2));

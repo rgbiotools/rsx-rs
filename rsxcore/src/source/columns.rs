@@ -9,14 +9,16 @@
 //! and a cell whose value cannot be kept, give an error that names them.
 
 use std::fmt::Display;
+use std::sync::Arc;
 
 use arrow::array::{
-    Array, ArrayAccessor, AsArray, LargeStringArray, StringArray, StringViewArray, UInt16Array,
+    Array, ArrayAccessor, ArrayRef, AsArray, GenericStringArray, GenericStringBuilder,
+    LargeStringArray, OffsetSizeTrait, StringArray, StringViewArray, UInt16Array,
 };
 use arrow::compute::cast;
 use arrow::datatypes::{
-    ArrowPrimitiveType, DataType, Float16Type, Float32Type, Float64Type, Int8Type, Int16Type,
-    Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
+    ArrowNativeType, ArrowPrimitiveType, DataType, Float16Type, Float32Type, Float64Type, Int8Type,
+    Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
 };
 
 use super::arrow_source::ArrowSourceError;
@@ -57,6 +59,28 @@ pub fn text_column(
             data_type: kind.clone(),
         }),
     }
+}
+
+/// A copy of a column of one of the string types, with buffers of its own.
+pub(super) fn copy_text(array: &ArrayRef) -> Result<ArrayRef, ArrowSourceError> {
+    match array.data_type() {
+        DataType::Utf8 => copy_strings(array.as_string::<i32>()),
+        DataType::LargeUtf8 => copy_strings(array.as_string::<i64>()),
+        _ => Ok(Arc::new(
+            array.as_string_view().iter().collect::<StringViewArray>(),
+        )),
+    }
+}
+
+fn copy_strings<O: OffsetSizeTrait>(
+    strings: &GenericStringArray<O>,
+) -> Result<ArrayRef, ArrowSourceError> {
+    let offsets = strings.value_offsets();
+    let size = (offsets[strings.len()] - offsets[0]).as_usize();
+    let mut copy = GenericStringBuilder::<O>::with_capacity(strings.len(), size);
+    copy.append_array(strings)
+        .map_err(|error| ArrowSourceError::Convert(error.to_string()))?;
+    Ok(Arc::new(copy.finish()))
 }
 
 /// A column of one of the string types.
@@ -127,7 +151,12 @@ where
         .collect()
 }
 
-/// A column as depths, without nulls.
+/// Whether a column has the type of depths and no nulls.
+pub(super) fn is_depths(array: &ArrayRef) -> bool {
+    *array.data_type() == DataType::UInt16 && array.null_count() == 0
+}
+
+/// A column as depths, without nulls and in a buffer of its own.
 ///
 /// - Integers and whole floating-point numbers are kept. More than 65535 counts as 65535, as in
 ///   a merged table and in a marker table file.
@@ -141,7 +170,6 @@ pub(super) fn depth_column(
 ) -> Result<UInt16Array, ArrowSourceError> {
     let place = Place { column, first_row };
     match array.data_type() {
-        DataType::UInt16 if array.null_count() == 0 => Ok(array.as_primitive().clone()),
         DataType::UInt16 => place.integers::<UInt16Type>(array),
         DataType::UInt8 => place.integers::<UInt8Type>(array),
         DataType::UInt32 => place.integers::<UInt32Type>(array),
