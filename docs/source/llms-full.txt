@@ -8,7 +8,7 @@ Goswami R, Goswami R (2026). *rsx: a high-performance streaming toolkit for RAD-
 ## Installation & Distribution Channels
 
 - **Crates.io**: `cargo install rsx-cli` (`rsxcore` library crate also published on crates.io).
-- **Prebuilt binaries**: https://github.com/rgbiotools/rsx-rs/releases (`rsx-cli-installer.sh` for Linux/macOS/Windows).
+- **Prebuilt binaries**: https://github.com/rgbiotools/rsx-rs/releases (`rsx-cli-installer.sh` for Linux and macOS).
 - **HPC — EESSI (2026.06)**: `source /cvmfs/software.eessi.io/versions/2026.06/init/bash && module load rsx/0.2.10-GCCcore-15.2.0` (contributed by Ruhila Goswami in `EESSI/software-layer#1681` and `easybuilders/easybuild-easyconfigs#26973`).
 - **Python (`pyrsx`)**: `pip install pyrsx` (PyO3 + Arrow + narwhals wheels on PyPI).
 - **R (`rsxr`)**: `pak::pak("rgbiotools/rsx-rs/rsx-r")` (in-process `.Call` bindings over `rsx.h`, 3.5 MB offline-vendored CRAN tarball).
