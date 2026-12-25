@@ -62,7 +62,7 @@ cargo build --release
 # binary: target/release/rsx
 ```
 
-There is no binary for Windows, because minimap2 does not build there. Every command but `map` builds from source with:
+There is no binary for Windows, because minimap2 does not build with MSVC. Every command but `map` builds from source with:
 
 ```bash
 cargo install rsx-cli --no-default-features
