@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-`rsx` builds a marker depth table from demultiplexed RAD-seq reads and tests markers for association with two groups named in a population map. The commands follow [RADSex](https://github.com/RomainFeron/RADSex) (`process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`) and extend them with `merge`, `pca`, `triage`, `dosage`, `cmh`, `carriage`, `assoc`, `sexcheck`, `windows`, `alleles`, `discover`, `cite`, and `mcp`. The library crate is `rsxcore`. The binary is `rsx` (`rsx-cli`). Python bindings are the `pyrsx` package; R bindings are `rsxr`.
+`rsx` builds a marker depth table from demultiplexed RAD-seq reads and tests markers for association with two groups named in a population map. The commands follow [RADSex](https://github.com/RomainFeron/RADSex) (`process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`) and extend them with `merge`, `pca`, `triage`, `dosage`, `cmh`, `carriage`, `assoc`, `sexcheck`, `windows`, `alleles`, `classify`, `discover`, `cite`, and `mcp`. The library crate is `rsxcore`. The binary is `rsx` (`rsx-cli`). Python bindings are the `pyrsx` package; R bindings are `rsxr`.
 
 [![CI](https://github.com/rgbiotools/rsx-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/rgbiotools/rsx-rs/actions/workflows/ci.yml)
 [![Formal](https://github.com/rgbiotools/rsx-rs/actions/workflows/formal.yml/badge.svg)](https://github.com/rgbiotools/rsx-rs/actions/workflows/formal.yml)
@@ -241,7 +241,7 @@ rsx map -t markers.tsv -p benchmarks/data/small/popmap.tsv \
 ```
 
 ```text
-#source:rsx-map;min_depth:5;min_qual:20;min_freq:0.1;signif_threshold:0.00010661;bonferroni:true;n_markers:469;n_placed:469;n_below_min_freq:0;n_no_hit:0;n_tied:0;n_below_min_qual:0
+#source:rsx-map;min_depth:5;min_qual:20;min_freq:0.1;signif_threshold:0.00010661;bonferroni:true;n_markers:469;n_placed:469;n_identical:469;n_below_min_freq:0;n_no_hit:0;n_tied:0;n_below_min_qual:0
 Contig	Position	Length	Marker_id	Bias	P	CorrectedP	Signif
 chr3	2300	10000	0	0.2	1	1	False
 chr1	8600	10000	1	-0.8	0.0528075	1	False
@@ -296,9 +296,10 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `cmh` | TSV | Population-stratified Cochran–Mantel–Haenszel test across strata (3rd column of the popmap, or `--strata`): `id`, `sequence`, `<group>_Present` for both groups, `Informative_Strata`, `CMH_Chi2`, `CMH_P`, `CMH_Q`, `Common_OR`, `BreslowDay_Stat`, `BreslowDay_DF`, `BreslowDay_P`, `Heterogeneous`. |
 | `carriage` | TSV | Association with who *carries* a marker, for libraries that differ in depth or lose fragments: `{G}_Present`, `{G}_Carriers`, `Unsure`, `Depth`, `Log_OR`, `LR`, `P`, `CorrectedP`, `Q`, `Signif`, `Complete_LR`, `Complete_P`. |
 | `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `id`, `sequence`, `<group>_Present` for both groups, `Bias`, `Score_U`, `Score_Var`, `Score_Chi2`, `Score_P`, `Score_Q`, `Unadjusted_P`, `Log10P_Delta`. |
-| `sexcheck` | TSV | 3-component Directional Empirical Bayes EM. The system (`XY`, `ZW`, `<group>-heterogametic`, `bidirectional_sex_linked` or `undifferentiated`) goes to stderr. One row per individual: `Sample`, `Reported_Group`, `Inferred_Group`, `Status` (`concordant`, `discordant_swap`, `ambiguous`, `undetermined` or `unassigned`), `<group>_Markers_Present` for both groups, `LogLR_<group1>_vs_<group2>`, `Posterior_<group1>`. |
+| `sexcheck` | TSV | 3-component Directional Empirical Bayes EM. The system (`XY`, `ZW`, `<group>-heterogametic`, `bidirectional_sex_linked` or `undifferentiated`) goes to stderr. One row per individual: `Sample`, `Reported_Group`, `Inferred_Group`, `Status` (`concordant`, `discordant_swap`, `ambiguous`, `undetermined` or `unassigned`), `<group>_Markers_Present` for both groups, `LogLR_<group1>_vs_<group2>`, `Posterior_<group1>`, `One_Copy_Rate` (how often the individual shows a sequence of which it has one copy). |
 | `windows` | TSV | `O(M)` sliding-window genomic SDR scanner over `map.tsv`: `Contig`, `Start`, `End`, `N_Markers`, `Mean_Abs_Bias`, `Max_Abs_Bias`, `Min_P`, `ACAT_P`, `ACAT_Q`, `Fisher_Stat`, `Fisher_P`, `Fisher_Q`, `Sum_Log10BF`, `Signif`. Comment lines hold the Kadane SDR peak of each contig. |
 | `alleles` | TSV | Exact Hamming-1 pigeonhole gametolog SNP clustering: `Marker_A`, `Marker_B`, `Length`, `SNP_Pos`, `Allele_A`, `Allele_B`, `<group>_OnlyA`, `<group>_HetAB` and `<group>_OnlyB` for both groups, `Het_Bias`, `Het_P`, `Het_Q`, `Min_Allele_P`, `Pair_Class`. |
+| `classify` | TSV | What kind of marker each sex-linked marker is, one row per marker: `id`, `sequence`, `<group>_Present` for both groups, `P`, `CorrectedP`, `Locus`, `Kind` (`YW-only`, `YW-version`, `YW-repeat`, `XZ-shared`, `XZ-linked`, `unlinked` or `unresolved`), `Kind_Posterior` and the probability of every kind, then the shares of the X and the Y that carry the marker, copies elsewhere, the nearest other version, and how many individuals of each group show which version. The [command reference](https://rsx.rgoswami.me/reference/commands.html) names every column. |
 | `discover` | TSV | Unsupervised popmap-free parallel bitset LD sex-cluster discovery: `Sample`, `Inferred_Group`, `Score`, `Confidence`, `Cluster_Markers_Present`. `--markers-out` adds a table with `id`, `sequence`, `N_Present`, `Sign`, `Phi_To_Hub`. |
 | `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (24 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
 | `mcp` | stdio | Zero-dependency JSON-RPC 2.0 Model Context Protocol server exposing 19 tools, 4 docs resources, and 2 guided workflow prompts. |
