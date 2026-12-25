@@ -23,8 +23,9 @@
 #define RSX_VERSION_PATCH 0
 
 /**
- * Strict upper bound on the absolute polynomial error, above the Sollya
- * supnorm endpoint `0x1.f48729117040bf06373d6p-55`.
+ * Upper bound on the absolute error of `ln(m)` for `m` in `[1, 2)`. The largest
+ * error found is 0.501 units in the last place, and below `ln(2)` such a unit is at
+ * most `2^-53`.
  */
 #define LN_POLY_ABS_BOUND 6.0e-17
 
@@ -37,7 +38,7 @@
  * Largest positive integer prior accepted by the exact Bayes factor.
  * Every integer in `1..=4096` is an exact `f64`, and RAD-seq Beta priors sit
  * far below this cutoff. Non-integers, including a Jeffreys prior, return
- * [`None`] so the caller keeps the `lgamma` kernel.
+ * [`None`] so the caller keeps the floating-point kernel.
  */
 #define MAX_INTEGER_PRIOR 4096
 

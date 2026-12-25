@@ -1,6 +1,8 @@
 // GPL-3.0-or-later
 // End-to-end CLI coverage on the small panel under tests/fixtures.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -604,4 +606,181 @@ fn novel_algorithm_cli_commands_run_end_to_end() {
     assert!(discover_body.contains("#source:rsx-discover"));
     assert!(discover_body.contains("GroupA"), "{discover_body}");
     assert!(discover_body.contains("GroupB"), "{discover_body}");
+}
+
+#[test]
+fn classify_tells_the_kind_of_every_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let (markers, popmap) = common::write_kinds_panel(dir.path());
+    let run = |command: &str, name: &str, options: &[&str]| -> (String, String) {
+        let path = dir.path().join(name);
+        let input = [
+            "-t",
+            path_str(&markers),
+            "-p",
+            path_str(&popmap),
+            "-G",
+            "M,F",
+        ];
+        let output = succeed(&[&[command, "-o", path_str(&path)], &input[..], options].concat());
+        let messages = String::from_utf8(output.stderr).unwrap();
+        (std::fs::read_to_string(&path).unwrap(), messages)
+    };
+
+    let (kinds, messages) = run("classify", "kinds.tsv", &[]);
+    assert!(
+        messages.contains(
+            "classify: 3 markers, heterogametic group M, 1 YW-only, 1 YW-version, \
+             0 YW-repeat, 1 XZ-shared, 0 XZ-linked, 0 unlinked, 0 unresolved"
+        ),
+        "{messages}"
+    );
+    assert!(kinds.starts_with("#source:rsx-classify;min_depth:1;"));
+    let rows: Vec<Vec<&str>> = (kinds.lines().skip(1))
+        .map(|line| line.split('\t').collect())
+        .collect();
+    let column = |name: &str| {
+        let position = rows[0].iter().position(|&column| column == name).unwrap();
+        rows[1..]
+            .iter()
+            .map(|row| row[position])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(column("id"), ["only", "version", "shared"]);
+    assert_eq!(column("Kind"), ["YW-only", "YW-version", "XZ-shared"]);
+    assert_eq!(column("Nearest_Version"), ["NA", "version_x", "shared_x"]);
+    assert_eq!(column("M_Present"), ["16", "16", "16"]);
+    assert_eq!(column("F_Present"), ["0", "0", "2"]);
+
+    // The table of `signif` names the same markers.
+    run("signif", "signif.tsv", &[]);
+    let list = dir.path().join("signif.tsv");
+    let (listed, _) = run("classify", "listed.tsv", &["--markers", path_str(&list)]);
+    assert_eq!(listed, kinds);
+
+    // The other values of the options reach the settings of the output.
+    let checked = common::write_checked_sexes(dir.path());
+    let (changed, messages) = run(
+        "classify",
+        "changed.tsv",
+        &[
+            "--sexcheck",
+            path_str(&checked),
+            "--sexcheck-error",
+            "0.004",
+            "-d",
+            "3",
+            "-S",
+            "0.01",
+            "--correction",
+            "none",
+            "--test",
+            "fisher",
+            "--heterogametic",
+            "M",
+            "--max-differences",
+            "2",
+            "--max-gap",
+            "4",
+            "--label-error",
+            "0.02",
+            "--prior-probability",
+            "0.1",
+            "--min-posterior",
+            "0.9",
+        ],
+    );
+    assert!(
+        messages.contains("no result of sexcheck, reported group used: F31"),
+        "{messages}"
+    );
+    let settings = changed.lines().next().unwrap();
+    for setting in [
+        "min_depth:3",
+        "sexcheck_error:0.004",
+        "signif_threshold:0.01",
+        "correction:none",
+        "test:fisher",
+        "heterogametic:M",
+        "max_differences:2",
+        "max_differences_with_gap:2",
+        "max_gap:4",
+        "label_error:0.02",
+        "linkage_prior:0.1",
+        "min_posterior:0.9",
+    ] {
+        assert!(settings.split(';').any(|s| s == setting), "{settings}");
+    }
+
+    let output = dir.path().join("refused.tsv");
+    for refused in [["--correction", "fdr"], ["--sexcheck-error", "0.004"]] {
+        let input = [
+            "classify",
+            "-t",
+            path_str(&markers),
+            "-p",
+            path_str(&popmap),
+            "-o",
+            path_str(&output),
+        ];
+        fail(&[&input[..], &refused].concat());
+        assert!(!output.exists(), "{refused:?}");
+    }
+}
+
+#[cfg(feature = "map")]
+#[test]
+fn map_appends_the_differences_on_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let panel = Path::new(env!("CARGO_MANIFEST_DIR")).join("../benchmarks/data/small");
+    let markers = dir.path().join("markers.tsv");
+    succeed(&[
+        "process",
+        "-i",
+        path_str(&panel.join("reads")),
+        "-o",
+        path_str(&markers),
+        "-d",
+        "5",
+    ]);
+    let map = |options: &[&str]| {
+        let path = dir.path().join("mapped.tsv");
+        let (popmap, genome) = (panel.join("popmap.tsv"), panel.join("genome.fa"));
+        let input = [
+            "map",
+            "-t",
+            path_str(&markers),
+            "-p",
+            path_str(&popmap),
+            "-g",
+            path_str(&genome),
+            "-o",
+            path_str(&path),
+            "-G",
+            "M,F",
+        ];
+        succeed(&[&input[..], options].concat());
+        std::fs::read_to_string(&path).unwrap()
+    };
+    let (plain, extended) = (map(&[]), map(&["--differences"]));
+    assert_eq!(plain.lines().next(), extended.lines().next());
+    assert_eq!(plain.lines().count(), extended.lines().count());
+
+    // The option adds one column and changes nothing else.
+    let mut columns = Vec::new();
+    for (plain, extended) in plain.lines().zip(extended.lines()).skip(1) {
+        let (rest, last) = extended.rsplit_once('\t').unwrap();
+        assert_eq!(rest, plain);
+        columns.push(last);
+    }
+    assert_eq!(columns[0], "Differences");
+    let identical = columns[1..].iter().filter(|&&last| last == "0").count();
+    assert!(identical > 0, "{extended}");
+    let counts = plain.lines().next().unwrap();
+    assert!(
+        counts
+            .split(';')
+            .any(|c| c == format!("n_identical:{identical}")),
+        "{counts}"
+    );
 }

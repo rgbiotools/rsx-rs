@@ -1,19 +1,24 @@
 // GPL-3.0-or-later
 // Copyright 2024--present rsx-rs developers
 
-//! Special functions behind the tests of [`crate::stats`].
+//! Special functions behind the tests of [`crate::stats`] that [`rgsafemath_core`] does not
+//! have: the incomplete gamma function for a large shape, the hypergeometric probability and
+//! the beta-binomial probability.
 //!
-//! The number of steps of each function has a bound that does not depend on its arguments.
-//! The errors in the documentation are the largest ones against 50-digit values, which
-//! `scripts/mpmath/special_functions.py` calculates and `tests/data/special_functions.tsv`
-//! holds.
+//! The number of steps of each function has a bound that does not depend on its arguments,
+//! except in [`is_likelier`], where the caller gives it. The errors in the documentation are
+//! the largest ones against 50-digit values, which `scripts/mpmath/special_functions.py`
+//! calculates and `tests/data/special_functions.tsv` holds.
 //!
 //! The parts come from the NIST Digital Library of Mathematical Functions (DLMF), from Temme
 //! (1979, doi:10.1137/0510071), Didonato and Morris (1992, Algorithm 708,
 //! doi:10.1145/131766.131776), and Gil, Segura and Temme (2012, doi:10.1137/120872553).
 
-use crate::eft::Sum2;
-use std::f64::consts::{FRAC_2_SQRT_PI, SQRT_2, TAU};
+use crate::eft::{Sum2, two_prod_fma};
+use rgsafemath_core::{
+    erfc_certified, exp_certified, fast_two_sum, ln_certified, ln_gamma_certified, ln1p_certified,
+};
+use std::f64::consts::TAU;
 
 /// Stirling's series for ln Γ(x) in powers of 1/x² (DLMF 5.11.1). The CUDA kernels take these
 /// numbers and [`STIRLING_FROM`] from here.
@@ -41,23 +46,58 @@ fn stirling_correction(x: f64) -> f64 {
 /// a (a + 1) ... (a + k - 1).
 ///
 /// Two values of ln Γ lose the digits that they share, so from [`STIRLING_FROM`] on the
-/// difference is taken term by term in Stirling's formula, as in Algorithm 708. The three
-/// calls behind the ratio of two beta functions, B(k + α, n - k + β)/B(α, β), give its
-/// logarithm L to 2e-12 times the larger of 1 and |L|.
-pub(crate) fn ln_rising(a: f64, k: f64) -> f64 {
+/// difference is taken term by term in Stirling's formula, as in Algorithm 708.
+fn ln_rising(a: f64, k: f64) -> f64 {
     if a < STIRLING_FROM {
-        return libm::lgamma(a + k) - libm::lgamma(a);
+        return ln_gamma_certified(a + k) - ln_gamma_certified(a);
     }
-    k * ((a + k).ln() - 1.0)
-        + (a - 0.5) * (k / a).ln_1p()
+    k * (ln_certified(a + k) - 1.0)
+        + (a - 0.5) * ln1p_certified(k / a)
         + (stirling_correction(a + k) - stirling_correction(a))
 }
 
-/// ln B(a, b) for a > 0 and b > 0. The largest error is 5e-14 times the larger of 1 and
-/// |ln B|, and 1e-14 times that number for arguments up to 1e12.
-pub(crate) fn ln_beta(a: f64, b: f64) -> f64 {
-    let (small, large) = if a <= b { (a, b) } else { (b, a) };
-    libm::lgamma(small) - ln_rising(large, small)
+/// ln_rising(a, k) - ln_rising(a + s, k) for a > 0, s >= 0 and k >= 0, which is never above 0.
+///
+/// `s` and `k` can change places. With the smaller one as `k`, Stirling's formula leaves
+/// -k ln(1 + s/(a + k)) + (a - 1/2) ln(1 + k/a) - (a + s - 1/2) ln(1 + k/(a + s)) and four
+/// values of [`stirling_correction`]. Where k is below a, the last two logarithms share their
+/// first digits. There [`log1p_gap`] takes the place of both, and -k s/(2 a (a + s)) is what
+/// their first terms leave.
+fn ln_rising_ratio(a: f64, s: f64, k: f64) -> f64 {
+    let (s, k) = if k <= s { (s, k) } else { (k, s) };
+    if k == 0.0 {
+        return 0.0;
+    }
+    if a < STIRLING_FROM {
+        return ln_rising(a, k) - ln_rising(a + s, k);
+    }
+    // Where a + s leaves the range of binary64, its terms are far below the first one
+    let whole = (a + s).min(f64::MAX);
+    let logs = if k <= a {
+        (whole - 0.5) * log1p_gap(k / whole)
+            - (a - 0.5) * log1p_gap(k / a)
+            - 0.5 * (k / a) * (s / whole)
+    } else {
+        (a - 0.5) * ln1p_certified(k / a) - (whole - 0.5) * ln1p_certified(k / whole)
+    };
+    let corrections = (stirling_correction(a + k) - stirling_correction(a))
+        - (stirling_correction(whole + k) - stirling_correction(whole));
+    -k * ln1p_certified(s / (a + k)) + logs + corrections
+}
+
+/// ln B(k + alpha, n - k + beta) - ln B(alpha, beta), the logarithm of the probability of one
+/// sequence with `k` of `n` under a beta prior.
+///
+/// Both terms are never above 0, so no digits cancel between them, and the sum
+/// alpha + beta + n, which can round away one of its parts, does not occur.
+pub(crate) fn ln_beta_binomial(k: f64, n: f64, alpha: f64, beta: f64) -> f64 {
+    let rest = n - k;
+    let (alpha, k, beta, rest) = if alpha >= beta {
+        (alpha, k, beta, rest)
+    } else {
+        (beta, rest, alpha, k)
+    };
+    ln_rising_ratio(alpha, beta, k) + ln_rising_ratio(beta, alpha + k, rest)
 }
 
 /// Number of terms after which [`log1p_gap`] is exact to 2e-18.
@@ -97,7 +137,7 @@ fn deviance(o: f64, e: f64, gap: f64) -> f64 {
     } else if (-0.5..=1.0).contains(&m) {
         o * log1p_gap(m)
     } else {
-        gap - o * (e / o).ln()
+        gap - o * ln_certified(e / o)
     }
 }
 
@@ -106,18 +146,23 @@ fn ln_factorial_excess(n: f64) -> f64 {
     if n == 0.0 {
         0.0
     } else if n < STIRLING_FROM {
-        libm::lgamma(n + 1.0) - n * (n.ln() - 1.0)
+        ln_gamma_certified(n + 1.0) - n * (ln_certified(n) - 1.0)
     } else {
-        0.5 * (TAU * n).ln() + stirling_correction(n)
+        0.5 * ln_certified(TAU * n) + stirling_correction(n)
     }
 }
 
 /// Logarithm of the hypergeometric probability of the 2x2 table with rows (a, c) and (b, d).
 ///
 /// The terms n ln n of the nine factorials add up to the deviance of the table from the
-/// product of its margins. No large terms are left that cancel.
+/// product of its margins. No large terms are left that cancel. The table without individuals
+/// is the only one with its margins, so its probability is 1.
 pub(crate) fn ln_hypergeometric(a: u64, b: u64, c: u64, d: u64) -> f64 {
-    let n = (a + b + c + d) as f64;
+    let total = a + b + c + d;
+    if total == 0 {
+        return 0.0;
+    }
+    let n = total as f64;
     let (ad, bc) = (a * d, b * c);
     let size = ad.abs_diff(bc) as f64 / n;
     let gap = if ad > bc { -size } else { size };
@@ -137,6 +182,48 @@ pub(crate) fn ln_hypergeometric(a: u64, b: u64, c: u64, d: u64) -> f64 {
         sum -= ln_factorial_excess(cell) + deviance(cell, expected, gap);
     }
     sum
+}
+
+/// Largest relative error that one step adds to the weight of a table in
+/// [`crate::stats::fisher_exact`]: two products, a quotient and a product, each rounded once.
+pub(crate) const STEP_ERROR: f64 = 4.5e-16;
+
+/// Largest excess over 1 at which [`is_likelier`] still calls two tables equally likely. The
+/// longest walk of [`crate::stats::fisher_exact`] has 550,000 steps, and their rounding stays
+/// below 2e-25.
+pub(crate) const TIE: f64 = 1e-24;
+
+/// Whether the 2x2 table `steps` steps away from the observed one has a larger probability.
+/// A step adds one to both cells in `grow` and takes one from both in `shrink`.
+///
+/// The ratio of the two probabilities is formed as the sum of two binary64 numbers (Joldes,
+/// Muller and Popescu 2017, doi:10.1145/3121432).
+pub(crate) fn is_likelier(grow: [u64; 2], shrink: [u64; 2], steps: u64) -> bool {
+    let grown = grow.map(|cell| cell + steps);
+    if grown == shrink || grown == [shrink[1], shrink[0]] {
+        return false; // The same four cells in another order
+    }
+    let mut ratio = (1.0, 0.0);
+    for step in 0..steps {
+        let above = two_prod_fma((shrink[0] - step) as f64, (shrink[1] - step) as f64);
+        let below = two_prod_fma((grow[0] + step + 1) as f64, (grow[1] + step + 1) as f64);
+        ratio = divide(multiply(ratio, above), below);
+    }
+    (ratio.0 - 1.0) + ratio.1 > TIE
+}
+
+/// Product of two numbers that are given as sums of a large and a small part.
+fn multiply(x: (f64, f64), y: (f64, f64)) -> (f64, f64) {
+    let (product, error) = two_prod_fma(x.0, y.0);
+    fast_two_sum(product, error + (x.0 * y.1 + x.1 * y.0))
+}
+
+/// Quotient of two numbers that are given as sums of a large and a small part.
+fn divide(x: (f64, f64), y: (f64, f64)) -> (f64, f64) {
+    let quotient = x.0 / y.0;
+    let (product, error) = two_prod_fma(quotient, y.0);
+    let rest = (x.0 - product - error) + (x.1 - quotient * y.1);
+    fast_two_sum(quotient, rest / y.0)
 }
 
 /// Smallest `a` for [`gamma_q_near_mean`]. The coefficients in [`TEMME`] leave a relative
@@ -202,9 +289,12 @@ pub(crate) fn gamma_q(a: f64, x: f64) -> f64 {
 /// x^a e^(-x) / Γ(a).
 fn gamma_density(a: f64, x: f64) -> f64 {
     if a < STIRLING_FROM {
-        (a * x.ln() - x - libm::lgamma(a)).exp()
+        let mut exponent = Sum2::from_value(-x);
+        exponent.add_prod(a, ln_certified(x));
+        exponent.add(-ln_gamma_certified(a));
+        exp_certified(exponent.value())
     } else {
-        (a / TAU).sqrt() * (-deviance(a, x, x - a) - stirling_correction(a)).exp()
+        (a / TAU).sqrt() * exp_certified(-deviance(a, x, x - a) - stirling_correction(a))
     }
 }
 
@@ -262,148 +352,15 @@ fn gamma_q_near_mean(a: f64, x: f64) -> f64 {
     }
     let s = sum / (1.0 + above / a);
     let exponent = a * half_square;
-    0.5 * libm::erfc(exponent.sqrt().copysign(m)) + (-exponent).exp() / (TAU * a).sqrt() * s
-}
-
-/// P(|T| >= |t|) for Student's t with `df` degrees of freedom, `df` > 0 and `t` finite. The
-/// largest relative error is 2e-14 for tails above 1e-16.
-pub(crate) fn student_t_tail(t: f64, df: f64) -> f64 {
-    let square = t * t;
-    if square == 0.0 {
-        1.0
-    } else if df > 1e20 {
-        // The next term, t⁴/(4 df) relative, is below 1e-16 for every tail above 1e-16
-        libm::erfc(t.abs() / SQRT_2)
-    } else if df >= LARGE_DF && square <= df {
-        student_t_near_normal(square, df)
-    } else {
-        let denominator = df + square;
-        beta_i(df / denominator, square / denominator, 0.5 * df, 0.5)
-    }
-}
-
-/// Smallest number of degrees of freedom for [`student_t_near_normal`].
-const LARGE_DF: f64 = 40.0;
-
-/// (sinh z / z)^(-1/2) in powers of z², without the first coefficient, which is 1.
-const SINH_ROOT: [f64; 8] = [
-    -0.08333333333333333,
-    0.00625,
-    -0.0005042989417989418,
-    4.343722442680776e-05,
-    -3.896385732323232e-06,
-    3.5833354634507906e-07,
-    -3.349747072060578e-08,
-    3.1675854343161146e-09,
-];
-
-/// Tail of Student's t for many degrees of freedom and t² <= df.
-///
-/// This is the expansion of the incomplete beta function in incomplete gamma functions of
-/// Didonato and Morris (1992, section 9), with b = 1/2. The substitution x = e^(-w) in
-/// I(df/2, 1/2) leaves the integral of e^(-Tw) w^(-1/2) (sinh(w/2)/(w/2))^(-1/2) from
-/// ln(1 + t²/df) on, with T = df/2 - 1/4. The powers of w give Q(1/2 + 2n, u), where
-/// u = T ln(1 + t²/df). The same sum at t = 0 takes the place of the beta function.
-fn student_t_near_normal(square: f64, df: f64) -> f64 {
-    let scale = 0.5 * df - 0.25;
-    let u = scale * (square / df).ln_1p();
-    let mut order = 0.5;
-    // Q(1/2, u), and u^s e^(-u) / Γ(s + 1), by which Q(s + 1, u) is larger than Q(s, u)
-    let mut tail = libm::erfc(u.sqrt());
-    let mut more = FRAC_2_SQRT_PI * u.sqrt() * (-u).exp();
-    let mut weight = 1.0;
-    let (mut part, mut whole) = (tail, 1.0);
-    for coefficient in SINH_ROOT {
-        for _ in 0..2 {
-            tail += more;
-            weight *= order / (2.0 * scale);
-            order += 1.0;
-            more *= u / order;
-        }
-        part += coefficient * weight * tail;
-        whole += coefficient * weight;
-    }
-    part / whole
-}
-
-/// Regularized incomplete beta function I_x(a, b). `y` is 1 - x, which callers know better
-/// than the difference of the rounded numbers.
-fn beta_i(x: f64, y: f64, a: f64, b: f64) -> f64 {
-    if x <= 0.0 {
-        return 0.0;
-    }
-    if y <= 0.0 {
-        return 1.0;
-    }
-    // The logarithm of a number near 1 has more digits in its distance from 1
-    let ln = |own: f64, other: f64| {
-        if other < 0.5 {
-            (-other).ln_1p()
-        } else {
-            own.ln()
-        }
-    };
-    let front = (a * ln(x, y) + b * ln(y, x) - ln_beta(a, b)).exp();
-    if x < (a + 1.0) / (a + b + 2.0) {
-        front * beta_fraction(x, a, b) / a
-    } else {
-        1.0 - front * beta_fraction(y, b, a) / b
-    }
-}
-
-/// Continued fraction of I_x(a, b) for x < (a + 1)/(a + b + 2) (DLMF 8.17.22), by the method
-/// of Lentz. [`student_t_tail`] needs it for b = 1/2 with a < 20 or x < 1/2, and for a = 1/2
-/// with b < 20. That takes at most 24 steps.
-fn beta_fraction(x: f64, a: f64, b: f64) -> f64 {
-    let fpmin = 1e-300_f64;
-    let qab = a + b;
-    let qap = a + 1.0;
-    let qam = a - 1.0;
-    let mut c = 1.0;
-    let mut d = 1.0 - qab * x / qap;
-    if d.abs() < fpmin {
-        d = fpmin;
-    }
-    d = 1.0 / d;
-    let mut h = d;
-    for m in 1..=200 {
-        let mf = m as f64;
-        let m2 = 2.0 * mf;
-        let aa = mf * (b - mf) * x / ((qam + m2) * (a + m2));
-        d = 1.0 + aa * d;
-        if d.abs() < fpmin {
-            d = fpmin;
-        }
-        c = 1.0 + aa / c;
-        if c.abs() < fpmin {
-            c = fpmin;
-        }
-        d = 1.0 / d;
-        h *= d * c;
-
-        let aa = -(a + mf) * (qab + mf) * x / ((a + m2) * (qap + m2));
-        d = 1.0 + aa * d;
-        if d.abs() < fpmin {
-            d = fpmin;
-        }
-        c = 1.0 + aa / c;
-        if c.abs() < fpmin {
-            c = fpmin;
-        }
-        d = 1.0 / d;
-        let del = d * c;
-        h *= del;
-        if (del - 1.0).abs() < 1e-14 {
-            break;
-        }
-    }
-    h
+    0.5 * erfc_certified(exponent.sqrt().copysign(m))
+        + exp_certified(-exponent) / (TAU * a).sqrt() * s
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::stats;
+    use rgsafemath_core::ln_beta_certified;
 
     /// Rows of the table of reference values with this name: the arguments, then the value.
     fn rows(name: &str) -> Vec<Vec<f64>> {
@@ -447,8 +404,6 @@ mod tests {
         println!("{name}: {} values, error {worst:e} at {at:?}", rows.len());
     }
 
-    // The bounds leave room for the logarithm and the exponential of other platforms
-
     #[test]
     fn gamma_q_matches_the_reference_values() {
         check(
@@ -467,41 +422,19 @@ mod tests {
 
     #[test]
     fn student_t_matches_the_reference_values() {
-        check("student_t", 5e-14, all, |row| {
+        check("student_t", 3e-16, all, |row| {
             stats::student_t_two_sided_p(row[0], row[1])
         });
     }
 
     #[test]
-    fn beta_functions_match_the_reference_values() {
-        check("log_beta", 1e-13, all, |row| ln_beta(row[0], row[1]));
-        check("beta_binomial", 5e-12, all, |row| {
-            ln_rising(row[2], row[0]) + ln_rising(row[3], row[1] - row[0])
-                - ln_rising(row[2] + row[3], row[1])
+    fn ln_beta_matches_the_reference_values() {
+        check("log_beta", 3e-16, all, |row| {
+            ln_beta_certified(row[0], row[1])
         });
-    }
-
-    #[test]
-    fn fisher_matches_the_reference_values() {
-        check("fisher", 1e-13, all, |row| {
-            let [n1, n2, t1, t2] = [0, 1, 2, 3].map(|i| row[i] as u32);
-            stats::fisher_exact(n1, n2, t1, t2)
-        });
-    }
-
-    #[test]
-    fn ln_beta_is_symmetric() {
-        for row in rows("log_beta") {
-            assert_eq!(ln_beta(row[0], row[1]), ln_beta(row[1], row[0]));
-        }
-    }
-
-    #[test]
-    fn ln_beta_keeps_the_error_of_its_documentation() {
         // Both arguments at the end of binary64, where ln Γ of one of them is not in range
-        let largest = ln_beta(1e308, 1e308);
-        assert!((largest / -1.3862943611198906e308 - 1.0).abs() < 1e-15);
-        check("log_beta", 2e-14, all, |row| ln_beta(row[0], row[1]));
+        let largest = ln_beta_certified(1e308, 1e308);
+        assert!((largest / -1.3862943611198906e308 - 1.0).abs() < 3e-16);
     }
 
     fn fisher(row: &[f64]) -> f64 {
@@ -510,8 +443,43 @@ mod tests {
     }
 
     #[test]
+    fn fisher_matches_the_reference_values() {
+        check("fisher", 1e-13, all, fisher);
+    }
+
+    #[test]
     fn fisher_tells_a_tie_from_a_table_that_is_more_likely() {
         check("fisher_tie", 1e-13, all, fisher);
+    }
+
+    /// Whether the table `steps` steps from the one with rows (a, c) and (b, d) is more
+    /// likely, where a and d grow.
+    fn grown_is_likelier([a, b, c, d]: [u64; 4], steps: u64) -> bool {
+        is_likelier([a, d], [b, c], steps)
+    }
+
+    #[test]
+    fn tables_with_the_same_cells_are_equally_likely() {
+        // Two groups of one size, then two groups of which half is marked
+        assert!(!grown_is_likelier([3, 7, 7, 3], 4));
+        assert!(!grown_is_likelier([2, 8, 5, 5], 3));
+        assert!(!grown_is_likelier([3, 5, 7, 5], 2));
+    }
+
+    #[test]
+    fn tables_with_other_cells_can_be_equally_likely() {
+        // C(14, 6) = 3 C(14, 4) and C(55, 21) = 3 C(55, 19). The factors of the two steps,
+        // 6/5 and 5/6, are not exact in binary64.
+        assert!(!grown_is_likelier([4, 10, 21, 34], 2));
+        assert!(grown_is_likelier([4, 10, 21, 34], 1));
+    }
+
+    #[test]
+    fn one_part_in_four_quintillion_makes_a_table_likelier() {
+        // One step changes the probability by the factor h² / ((h + 1)(h - 1))
+        let h = 2_000_000_000;
+        assert!(grown_is_likelier([h, h, h, h - 2], 1));
+        assert!(!is_likelier([h - 1, h - 1], [h + 1, h - 1], 1)); // The step back
     }
 
     fn beta_binomial(row: &[f64]) -> f64 {
@@ -565,16 +533,5 @@ mod tests {
             "bayes_factor: {} values, error {worst:e} for each unit of its logarithms",
             rows.len()
         );
-    }
-
-    #[test]
-    fn student_t_tail_matches_the_reference_values_below_the_floor() {
-        check("student_tail", 5e-13, all, |row| {
-            student_t_tail(row[0], row[1])
-        });
-        let reported = |row: &[f64]| row[2] >= 1e-16;
-        check("student_tail", 5e-14, reported, |row| {
-            student_t_tail(row[0], row[1])
-        });
     }
 }

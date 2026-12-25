@@ -38,6 +38,6 @@
   "softwareRequirements": [
     "R (>= 4.3)",
     "Cargo (Rust package manager)",
-    "rustc (>= 1.88.0)"
+    "rustc (>= 1.89.0)"
   ]
 }

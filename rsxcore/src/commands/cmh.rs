@@ -30,8 +30,9 @@ pub struct CmhParams {
     /// Path of the population map (either 2-column `ind\tgroup` with
     /// `strata_file_path`, or 3-column `ind\tgroup\tstratum`).
     pub popmap_file_path: String,
-    /// Optional separate 2-column TSV (`ind\tstratum`). When `None`, the 3rd
-    /// column of `popmap_file_path` provides the stratum label.
+    /// Optional separate 2-column TSV (`ind\tstratum`). It counts even when the
+    /// popmap has a third column. When `None`, the 3rd column of
+    /// `popmap_file_path` provides the stratum label.
     pub strata_file_path: Option<String>,
     /// Path of the TSV output file to write.
     pub output_file_path: String,
@@ -39,7 +40,8 @@ pub struct CmhParams {
     pub min_depth: u16,
     /// BH FDR q-value threshold for calling significant CMH markers.
     pub q_threshold: f64,
-    /// Breslow–Day p-value threshold for flagging heterogeneous effects across strata.
+    /// Breslow–Day p-value threshold for flagging heterogeneous effects across strata
+    /// (default: [`HETEROGENEITY_THRESHOLD`](crate::defaults::cmh::HETEROGENEITY_THRESHOLD)).
     pub heterogeneity_threshold: f64,
     /// Apply Yates-style 0.5 continuity correction to the CMH numerator.
     pub continuity_correction: bool,
@@ -52,20 +54,24 @@ pub struct CmhParams {
     pub group2: String,
 }
 
-/// Load a popmap + stratum mapping from either a 3-column popmap or a 2-column
-/// popmap paired with a separate `individual<TAB>stratum` file.
+/// Load a popmap + stratum mapping from either a 3-column popmap or a popmap
+/// paired with a separate `individual<TAB>stratum` file. The separate file
+/// replaces the third column of the popmap, if there is one.
 pub fn load_popmap_and_strata(
     popmap_path: &Path,
     strata_path: Option<&Path>,
 ) -> Result<(Popmap, HashMap<String, String>), Box<dyn std::error::Error>> {
-    if let Some(sp) = strata_path {
-        let popmap = Popmap::from_file(popmap_path)?;
-        let strata = load_strata_tsv(sp)?;
-        return Ok((popmap, strata));
-    }
+    let separate = strata_path.map(load_strata_tsv).transpose()?;
+    let (n_columns, expected) = match separate {
+        Some(_) => (2, "2 columns 'individual<TAB>group'"),
+        None => (
+            3,
+            "3 columns 'individual<TAB>group<TAB>stratum' or pass --strata <FILE>",
+        ),
+    };
 
-    // Parse 3-column (or 2-column) popmap directly.
-    let file = std::fs::File::open(popmap_path)?;
+    let file = std::fs::File::open(popmap_path)
+        .map_err(|error| format!("cannot open popmap {}: {error}", popmap_path.display()))?;
     let reader = std::io::BufReader::new(file);
     let mut popmap = Popmap::default();
     let mut strata: HashMap<String, String> = HashMap::new();
@@ -77,9 +83,9 @@ pub fn load_popmap_and_strata(
             continue;
         }
         let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() < 3 {
+        if fields.len() < n_columns {
             return Err(format!(
-                "cmh: {} line {} has {} column(s); expected 3 columns 'individual<TAB>group<TAB>stratum' or pass --strata <FILE>",
+                "popmap {} line {} has {} column(s); expected {expected}",
                 popmap_path.display(),
                 line_num + 1,
                 fields.len()
@@ -88,7 +94,6 @@ pub fn load_popmap_and_strata(
         }
         let ind = fields[0].to_string();
         let grp = fields[1].to_string();
-        let stratum = fields[2].to_string();
         if popmap.individual_groups.contains_key(&ind) {
             return Err(format!(
                 "duplicate individual \"{ind}\" in popmap (line {})",
@@ -98,20 +103,23 @@ pub fn load_popmap_and_strata(
         }
         *popmap.group_counts.entry(grp.clone()).or_insert(0) += 1;
         popmap.individual_groups.insert(ind.clone(), grp);
-        strata.insert(ind, stratum);
+        if separate.is_none() {
+            strata.insert(ind, fields[2].to_string());
+        }
         popmap.n_individuals = popmap
             .n_individuals
             .checked_add(1)
             .ok_or("popmap exceeds 65535 individuals")?;
     }
     if popmap.n_individuals == 0 {
-        return Err(format!("cmh: no individuals found in {}", popmap_path.display()).into());
+        return Err(format!("no individuals found in {}", popmap_path.display()).into());
     }
-    Ok((popmap, strata))
+    Ok((popmap, separate.unwrap_or(strata)))
 }
 
 fn load_strata_tsv(path: &Path) -> Result<HashMap<String, String>, Box<dyn std::error::Error>> {
-    let file = std::fs::File::open(path)?;
+    let file = std::fs::File::open(path)
+        .map_err(|error| format!("cannot open strata file {}: {error}", path.display()))?;
     let reader = std::io::BufReader::new(file);
     let mut strata = HashMap::new();
     for (line_num, line) in reader.lines().enumerate() {
@@ -348,6 +356,38 @@ pub fn run_with_source<S: MarkerStream>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_separate_file_replaces_the_third_column() {
+        let folder = tempfile::tempdir().unwrap();
+        let save = |name: &str, text: &str| {
+            let path = folder.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let three = save("three.tsv", "#fish\tsex\tlake\na\tM\tnorth\nb\tF\tsouth\n");
+        let two = save("two.tsv", "a\tM\nb\tF\n");
+        let file = save("strata.tsv", "a\teast\nb\teast\n");
+        let strata = |popmap: &Path, strata: Option<&Path>| {
+            let (popmap, strata) = load_popmap_and_strata(popmap, strata).unwrap();
+            assert_eq!((popmap.get_count("M"), popmap.get_count("F")), (1, 1));
+            [strata["a"].clone(), strata["b"].clone()]
+        };
+        assert_eq!(strata(&three, None), ["north", "south"]);
+        assert_eq!(strata(&three, Some(&file)), ["east", "east"]);
+        assert_eq!(strata(&two, Some(&file)), ["east", "east"]);
+
+        let error = |popmap: &Path, strata: Option<&Path>| {
+            let error = load_popmap_and_strata(popmap, strata).unwrap_err();
+            error.to_string()
+        };
+        assert!(error(&two, None).contains("line 1 has 2 column(s); expected 3 columns"));
+        let one = save("one.tsv", "a\tM\nb\n");
+        assert!(error(&one, Some(&file)).contains("line 2 has 1 column(s); expected 2 columns"));
+        let nowhere = folder.path().join("nowhere.tsv");
+        assert!(error(&two, Some(&nowhere)).contains("cannot open strata file"));
+        assert!(error(&nowhere, Some(&file)).contains("cannot open popmap"));
+    }
 
     #[test]
     fn cmh_rejects_confounded_marker_and_detects_shared_and_heterogeneous_markers() {

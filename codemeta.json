@@ -3,7 +3,7 @@
   "@type": "SoftwareSourceCode",
   "identifier": "rsx-rs",
   "name": "rsx-rs",
-  "description": "High-performance bounded-memory streaming Rust toolkit for RAD-seq sex determination, RADSex-compatible TSV workflows, Bayesian marker evidence, exact contingency-lattice and Ozaki arithmetic, 7 advanced sex-genomics algorithms (dosage, CMH, PC-adjusted Rao association, EM sexcheck, ACAT SDR windows, gametolog alleles, popmap-free LD discovery), a built-in 17-tool stdio MCP server, OokCite-verified method citations, and native Python (pyrsx), R (rsxr), and C (rsx.h) bindings.",
+  "description": "High-performance bounded-memory streaming Rust toolkit for RAD-seq sex determination, RADSex-compatible TSV workflows, Bayesian marker evidence, exact contingency-lattice and Ozaki arithmetic, 9 advanced sex-genomics algorithms (dosage, CMH, exposure-aware carriage, PC-adjusted Rao association, EM sexcheck, ACAT SDR windows, gametolog alleles, Bayesian kinds of sex-linked markers, popmap-free LD discovery), a built-in 19-tool stdio MCP server, OokCite-verified method citations, and native Python (pyrsx), R (rsxr), and C (rsx.h) bindings.",
   "version": "0.5.0",
   "license": "https://spdx.org/licenses/GPL-3.0-or-later",
   "codeRepository": "https://github.com/rgbiotools/rsx-rs",
@@ -112,7 +112,9 @@
   "sameAs": [
     "https://crates.io/crates/rsx-cli",
     "https://crates.io/crates/rsxcore",
-    "https://pypi.org/project/pyrsx/",
+    "https://pypi.org/project/pyrsx/"
+  ],
+  "relatedLink": [
     "https://doi.org/10.5281/zenodo.20531538"
   ]
 }

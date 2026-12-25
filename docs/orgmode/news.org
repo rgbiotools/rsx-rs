@@ -58,7 +58,7 @@ or watch releases on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub]].
 - *7 novel analytical commands* :: Added =dosage= (X/Z 2:1 depth ratio &
   hemizygosity), =cmh= (stratified Cochran–Mantel–Haenszel + Breslow–Day),
   =assoc= (PC-adjusted Rao efficient score test), =sexcheck= (3-component EM
-  XY/ZW/ESD inference & swap QC), =windows= (genomic SDR scanner with ACAT
+  XY/ZW inference & swap QC), =windows= (genomic SDR scanner with ACAT
   Cauchy & Kadane peak boundaries), =alleles= (exact Hamming-1 pigeonhole
   gametolog SNP pairs), and =discover= (popmap-free bitset LD sex-cluster
   discovery), all wired into both the CLI and the 17-tool =rsx mcp= server.
@@ -127,10 +127,11 @@ rsx --version
   for RAD-seq sex determination/. *BMC Bioinformatics*,
   [[https://doi.org/10.1186/s12859-026-06628-4][doi:10.1186/s12859-026-06628-4]]
   (preprint: [[https://arxiv.org/abs/2606.06434][arXiv:2606.06434]]).
-- Companion Zenodo archives: software
-  [[https://doi.org/10.5281/zenodo.20531538][10.5281/zenodo.20531538]] and full
-  reproducibility workflow
-  [[https://doi.org/10.5281/zenodo.20531539][10.5281/zenodo.20531539]].
+- Reproducibility package (data and workflow) on Zenodo:
+  [[https://doi.org/10.5281/zenodo.20531538][10.5281/zenodo.20531538]] for the
+  latest version and
+  [[https://doi.org/10.5281/zenodo.20531539][10.5281/zenodo.20531539]] for the one
+  that the paper cites.
 
 * 2026 — M.Sc. Thesis using =rsx=
 

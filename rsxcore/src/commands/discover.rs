@@ -27,6 +27,7 @@
 //!    and optionally the discovered sex-linked marker cluster (`--markers-out`).
 
 use crate::bitset::BitsetRow;
+use crate::eft::Sum2;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::source::MarkerStream;
 use crate::stats::Cg;
@@ -45,17 +46,17 @@ pub struct DiscoverParams {
     pub markers_output_path: Option<String>,
     /// Depth at or above which an individual counts as carrying a marker.
     pub min_depth: u16,
-    /// Minimum individual presence fraction for candidate markers (default: `0.25`).
+    /// Minimum individual presence fraction for candidate markers (default: [`MIN_FREQUENCY`](crate::defaults::discover::MIN_FREQUENCY)).
     pub min_frequency: f32,
-    /// Maximum individual presence fraction for candidate markers (default: `0.75`).
+    /// Maximum individual presence fraction for candidate markers (default: [`MAX_FREQUENCY`](crate::defaults::discover::MAX_FREQUENCY)).
     pub max_frequency: f32,
     /// Minimum absolute pairwise Phi correlation `|phi|` to link two markers
-    /// into the same co-segregation module (default: `0.70`).
+    /// into the same co-segregation module (default: [`MIN_PHI`](crate::defaults::discover::MIN_PHI)).
     pub min_phi: f64,
     /// Minimum markers required in the dominant module to call a sex partition
-    /// (default: `3`).
+    /// (default: [`MIN_CLUSTER_SIZE`](crate::defaults::discover::MIN_CLUSTER_SIZE)).
     pub min_cluster_size: usize,
-    /// Maximum candidate markers retained for pairwise bitset LD (default: `5_000`).
+    /// Maximum candidate markers retained for pairwise bitset LD (default: [`MAX_CANDIDATES`](crate::defaults::discover::MAX_CANDIDATES)).
     pub max_candidates: usize,
 }
 
@@ -262,16 +263,16 @@ pub fn run_with_source<S: MarkerStream>(
         for &u in &best_comp {
             in_comp[u] = true;
         }
-        let mut phi_sum = 0.0_f64;
+        let mut phi_sum = Sum2::new();
         let mut phi_cnt = 0u64;
         for &(u, v, phi) in &edges {
             if in_comp[u] && in_comp[v] {
-                phi_sum += phi.abs();
+                phi_sum.add(phi.abs());
                 phi_cnt += 1;
             }
         }
         if phi_cnt > 0 {
-            mean_abs_phi = phi_sum / phi_cnt as f64;
+            mean_abs_phi = phi_sum.value() / phi_cnt as f64;
         }
 
         // Compute signed phi of each cluster marker against hub for reporting.
@@ -316,7 +317,7 @@ pub fn run_with_source<S: MarkerStream>(
 
     let mut n_group_a = 0usize;
     let mut n_group_b = 0usize;
-    let mut conf_sum = 0.0_f64;
+    let mut conf_sum = Sum2::new();
 
     let header_cols = &source.header().columns;
     let mut output = std::io::BufWriter::with_capacity(
@@ -341,7 +342,7 @@ pub fn run_with_source<S: MarkerStream>(
         let sample = header_cols.get(i + 2).map_or("", String::as_str);
         let sc = scores[i];
         let conf = sc.abs();
-        conf_sum += conf;
+        conf_sum.add(conf);
         let grp = if k == 0 {
             "undetermined"
         } else if sc >= 0.0 {
@@ -396,7 +397,7 @@ pub fn run_with_source<S: MarkerStream>(
         n_group_a,
         n_group_b,
         mean_confidence: if n_ind > 0 {
-            conf_sum / n_ind as f64
+            conf_sum.value() / n_ind as f64
         } else {
             0.0
         },

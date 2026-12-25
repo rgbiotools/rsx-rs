@@ -23,6 +23,8 @@ jobs:
           tool: cargo-deny
       - name: Known advisories, withdrawn releases and unknown sources
         run: cargo deny check advisories bans sources
+      - name: Every action is pinned to a commit
+        run: python3 scripts/check_workflow_pins.py
 
   fmt:
     name: rustfmt
@@ -82,20 +84,33 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: cargo test -p rsx-cli --no-default-features
 
+  benchmark-scripts:
+    name: benchmark scripts
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: prefix-dev/setup-pixi@a0af7a228712d6121d37aba47adf55c1332c9c2e # v0.9.4
+        with:
+          cache: false
+          environments: benchmark
+          locked: false
+      - name: Test the scripts, and the numbers of the manual against the raw results
+        run: pixi run -e benchmark test-benchmarks
+
   msrv:
-    name: MSRV 1.88
+    name: MSRV 1.89
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          toolchain: "1.88.0"
+          toolchain: "1.89.0"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: msrv-1.88-${{ hashFiles('**/Cargo.lock') }}
+          key: msrv-1.89-${{ hashFiles('**/Cargo.lock') }}
       - name: Test on the workspace MSRV
         run: cargo test -p rsxcore -p rsx-cli

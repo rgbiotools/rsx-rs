@@ -9,6 +9,7 @@
 //! counts, so a caller that already staged counts for one can evaluate the
 //! other without re-reading the marker table.
 
+use rgsafemath_core::{ln_certified, ln1p_certified};
 #[cfg(feature = "cuda")]
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -43,9 +44,9 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         struct BetaPrior bayes_null;
     };
 
-    // The functions from here to rsx_log_beta_binomial, and rsx_log1p_gap to
-    // rsx_log_hypergeometric below, follow `special.rs` term by term. Their constants are
-    // written in front of this source.
+    // The functions from here to rsx_log_beta_binomial, and rsx_deviance to rsx_is_likelier
+    // below, follow `special.rs` term by term. Their constants are written in front of this
+    // source.
     __device__ double rsx_stirling_correction(double x) {
         const double terms[] = RSX_STIRLING;
         double t = 1.0 / (x * x);
@@ -56,6 +57,16 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         return sum / x;
     }
 
+    __device__ double rsx_log1p_gap(double m) {
+        double s = m / (2.0 + m);
+        double square = s * s;
+        double series = 0.0;
+        for (int k = RSX_ATANH_TERMS - 1; k >= 0; --k) {
+            series = series * square + 1.0 / (2 * k + 3);
+        }
+        return s * (m - 2.0 * square * series);
+    }
+
     __device__ double rsx_ln_rising(double a, double k) {
         if (a < RSX_STIRLING_FROM) return lgamma(a + k) - lgamma(a);
         return k * (log(a + k) - 1.0)
@@ -63,11 +74,38 @@ const CUDA_KERNEL_SOURCE: &str = r#"
              + (rsx_stirling_correction(a + k) - rsx_stirling_correction(a));
     }
 
+    __device__ double rsx_ln_rising_ratio(double a, double s, double k) {
+        if (k > s) {
+            double other = s;
+            s = k;
+            k = other;
+        }
+        if (k == 0.0) return 0.0;
+        if (a < RSX_STIRLING_FROM) return rsx_ln_rising(a, k) - rsx_ln_rising(a + s, k);
+        double whole = fmin(a + s, RSX_MAX);
+        double logs = k <= a
+            ? (whole - 0.5) * rsx_log1p_gap(k / whole)
+                - (a - 0.5) * rsx_log1p_gap(k / a)
+                - 0.5 * (k / a) * (s / whole)
+            : (a - 0.5) * log1p(k / a) - (whole - 0.5) * log1p(k / whole);
+        double corrections = (rsx_stirling_correction(a + k) - rsx_stirling_correction(a))
+            - (rsx_stirling_correction(whole + k) - rsx_stirling_correction(whole));
+        return -k * log1p(s / (a + k)) + logs + corrections;
+    }
+
     __device__ double rsx_log_beta_binomial(
         double k, double n, double alpha, double beta
     ) {
-        return rsx_ln_rising(alpha, k) + rsx_ln_rising(beta, n - k)
-             - rsx_ln_rising(alpha + beta, n);
+        double rest = n - k;
+        if (alpha < beta) {
+            double other = alpha;
+            alpha = beta;
+            beta = other;
+            other = k;
+            k = rest;
+            rest = other;
+        }
+        return rsx_ln_rising_ratio(alpha, beta, k) + rsx_ln_rising_ratio(beta, alpha + k, rest);
     }
 
     __device__ double rsx_log_prevalence_marginal(
@@ -174,16 +212,6 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         }
     }
 
-    __device__ double rsx_log1p_gap(double m) {
-        double s = m / (2.0 + m);
-        double square = s * s;
-        double series = 0.0;
-        for (int k = RSX_ATANH_TERMS - 1; k >= 0; --k) {
-            series = series * square + 1.0 / (2 * k + 3);
-        }
-        return s * (m - 2.0 * square * series);
-    }
-
     __device__ double rsx_deviance(double o, double e, double gap) {
         if (o == 0.0) return e;
         double m = gap / o;
@@ -201,7 +229,9 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         unsigned long long a, unsigned long long b,
         unsigned long long c, unsigned long long d
     ) {
-        double n = (double)(a + b + c + d);
+        unsigned long long total = a + b + c + d;
+        if (total == 0ull) return 0.0;
+        double n = (double)total;
         unsigned long long ad = a * d;
         unsigned long long bc = b * c;
         double size = (double)(ad > bc ? ad - bc : bc - ad) / n;
@@ -226,6 +256,61 @@ const CUDA_KERNEL_SOURCE: &str = r#"
                  + rsx_deviance(cells[cell], expected, gaps[cell]);
         }
         return sum;
+    }
+
+    // A number as the sum of a large and a small part. The intrinsics keep each product and
+    // each sum below one rounded operation. Plain operators can become one fused operation,
+    // and then the small part is the error of another number.
+    struct RsxPair {
+        double large;
+        double small;
+    };
+
+    __device__ struct RsxPair rsx_pair_sum(double large, double small) {
+        struct RsxPair sum;
+        sum.large = __dadd_rn(large, small);
+        sum.small = __dadd_rn(small, -__dadd_rn(sum.large, -large));
+        return sum;
+    }
+
+    __device__ struct RsxPair rsx_exact_product(double x, double y) {
+        struct RsxPair product;
+        product.large = __dmul_rn(x, y);
+        product.small = fma(x, y, -product.large);
+        return product;
+    }
+
+    __device__ struct RsxPair rsx_multiply(struct RsxPair x, struct RsxPair y) {
+        struct RsxPair product = rsx_exact_product(x.large, y.large);
+        return rsx_pair_sum(
+            product.large, product.small + (x.large * y.small + x.small * y.large)
+        );
+    }
+
+    __device__ struct RsxPair rsx_divide(struct RsxPair x, struct RsxPair y) {
+        double quotient = x.large / y.large;
+        double rest = fma(-quotient, y.large, x.large) + (x.small - quotient * y.small);
+        return rsx_pair_sum(quotient, rest / y.large);
+    }
+
+    __device__ bool rsx_is_likelier(
+        unsigned long long grow1, unsigned long long grow2,
+        unsigned long long shrink1, unsigned long long shrink2,
+        unsigned long long steps
+    ) {
+        unsigned long long grown1 = grow1 + steps;
+        unsigned long long grown2 = grow2 + steps;
+        if ((grown1 == shrink1 && grown2 == shrink2)
+            || (grown1 == shrink2 && grown2 == shrink1)) return false;
+        struct RsxPair ratio = {1.0, 0.0};
+        for (unsigned long long step = 0ull; step < steps; ++step) {
+            struct RsxPair above =
+                rsx_exact_product((double)(shrink1 - step), (double)(shrink2 - step));
+            struct RsxPair below =
+                rsx_exact_product((double)(grow1 + step + 1ull), (double)(grow2 + step + 1ull));
+            ratio = rsx_divide(rsx_multiply(ratio, above), below);
+        }
+        return (ratio.large - 1.0) + ratio.small > RSX_TIE;
     }
 
     // Two-sided Fisher by the probability method: sum the hypergeometric
@@ -266,11 +351,16 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         double sum = 1.0;
         double lost = 0.0;
         for (int side = 0; side < 2; ++side) {
-            double grow1 = side == 0 ? (double)a : (double)b;
-            double grow2 = side == 0 ? (double)d : (double)c;
-            double shrink1 = side == 0 ? (double)b : (double)a;
-            double shrink2 = side == 0 ? (double)c : (double)d;
+            unsigned long long growing1 = side == 0 ? a : b;
+            unsigned long long growing2 = side == 0 ? d : c;
+            unsigned long long shrinking1 = side == 0 ? b : a;
+            unsigned long long shrinking2 = side == 0 ? c : d;
+            double grow1 = (double)growing1;
+            double grow2 = (double)growing2;
+            double shrink1 = (double)shrinking1;
+            double shrink2 = (double)shrinking2;
             double relative = 1.0;
+            double steps = 0.0;
             while (shrink1 > 0.0 && shrink2 > 0.0) {
                 grow1 += 1.0;
                 grow2 += 1.0;
@@ -278,7 +368,14 @@ const CUDA_KERNEL_SOURCE: &str = r#"
                 shrink1 -= 1.0;
                 shrink2 -= 1.0;
                 relative *= step;
-                if (relative <= 1.0 + 1.0e-9) {
+                steps += 1.0;
+                double excess = relative - 1.0;
+                bool counts_here = fabs(excess) <= RSX_STEP_ERROR * steps
+                    ? !rsx_is_likelier(
+                          growing1, growing2, shrinking1, shrinking2, (unsigned long long)steps
+                      )
+                    : excess < 0.0;
+                if (counts_here) {
                     double next = sum + relative;
                     double added = next - sum;
                     lost += (sum - (next - added)) + (relative - added);
@@ -382,14 +479,18 @@ const CUDA_KERNEL_SOURCE: &str = r#"
 /// Constants of the kernels, as binary64 numbers that `special.rs` uses as well.
 #[cfg(any(feature = "cuda", test))]
 fn cuda_constants() -> String {
-    use crate::special::{ATANH_TERMS, STIRLING, STIRLING_FROM};
+    use crate::special::{ATANH_TERMS, STEP_ERROR, STIRLING, STIRLING_FROM, TIE};
 
     let stirling = STIRLING.map(|term| format!("{term:?}")).join(", ");
     format!(
         "#define RSX_STIRLING {{{stirling}}}\n\
          #define RSX_STIRLING_FROM {STIRLING_FROM:?}\n\
          #define RSX_ATANH_TERMS {ATANH_TERMS}\n\
+         #define RSX_STEP_ERROR {STEP_ERROR:?}\n\
+         #define RSX_TIE {TIE:?}\n\
+         #define RSX_MAX {:?}\n\
          #define RSX_TAU {:?}\n",
+        f64::MAX,
         std::f64::consts::TAU
     )
 }
@@ -604,9 +705,10 @@ pub struct DeviceDirectionalModel {
 impl From<&crate::stats::DirectionalModel> for DeviceDirectionalModel {
     fn from(model: &crate::stats::DirectionalModel) -> Self {
         Self {
-            log_prior_odds: (model.linkage_prior / (1.0 - model.linkage_prior)).ln(),
-            log_group1_weight: model.group1_linked_weight.ln(),
-            log_group2_weight: (1.0 - model.group1_linked_weight).ln(),
+            log_prior_odds: ln_certified(model.linkage_prior)
+                - ln1p_certified(-model.linkage_prior),
+            log_group1_weight: ln_certified(model.group1_linked_weight),
+            log_group2_weight: ln1p_certified(-model.group1_linked_weight),
             posterior_linked: model.posterior.linked.into(),
             posterior_null: model.posterior.null.into(),
             bayes_group1: model.bayes_factor.alternative_group1.into(),
@@ -645,7 +747,7 @@ impl PValueBackend {
     }
 
     /// Stable token written into logs and profiles (`cpu` or `cuda`).
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Cpu => "cpu",
             Self::Cuda => "cuda",
@@ -1493,7 +1595,7 @@ impl GramAccumulator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::special::{ATANH_TERMS, STIRLING, STIRLING_FROM};
+    use crate::special::{ATANH_TERMS, STEP_ERROR, STIRLING, STIRLING_FROM, TIE};
 
     #[test]
     fn kernels_read_the_constants_of_the_host() {
@@ -1519,6 +1621,9 @@ mod tests {
         assert_eq!(numbers("RSX_STIRLING"), STIRLING);
         assert_eq!(numbers("RSX_STIRLING_FROM"), [STIRLING_FROM]);
         assert_eq!(numbers("RSX_ATANH_TERMS"), [ATANH_TERMS as f64]);
+        assert_eq!(numbers("RSX_STEP_ERROR"), [STEP_ERROR]);
+        assert_eq!(numbers("RSX_TIE"), [TIE]);
+        assert_eq!(numbers("RSX_MAX"), [f64::MAX]);
         assert_eq!(numbers("RSX_TAU"), [std::f64::consts::TAU]);
 
         let mut used = std::collections::HashSet::new();

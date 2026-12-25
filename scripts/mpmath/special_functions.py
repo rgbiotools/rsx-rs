@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Reference values and coefficients for rsxcore/src/special.rs.
+"""Reference values for the special functions of the tests in rsxcore/src/stats.rs, and the
+coefficients in rsxcore/src/special.rs.
 
     python special_functions.py coefficients
     python special_functions.py table > rsxcore/tests/data/special_functions.tsv
@@ -26,7 +27,6 @@ mp.mp.dps = 80
 LEAST = {
     "gamma_q": mpf(10) ** -300,
     "student_t": mpf(10) ** -16,
-    "student_tail": mpf(10) ** -300,
     "fisher": mpf(10) ** -16,
     "fisher_tie": mpf(10) ** -16,
 }
@@ -145,7 +145,6 @@ def fisher(a, c, t1, t2):
 FUNCTIONS = {
     "gamma_q": gamma_q,
     "student_t": student_t,
-    "student_tail": student_t,
     "log_beta": log_beta,
     "beta_binomial": beta_binomial,
     "beta_binomial_large": beta_binomial,
@@ -215,14 +214,9 @@ def far_grid():
     for df in low + [0.5, 0.562942715696088, 0.6109248875660883, 1, 1.5, 1.9, 3, 10, 35]:
         for t in far:
             yield "student_t", t, df
-            yield "student_tail", t, df
     for df in low:
         for t in (1e-200, 1e-9, 1e-3, 0.1, 0.5, 1, 1.5, 2, 3, 5, 8, 12, 20, 50, 1e3, 1e8):
             yield "student_t", t, df
-    # Tails that the p-value of a test cuts off at 1e-16
-    for df in (0.5, 1, 2, 3, 5, 10, 30, 39, 41, 105, 1000, 1e5, 1e10, 1e15, 1e18, 1e19, 1e22):
-        for t in (9, 12, 16, 20, 26, 30, 34, 37, 50, 100, 1e3, 1e5, 1e8, 1e12):
-            yield "student_tail", t, df
 
     # ln B itself is in range where the logarithm of one gamma function is not
     huge = [1e150, 9.542686930158714e236, 9.551533811169913e236, 1e250, 1e300]
@@ -236,9 +230,9 @@ def far_grid():
     giga = 10**9
     counts = ((4 * giga, 4 * giga), (8 * giga, 8 * giga), (0, 8 * giga), (1, 4 * giga))
     counts += ((3 * giga, 8 * giga), (2**32 - 1, 2**33 - 2), (3, 7))
-    for k, n in counts:
+    for case, (k, n) in enumerate(counts):
         for alpha in wide:
-            for beta in wide:
+            for beta in wide[:: 1 if case < 3 else 2]:
                 yield "beta_binomial_large", k, n, alpha, beta
 
     yield from (("bayes_factor", *case) for case in (
@@ -263,7 +257,8 @@ def far_grid():
         (2 * giga + 1, 2 * giga - 1, 4 * giga, 4 * giga),
         (2**31 + 1, 2**31 - 1, 2**32 - 1, 2**32 - 1),
         (2025900090, 2027970689, 4051710167, 4055851271), (30, 20, 50, 50), (10, 30, 30, 50),
-        (3, 1, 6, 6), (7, 2, 9, 12), (2 * giga + 90000, 2 * giga, 4 * giga, 4 * giga),
+        (3, 1, 6, 6), (4, 21, 14, 55), (7, 2, 9, 12),
+        (2 * giga + 90000, 2 * giga, 4 * giga, 4 * giga),
     ))  # fmt: skip
 
 
@@ -298,7 +293,6 @@ def drawn(count):
     # above stay the same
     far = random.Random(20261226)
     for _ in range(count):
-        yield "student_tail", 10 ** far.uniform(0, 308), 10 ** far.uniform(-6, 1.6)
         yield "student_t", 10 ** far.uniform(-3, 308), 10 ** far.uniform(-6, 0)
         low, high = far.choice(((1, 307.9), (200, 307.9), (-300, 307.9)))
         yield "log_beta", 10 ** far.uniform(low, high), 10 ** far.uniform(low, high)
@@ -362,7 +356,7 @@ def write(rows):
 
 
 def coefficients():
-    """Coefficients that `special.rs` holds, as binary64 numbers."""
+    """The coefficients TEMME of `special.rs`, as binary64 numbers."""
     # eta^2 / 2 = lambda - 1 - ln(lambda) gives lambda' (lambda - 1) = lambda eta
     count = 26
     lam = [Fraction(0), Fraction(1)]
@@ -374,17 +368,6 @@ def coefficients():
         quotient.append(-sum(lam[k + 1] * quotient[m - k] for k in range(1, m + 1)))
     print("TEMME, eta / (lambda - 1) in powers of eta:")
     print(*(f"    {float(value)!r}," for value in quotient), sep="\n")
-
-    # (sinh z / z)^(-1/2) in powers of z^2
-    root = [Fraction(1)]
-    for m in range(1, 9):
-        parts = (
-            (Fraction(-k, 2) - (m - k)) * root[m - k] / math.factorial(2 * k + 1)
-            for k in range(1, m + 1)
-        )
-        root.append(sum(parts) / m)
-    print("SINH_ROOT:")
-    print(*(f"    {float(value)!r}," for value in root[1:]), sep="\n")
 
 
 if __name__ == "__main__":

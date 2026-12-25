@@ -498,9 +498,9 @@ Recent validation runs:
   examples and complexity check.
 - =pixi run python sympy/tucker_covariance_proof.py=: passed streaming
   Gram/SVD equivalence on a sparse matrix.
-- Remote =cargo test --workspace= on =elja=: 60 core unit tests, 11 pipeline
+- =cargo test --workspace= on the cluster: 60 core unit tests, 11 pipeline
   integration tests, and 13 precision tests passed.
-- Remote =pixi run -e python test-python= on =elja=: 18 Python binding tests
+- =pixi run -e python test-python= on the cluster: 18 Python binding tests
   passed after a release extension build.
 
 ** Python binding feature evidence
@@ -707,7 +707,9 @@ The chi-squared p-value for df=1 simplifies exactly to
 
 This replaces the full regularized gamma function (statrs crate, 562 ns)
 with a single =libm::erfc= call (108 ns). The CUDA kernels call the device
-=erfc= for the same reason.
+=erfc= for the same reason. The CPU path takes the scaled function =erfcx= and an
+exponential from =rgsafemath-core=, whose results have the same bits on every
+platform.
 
 ** mmap I/O (zero-copy file access)
 
@@ -799,71 +801,126 @@ FASTQ ingestion and 2×20k×16 table merge), with 100% bit-exact output parity:
 | =rsx dosage= | Norm + Welch /t/ + Mann–Whitney + 2:1 BF | *125.71 ms* | Quasi-Poisson overdispersion |
 | =rsx alleles= | 2-bit pigeonhole Hamming-1 + Fisher | *169.13 ms* | Exact XOR/popcount gametologs |
 
-* v0.4.0 HPC Wave & Novel Algorithm Benchmarks
+* When a GPU helps
 
-Measured in =--release= via =cargo run --release -p rsxcore --example benchmark_hpc_wave=
-on a synthetic 60,000-marker × 64-sample RAD-seq panel (plus 16×20k gzipped
-FASTQ ingestion and 2×20k×16 table merge), with 100% bit-exact output parity:
+/Do I need a GPU for my panel?/ For one run of a command, no. The marker table of
+the frog /Rana berlandieri/ has 334,411 loci. One =rsx signif= on it took 0.29 s on
+the CPU of a computer with an A100, and 1.49 s with =--backend cuda=. On a workstation
+with an RTX 5070 it was 0.157 s and 0.723 s. The files were the same to the last byte.
+The start of the GPU and the compilation of its program take longer than all the tests of
+the table.
 
-** HPC kernel speedups (v0.4.0 vs v0.3.1 baseline)
+The GPU gains only when one process sends it one large batch after the other. We
+measured such batches for 48 individuals, five times each, on 29 July 2026:
 
-| Benchmark | v0.3.1 baseline | v0.4.0 optimized | Speedup |
-|-----------+-----------------+------------------+---------|
-| =kmer_hash (100k, k25)= | 4,744.46 ms | *33.94 ms* | *139.8x* |
-| =unpack_2bit (500k)= | 267.44 ms | *24.76 ms* | *10.8x* |
-| =triage (60k x 64)= | 143.32 ms | *27.78 ms* | *5.16x* |
-| =merge (2x 20k x 16)= | 308.13 ms | *124.41 ms* | *2.48x* |
-| =depth (60k x 64)= | 50.01 ms | *21.76 ms* | *2.30x* |
-| =signif (60k x 64)= | 56.64 ms | *27.60 ms* | *2.05x* |
-| =distrib (60k x 64)= | 45.61 ms | *23.68 ms* | *1.93x* |
-| =process (16x20k gz)= | 371.59 ms | *162.73 ms* | *2.28x* |
-| =pca (60k x 64)= | 125.94 ms | *78.83 ms* | *1.60x* |
-| =freq (60k x 64)= | 37.88 ms | *26.87 ms* | *1.41x* |
+#+begin_export rst
+.. figure:: /_static/figures/cuda_speedup.svg
+   :alt: Speedup of a GPU call over one CPU core for five calculations, against the number of markers in the batch
+   :width: 100%
+   :align: center
 
-** Novel analytical subcommands (60,000 markers × 64 samples, =--release=)
+   How many times faster the whole GPU call is than one CPU core that works out every
+   marker anew. At 1,000 markers, both GPUs are slower for the chi-squared test. At
+   100,000 markers, the A100 is 15.10 times as fast and the RTX 5070 9.80 times.
+#+end_export
 
-| Command | Workload | Wall time | Verified signal |
-|---------+----------+-----------+-----------------|
-| =rsx sexcheck= | 3-component EM + per-sample LLR | *43.89 ms* | =system=XY=, 300/300 markers |
-| =rsx cmh= | 4-stratum CMH + Breslow–Day | *72.70 ms* | Multi-mask bitset popcount |
-| =rsx discover= | Popmap-free bitset LD clustering | *78.15 ms* | 300/300 cluster, exact 32 vs 32 |
-| =rsx assoc= | Streaming 3-PC PCA + Rao score | *87.00 ms* | IRLS null once + \(O(\text{nnz}\cdot p)\) |
-| =rsx windows= | 60k mapped markers (ACAT + Kadane) | *120.37 ms* | Exact 1 planted SDR peak |
-| =rsx dosage= | Norm + Welch /t/ + Mann–Whitney + 2:1 BF | *125.71 ms* | Quasi-Poisson overdispersion |
-| =rsx alleles= | 2-bit pigeonhole Hamming-1 + Fisher | *169.13 ms* | Exact XOR/popcount gametologs |
+A GPU call has three stages: copy two counts for each marker to the GPU, calculate, and
+copy the /p/-values back. For the chi-squared test of 50 million markers, the A100 calculates
+for 2.4 ms and copies for 66.3 ms, of 68.8 ms in total. A GPU that calculates faster would
+change nothing there. The exact test of Fisher has far more to calculate for the same two
+counts, so there the A100 is 487 times as fast as the CPU of the figure.
 
-* v0.4.0 HPC Wave & Novel Algorithm Benchmarks
+#+begin_export rst
+.. figure:: /_static/figures/cuda_stages.svg
+   :alt: Time of the stages of a chi-squared GPU call for one marker, on an A100 and an RTX 5070
+   :width: 100%
+   :align: center
 
-Measured in =--release= via =cargo run --release -p rsxcore --example benchmark_hpc_wave=
-on a synthetic 60,000-marker × 64-sample RAD-seq panel (plus 16×20k gzipped
-FASTQ ingestion and 2×20k×16 table merge), with 100% bit-exact output parity:
+   Where the time goes for one marker of a chi-squared batch. The A100 calculates faster,
+   the RTX 5070 has the faster connection to its computer.
 
-** HPC kernel speedups (v0.4.0 vs v0.3.1 baseline)
+.. figure:: /_static/figures/cuda_timing.svg
+   :alt: Elapsed time of the chi-squared test on one CPU core and as a GPU call, against the number of markers
+   :width: 100%
+   :align: center
 
-| Benchmark | v0.3.1 baseline | v0.4.0 optimized | Speedup |
-|-----------+-----------------+------------------+---------|
-| =kmer_hash (100k, k25)= | 4,744.46 ms | *33.94 ms* | *139.8x* |
-| =unpack_2bit (500k)= | 267.44 ms | *24.76 ms* | *10.8x* |
-| =triage (60k x 64)= | 143.32 ms | *27.78 ms* | *5.16x* |
-| =merge (2x 20k x 16)= | 308.13 ms | *124.41 ms* | *2.48x* |
-| =depth (60k x 64)= | 50.01 ms | *21.76 ms* | *2.30x* |
-| =signif (60k x 64)= | 56.64 ms | *27.60 ms* | *2.05x* |
-| =distrib (60k x 64)= | 45.61 ms | *23.68 ms* | *1.93x* |
-| =process (16x20k gz)= | 371.59 ms | *162.73 ms* | *2.28x* |
-| =pca (60k x 64)= | 125.94 ms | *78.83 ms* | *1.60x* |
-| =freq (60k x 64)= | 37.88 ms | *26.87 ms* | *1.41x* |
+   Elapsed time of the same batches. The two computers have different CPUs, so compare the
+   lines within a panel.
+#+end_export
 
-** Novel analytical subcommands (60,000 markers × 64 samples, =--release=)
+The CPU of the figures runs =rsx= as it was on that day, version 0.2.7. Two things make a CPU
+core faster today, both since version 0.3.0:
 
-| Command | Workload | Wall time | Verified signal |
-|---------+----------+-----------+-----------------|
-| =rsx sexcheck= | 3-component EM + per-sample LLR | *43.89 ms* | =system=XY=, 300/300 markers |
-| =rsx cmh= | 4-stratum CMH + Breslow–Day | *72.70 ms* | Multi-mask bitset popcount |
-| =rsx discover= | Popmap-free bitset LD clustering | *78.15 ms* | 300/300 cluster, exact 32 vs 32 |
-| =rsx assoc= | Streaming 3-PC PCA + Rao score | *87.00 ms* | IRLS null once + \(O(\text{nnz}\cdot p)\) |
-| =rsx windows= | 60k mapped markers (ACAT + Kadane) | *120.37 ms* | Exact 1 planted SDR peak |
-| =rsx dosage= | Norm + Welch /t/ + Mann–Whitney + 2:1 BF | *125.71 ms* | Quasi-Poisson overdispersion |
-| =rsx alleles= | 2-bit pigeonhole Hamming-1 + Fisher | *169.13 ms* | Exact XOR/popcount gametologs |
+- =rsx= works out each pair of counts once and looks the result up for every other marker with
+  the same counts. With 24 males and 24 females there are only \(25 \cdot 25 = 625\) pairs,
+  however many markers the table has.
+- The test of Fisher needs the logarithms of many factorials. They come from a table now. On the
+  same core this alone makes the test about six times as fast, 12 s in place of 75 s for 50 million
+  markers.
+
+So for 50 million markers, the core has caught up:
+
+| Test | July 2026, next to the A100 | Today, every marker anew | Today, as in a command | A100 | RTX 5070 |
+|------+-----------------------------+--------------------------+------------------------+------+----------|
+| Chi-squared | 1.780 s | 1.546 s | 0.188 s | 0.069 s | 0.057 s |
+| G-test | 7.438 s | 6.439 s | 0.200 s | 0.072 s | 0.094 s |
+| Fisher | 142.852 s | 11.875 s | 0.203 s | 0.294 s | 2.986 s |
+
+The first three columns are one core each. The first is the CPU in the computer of the A100, and
+the speedups of that GPU in the figures refer to it. The other two are a Xeon Gold 6248R, medians
+of five rounds. It sits next to neither GPU, so read the table for its large differences: with the
+code of a command, the A100 is about 3 times as fast as one core for the chi-squared test, not 26
+times, and for the test of Fisher the core is faster than both GPUs.
+
+So a GPU helps in these cases:
+
+- You run many large batches in one process of your own, such as the test of 50 million
+  markers again and again. It then saves a tenth of a second for each batch.
+- Your groups are large. Above 250,000 pairs of counts, which is about 500 individuals in
+  each group, the CPU works out every marker anew. With the times of the table, the A100 is then
+  22 times as fast as one core for the chi-squared test, 89 times for the G-test and 40 times for
+  the test of Fisher. These are times for 48 individuals. In larger groups the test of Fisher has
+  more to add up, on the CPU and on the GPU, and we have not measured it there.
+- You add up the products for a PCA of millions of markers. They have no table to look up. But
+  =rsx pca= adds whole numbers and skips the zeros, which the CPU of the figure does not. For two
+  million markers and 48 individuals:
+
+  | Calculation | One individual in four has reads | Nearly all have reads |
+  |-------------+----------------------------------+-----------------------|
+  | One core, as in the figure | 1.701 s | 1.726 s |
+  | One core, as in =rsx pca= | 0.258 s | 1.046 s |
+  | A100 | not measured | 0.059 s |
+  | RTX 5070 | not measured | 0.098 s |
+
+  When nearly all have reads, the A100 is 18 times as fast as one core of =rsx pca=, and the
+  RTX 5070 11 times. The GPUs multiply the zeros like any other number, so a table with many
+  zeros gains far less from them. =rsx pca= also shares the work among its threads. Set the gain
+  against the number of your cores: the whole sum takes one core about a second.
+
+In every other case take the CPU, the default. To test shuffled sex labels does not need a GPU
+either: each shuffle has the same pairs of counts.
+
+The measurements are in =benchmarks/results=: =cuda_coverage_a100.csv= and
+=cuda_coverage_rtx5070.csv= with every repetition, =cuda_coverage_summary.tsv= with the
+medians, and =cpu_one_core.csv= with the times of the Xeon. This measures again and draws the
+figures into a folder of their own:
+
+#+begin_src bash
+cargo run --release -p rsxcore --features cuda --example benchmark_cuda_coverage -- \
+  1000,10000,100000,1000000,10000000,50000000 48 5 > cuda.csv
+pixi run -e benchmark python benchmarks/plot_cuda_benchmarks.py --input cuda.csv \
+  --summary cuda-medians.csv --output cuda-figures
+for kernel in chisq gtest fisher; do
+  cargo run --release -p rsxcore --example benchmark_cpu_dispatch -- 50000000 $kernel 5
+done
+for kernel in gram sparse-gram; do
+  cargo run --release -p rsxcore --example benchmark_cpu_dispatch -- 2000000 $kernel 5
+done
+#+end_src
+
+=cuda.csv= has two times for one core. =cpu_s= works out every marker anew, with the code of today,
+and the figures use it. So the speedups for the test of Fisher come out lower than ours. =cpu_rsx_s=
+is the code of a command, and it tells whether a GPU would make the command faster.
 
 * Golden file compatibility
 

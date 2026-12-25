@@ -3,9 +3,18 @@
 
 //! Statistical functions: chi-squared test with Yates correction,
 //! Bonferroni multiple testing correction, and group bias.
+//!
+//! The elementary and special functions come from [`rgsafemath_core`], and sums run in
+//! [`crate::eft::Sum2`], so that a statistic has the same bits on every platform.
 
 use crate::special;
 use std::fmt;
+
+use rgsafemath_core::{
+    erfc_certified, erfcx_certified, exp_certified, half_minus_atan_over_pi, ln_certified,
+    ln1p_certified, log_add_exp_certified, normal_sf_certified, sincospi_certified,
+    solve_quadratic_real, student_t_sf_certified, welford_stats,
+};
 
 /// Format a float like C++ operator<< default: %g with 6 significant digits.
 /// This matches the C++ radsex output format exactly.
@@ -14,26 +23,32 @@ pub struct Cg(pub f64);
 impl fmt::Display for Cg {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let val = self.0;
-        // Six digits, correctly rounded, over the whole range of the type. As in C, the exponent
-        // after rounding decides about the notation
-        let scientific = format!("{val:.5e}");
-        let Some((mantissa, exp)) = scientific.split_once('e') else {
-            return write!(f, "{val}"); // infinite or not a number
-        };
-        let exp: i32 = exp.parse().map_err(|_| fmt::Error)?;
-        let trim = |digits: &str| -> String {
-            match digits.contains('.') {
-                true => digits.trim_end_matches('0').trim_end_matches('.').into(),
-                false => digits.into(),
-            }
-        };
         if val == 0.0 {
-            write!(f, "0")
-        } else if (-4..6).contains(&exp) {
-            write!(f, "{}", trim(&format!("{val:.*}", (5 - exp) as usize)))
-        } else {
-            write!(f, "{}e{exp:+03}", trim(mantissa))
+            return write!(f, "0");
         }
+        // The conversion to six digits gives the exponent, because rounding can
+        // raise it. Dividing by a power of ten would fail below 1e-307, where
+        // that power is no normal number.
+        let scientific = format!("{val:.5e}");
+        let Some((mantissa, exponent)) = scientific.split_once('e') else {
+            return write!(f, "{val}"); // NaN or infinite
+        };
+        let exponent: i32 = exponent.parse().map_err(|_| fmt::Error)?;
+        if (-4..6).contains(&exponent) {
+            let precision = (5 - exponent) as usize;
+            write!(f, "{}", trim_zeros(&format!("{val:.precision$}")))
+        } else {
+            write!(f, "{}e{exponent:+03}", trim_zeros(mantissa))
+        }
+    }
+}
+
+/// `number` without the zeros that end its decimal places.
+fn trim_zeros(number: &str) -> &str {
+    if number.contains('.') {
+        number.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        number
     }
 }
 
@@ -84,73 +99,42 @@ pub fn chi_squared_yates(
 /// so the p-value is:
 ///   p = 1 - P(chi2) = erfc(sqrt(chi2/2))
 ///
-/// This replaces the full regularized gamma function with a single
-/// libm erfc call. Derived via SymPy::
+/// This replaces the full regularized gamma function. Derived via SymPy::
 ///
 ///   gamma(1/2, x) = sqrt(pi) * erf(sqrt(x))
 ///   Gamma(1/2) = sqrt(pi)
 ///   P(1/2, x) = erf(sqrt(x))
 ///   p = erfc(sqrt(chi2/2))
+///
+/// In the tail, erfc multiplies the rounding error of the square root by chi2. The
+/// value is therefore formed as `erfcx(sqrt(q)) * exp(-q)` with `q = chi2 / 2` and
+/// `erfcx(t) = exp(t^2) * erfc(t)`: the exponential takes `q` itself, and the error
+/// stays at about two units in the last place.
 pub fn chi_squared_p(chi_sq: f64) -> f64 {
     if chi_sq.is_nan() || chi_sq <= 0.0 {
         return 1.0;
     }
-    fast_erfc((chi_sq / 2.0).sqrt()).min(1.0)
+    let half = chi_sq / 2.0;
+    (erfcx_certified(half.sqrt()) * exp_certified(-half)).min(1.0)
 }
 
-/// erfc(t) via libm. Every p-value rsx reports comes through here, on the CPU
-/// and on the device, where the CUDA kernels call the device erfc.
-#[inline]
-fn fast_erfc(t: f64) -> f64 {
-    libm::erfc(t)
-}
-
-/// erfc(t) for t >= 0 from a panelled minimax table, without libm.
+/// erfc(t) for t >= 0, cut off where rsx tells p-values no longer apart.
 ///
-/// [0, 6) is cut into 24 panels of width 1/4 and each panel carries a degree-14
-/// fit in the centred variable u = t - c, so |u| <= 1/8 and every monomial the
-/// Horner loop touches stays O(1). That is what keeps the evaluation error near
-/// the approximation error; a single wide fit in the raw variable does not,
-/// because its intermediates run to 6^40.
-///
-/// fpminimax bounds the fitted polynomials at 1.1e-16 relative for t < 4.75;
-/// evaluating a degree-14 Horner adds a few ulp, and the measured figure
-/// against libm is 4.4e-16. Past t = 4.75 it grows to 2.8e-15 by t = 6, where
-/// erfc is already under the 1e-16 floor rsx reports p-values at, and past
-/// t = 6 the table returns 0 because what it drops is smaller than that floor.
-/// `scripts/sollya/erfc_panels.sollya` generates the table and prints the
-/// fitted bound per panel; `tests/test_precision.rs` measures the evaluated
-/// error, which is the number that matters and is never the one the generator
-/// reports.
-///
-/// Provided for callers that cannot rely on the platform erfc. `chi_squared_p`
-/// uses libm, which is faster on the hosts we benchmark.
+/// Returns 1 for `t <= 0`, because the argument is `sqrt(chi2 / 2)`, and 0 from
+/// `t = 6` on, where erfc is below the floor of 1e-16 at which rsx reports p-values.
+/// NaN stays NaN. In between it is [`rgsafemath_core::erfc_certified`], and
+/// `tests/test_precision.rs` measures the error.
 #[must_use]
 pub fn erfc_panelled(t: f64) -> f64 {
-    use crate::erfc_panels::{ERFC_DEGREE, ERFC_PANEL_COEFFS, ERFC_PANEL_WIDTH, ERFC_PANELS};
-
-    // The generated table and its declared degree must agree.
-    debug_assert_eq!(ERFC_PANEL_COEFFS[0].len(), ERFC_DEGREE + 1);
-
     if t.is_nan() {
-        return f64::NAN;
+        f64::NAN
+    } else if t <= 0.0 {
+        1.0
+    } else if t >= 6.0 {
+        0.0
+    } else {
+        erfc_certified(t)
     }
-    if t <= 0.0 {
-        // erfc(0) = 1, and the caller never passes a negative argument because
-        // t is sqrt(chi2/2).
-        return 1.0;
-    }
-    if t >= ERFC_PANEL_WIDTH * ERFC_PANELS as f64 {
-        return 0.0;
-    }
-    let panel = (t / ERFC_PANEL_WIDTH) as usize;
-    let centre = (panel as f64 + 0.5) * ERFC_PANEL_WIDTH;
-    let u = t - centre;
-    let mut acc = 0.0f64;
-    for &bits in ERFC_PANEL_COEFFS[panel].iter().rev() {
-        acc = acc.mul_add(u, f64::from_bits(bits));
-    }
-    acc
 }
 
 /// Compute p-value of association with group using chi-squared test
@@ -237,7 +221,7 @@ pub fn g_test(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     let d = d_u as f64;
     let n = (u64::from(total_g1) + u64::from(total_g2)) as f64;
 
-    let mut g = 0.0f64;
+    let mut g = crate::eft::Sum2::new();
     let expected = |_obs: f64, col_total: f64, row_total: f64| -> f64 { row_total * col_total / n };
 
     let row1 = a + c;
@@ -254,11 +238,11 @@ pub fn g_test(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
         if obs > 0.0 {
             let exp = expected(obs, ct, rt);
             if exp > 0.0 {
-                g += obs * (obs / exp).ln();
+                g.add_prod(obs, ln_certified(obs / exp));
             }
         }
     }
-    g *= 2.0;
+    let g = 2.0 * g.value();
 
     // P-value: same chi-squared CDF with df=1
     if g.is_nan() || g <= 0.0 {
@@ -271,15 +255,19 @@ pub fn g_test(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
 /// Fisher's exact test for a 2×2 table (**two-sided**, probability method).
 ///
 /// Sums hypergeometric probabilities of all tables with probability less than
-/// or equal to the observed table (within a relative tolerance of 1e-9). This
-/// matches the common two-sided definition used by R `fisher.test` /
-/// SciPy `fisher_exact(..., alternative="two-sided")` density method — **not**
-/// a one-sided greater/less tail.
+/// or equal to the observed table. This matches the common two-sided definition
+/// used by R `fisher.test` / SciPy `fisher_exact(..., alternative="two-sided")`
+/// density method — **not** a one-sided greater/less tail.
 ///
 /// The probabilities of the other tables follow from that of the observed one by the ratio of
 /// two neighbours, outwards on each side until the rest no longer counts. The number of steps
 /// thus grows with the standard deviation of the count and not with the group sizes. The
 /// largest relative error found is 5e-14, with groups of up to 4e9.
+///
+/// Where rounding could hide which of two tables is more likely, the cells decide in twice the
+/// precision. A table that is more likely than the observed one by less than one part in 10^24
+/// counts as equally likely. R and SciPy put that limit at one part in 10^7 and 10^14, so with
+/// large groups they can add a table that is more likely than the observed one.
 ///
 /// Returns `1.0` (clamped floor `1e-16` applied only for tiny tails) when the
 /// input is not a valid contingency table (`n_g* > total_g*`).
@@ -292,7 +280,7 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     };
     let [a, b, c, d] = [n_g1, b, n_g2, d].map(u64::from);
 
-    let observed = special::ln_hypergeometric(a, b, c, d).exp();
+    let observed = exp_certified(special::ln_hypergeometric(a, b, c, d));
     // No table of the sum is more likely than the observed one
     let tables = 1 + b.min(c) + a.min(d);
     if observed * tables as f64 <= 1e-16 {
@@ -305,6 +293,7 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
         let [mut grow1, mut grow2] = grow.map(|cell| cell as f64);
         let [mut shrink1, mut shrink2] = shrink.map(|cell| cell as f64);
         let mut relative = 1.0;
+        let mut steps = 0.0;
         while shrink1 > 0.0 && shrink2 > 0.0 {
             grow1 += 1.0;
             grow2 += 1.0;
@@ -312,7 +301,14 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
             shrink1 -= 1.0;
             shrink2 -= 1.0;
             relative *= step;
-            if relative <= 1.0 + 1e-9 {
+            steps += 1.0;
+            let excess = relative - 1.0;
+            let counts = if excess.abs() <= special::STEP_ERROR * steps {
+                !special::is_likelier(grow, shrink, steps as u64)
+            } else {
+                excess < 0.0
+            };
+            if counts {
                 sum.add(relative);
                 // The steps get smaller, so a geometric series bounds the rest
                 if step < 1.0 && relative < 1e-17 * (1.0 - step) {
@@ -332,10 +328,19 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
 /// Apply Benjamini-Hochberg FDR correction to a vector of p-values.
 /// Returns adjusted p-values (q-values). Controls FDR at the given level.
 pub fn benjamini_hochberg(p_values: &[f64]) -> Vec<f64> {
+    benjamini_hochberg_among(p_values, 0)
+}
+
+/// [`benjamini_hochberg`] for p-values that were chosen from `n_tests` tests.
+///
+/// The p-values of the other tests count as 1. The adjusted p-values are those of all tests
+/// together when the chosen ones are the smallest, and too large when they are not.
+pub fn benjamini_hochberg_among(p_values: &[f64], n_tests: u64) -> Vec<f64> {
     let m = p_values.len();
     if m == 0 {
         return Vec::new();
     }
+    let tests = n_tests.max(m as u64) as f64;
 
     // Sort indices by p-value
     let mut indices: Vec<usize> = (0..m).collect();
@@ -346,7 +351,7 @@ pub fn benjamini_hochberg(p_values: &[f64]) -> Vec<f64> {
 
     for (rank_rev, &idx) in indices.iter().rev().enumerate() {
         let rank = m - rank_rev; // 1-based rank from sorted order
-        let adjusted = p_values[idx] * m as f64 / rank as f64;
+        let adjusted = p_values[idx] * tests / rank as f64;
         cummin = cummin.min(adjusted);
         q_values[idx] = cummin.min(1.0);
     }
@@ -360,10 +365,17 @@ pub fn benjamini_hochberg(p_values: &[f64]) -> Vec<f64> {
 /// that value. Entries with zero weight do not belong to the testing universe
 /// and receive an adjusted p-value of one.
 pub fn benjamini_hochberg_weighted(p_values: &[(f64, u64)]) -> Vec<f64> {
+    benjamini_hochberg_weighted_among(p_values, 0)
+}
+
+/// [`benjamini_hochberg_weighted`] for p-values that were chosen from `n_tests` tests, as in
+/// [`benjamini_hochberg_among`].
+pub fn benjamini_hochberg_weighted_among(p_values: &[(f64, u64)], n_tests: u64) -> Vec<f64> {
     let total_weight: u64 = p_values.iter().map(|(_, weight)| weight).sum();
     if total_weight == 0 {
         return vec![1.0; p_values.len()];
     }
+    let tests = n_tests.max(total_weight) as f64;
 
     let mut indices: Vec<usize> = p_values
         .iter()
@@ -382,7 +394,7 @@ pub fn benjamini_hochberg_weighted(p_values: &[(f64, u64)]) -> Vec<f64> {
     let mut q_values = vec![1.0; p_values.len()];
     let mut cummin = f64::INFINITY;
     for &index in indices.iter().rev() {
-        let adjusted = p_values[index].0 * total_weight as f64 / rank_end[index] as f64;
+        let adjusted = p_values[index].0 * tests / rank_end[index] as f64;
         cummin = cummin.min(adjusted);
         q_values[index] = cummin.min(1.0);
     }
@@ -594,32 +606,31 @@ pub(crate) fn bayes_factor_2x2_with_validated_model(
     debug_assert!(n_g1 <= total_g1);
     debug_assert!(n_g2 <= total_g2);
 
-    let log_h1 = log_beta_binom_with_prior(
+    let log_group1 = log_beta_binom_with_prior(
         u64::from(n_g1),
         u64::from(total_g1),
         model.alternative_group1,
-    ) + log_beta_binom_with_prior(
+    );
+    let log_group2 = log_beta_binom_with_prior(
         u64::from(n_g2),
         u64::from(total_g2),
         model.alternative_group2,
     );
-
-    let log_h0 = log_beta_binom_with_prior(
+    let log_shared = log_beta_binom_with_prior(
         u64::from(n_g1) + u64::from(n_g2),
         u64::from(total_g1) + u64::from(total_g2),
         model.null,
     );
 
-    (log_h1 - log_h0).exp()
+    exp_certified(crate::eft::sum2(&[log_group1, log_group2, -log_shared]))
 }
 
-/// ln B(k + alpha, n - k + beta) - ln B(alpha, beta), from three rising factorials. The two beta
-/// functions themselves share their first digits when the prior is strong. The CUDA kernel has
-/// the same terms.
+/// ln B(k + alpha, n - k + beta) - ln B(alpha, beta). The two beta functions share their first
+/// digits when the prior is strong or the counts are large, so the difference is formed term by
+/// term. The CUDA kernel has the same terms.
 pub(crate) fn log_beta_binom_with_prior(k: u64, n: u64, prior: BetaPrior) -> f64 {
     debug_assert!(k <= n);
-    special::ln_rising(prior.alpha, k as f64) + special::ln_rising(prior.beta, (n - k) as f64)
-        - special::ln_rising(prior.alpha + prior.beta, n as f64)
+    special::ln_beta_binomial(k as f64, n as f64, prior.alpha, prior.beta)
 }
 
 /// Parameters of the directional binomial-mixture model.
@@ -717,9 +728,9 @@ pub fn posterior_sex_linked_with_model(
         linked_total,
         model.posterior.linked,
     );
-    let ll_linked = logsumexp2(
-        ll_g1_linked + model.group1_linked_weight.ln(),
-        ll_g2_linked + (1.0 - model.group1_linked_weight).ln(),
+    let ll_linked = log_add_exp_certified(
+        ll_g1_linked + ln_certified(model.group1_linked_weight),
+        ll_g2_linked + ln1p_certified(-model.group1_linked_weight),
     );
     let ll_null = log_prevalence_marginal(
         u64::from(n_g1) + u64::from(n_g2),
@@ -727,7 +738,12 @@ pub fn posterior_sex_linked_with_model(
         model.posterior.null,
     );
 
-    let log_odds = ll_linked - ll_null + (model.linkage_prior / (1.0 - model.linkage_prior)).ln();
+    let log_odds = crate::eft::sum2(&[
+        ll_linked,
+        -ll_null,
+        ln_certified(model.linkage_prior),
+        -ln1p_certified(-model.linkage_prior),
+    ]);
 
     // Posterior = 1 / (1 + exp(-log_odds))
     if log_odds > 20.0 {
@@ -735,25 +751,19 @@ pub fn posterior_sex_linked_with_model(
     } else if log_odds < -20.0 {
         0.0
     } else {
-        1.0 / (1.0 + (-log_odds).exp())
+        1.0 / (1.0 + exp_certified(-log_odds))
     }
 }
 
 fn log_prevalence_marginal(k: u64, n: u64, prior: PrevalencePrior) -> f64 {
     match prior {
         PrevalencePrior::Fixed { probability } => {
-            k as f64 * probability.ln() + (n - k) as f64 * (-probability).ln_1p()
+            let mut sum = crate::eft::Sum2::new();
+            sum.add_prod(k as f64, ln_certified(probability));
+            sum.add_prod((n - k) as f64, ln1p_certified(-probability));
+            sum.value()
         }
         PrevalencePrior::Beta(prior) => log_beta_binom_with_prior(k, n, prior),
-    }
-}
-
-fn logsumexp2(a: f64, b: f64) -> f64 {
-    let max = a.max(b);
-    if max.is_infinite() {
-        max
-    } else {
-        max + ((a - max).exp() + (b - max).exp()).ln()
     }
 }
 
@@ -782,7 +792,7 @@ pub fn empirical_bayes_em(
     let linked_total = u64::from(total_g1) + u64::from(total_g2);
     let linked_prior = PrevalencePrior::Fixed { probability: p_sex };
     let null_prior = PrevalencePrior::Fixed { probability: 0.5 };
-    let log_half = 0.5_f64.ln();
+    let log_half = -std::f64::consts::LN_2;
 
     for &pair in group_counts {
         let idx = *cell_index.entry(pair).or_insert_with(|| {
@@ -800,7 +810,7 @@ pub fn empirical_bayes_em(
                         linked_total,
                         linked_prior,
                     );
-                    let ll_linked = logsumexp2(ll_g1 + log_half, ll_g2 + log_half);
+                    let ll_linked = log_add_exp_certified(ll_g1 + log_half, ll_g2 + log_half);
                     let ll_null = log_prevalence_marginal(
                         u64::from(n_g1) + u64::from(n_g2),
                         linked_total,
@@ -828,7 +838,7 @@ pub fn empirical_bayes_em(
         } else if log_odds < -20.0 {
             0.0
         } else {
-            1.0 / (1.0 + (-log_odds).exp())
+            1.0 / (1.0 + exp_certified(-log_odds))
         }
     }
 
@@ -836,7 +846,7 @@ pub fn empirical_bayes_em(
     let inv_m = 1.0 / m as f64;
 
     for _iter in 0..max_iter {
-        let log_prior_odds = (pi / (1.0 - pi)).ln();
+        let log_prior_odds = ln_certified(pi) - ln1p_certified(-pi);
         let mut weighted_sum = crate::eft::Sum2::new();
         for &(_, count, delta_ll) in &cells {
             weighted_sum.add_prod(count as f64, eval_cell_posterior(delta_ll, log_prior_odds));
@@ -849,7 +859,7 @@ pub fn empirical_bayes_em(
         pi = new_pi;
     }
 
-    let final_log_prior_odds = (pi / (1.0 - pi)).ln();
+    let final_log_prior_odds = ln_certified(pi) - ln1p_certified(-pi);
     let cell_posteriors: Vec<f64> = cells
         .iter()
         .map(|&(_, _, delta_ll)| eval_cell_posterior(delta_ll, final_log_prior_odds))
@@ -873,11 +883,11 @@ pub fn empirical_bayes_em(
 #[inline]
 fn sigmoid_pair(eta: f64, eps: f64) -> (f64, f64) {
     let (raw_mu, raw_one_minus_mu) = if eta >= 0.0 {
-        let e = (-eta).exp();
+        let e = exp_certified(-eta);
         let inv = 1.0 / (1.0 + e);
         (inv, e * inv)
     } else {
-        let e = eta.exp();
+        let e = exp_certified(eta);
         let inv = 1.0 / (1.0 + e);
         (e * inv, inv)
     };
@@ -1018,11 +1028,11 @@ pub fn broken_stick_expectations(n_dims: usize) -> Vec<f64> {
         return Vec::new();
     }
     let mut out = vec![0.0f64; n_dims];
-    let mut suffix_harmonic = 0.0f64;
+    let mut suffix_harmonic = crate::eft::Sum2::new();
     let inv_p = 1.0 / n_dims as f64;
     for k in (1..=n_dims).rev() {
-        suffix_harmonic += 1.0 / k as f64;
-        out[k - 1] = suffix_harmonic * inv_p;
+        suffix_harmonic.add(1.0 / k as f64);
+        out[k - 1] = suffix_harmonic.value() * inv_p;
     }
     out
 }
@@ -1037,7 +1047,11 @@ pub fn broken_stick_significant_pcs(eigenvalues_desc: &[f64]) -> usize {
     if n_dims == 0 {
         return 0;
     }
-    let total: f64 = eigenvalues_desc.iter().map(|&v| v.max(0.0)).sum();
+    let mut total = crate::eft::Sum2::new();
+    for &value in eigenvalues_desc {
+        total.add(value.max(0.0));
+    }
+    let total = total.value();
     if total <= 0.0 {
         return 0;
     }
@@ -1076,13 +1090,14 @@ pub fn chi2_sf(x: f64, df: u32) -> f64 {
         return chi_squared_p(x);
     }
     if df == 2 {
-        return (-0.5 * x).exp().clamp(0.0, 1.0);
+        return exp_certified(-0.5 * x).clamp(0.0, 1.0);
     }
     special::gamma_q(0.5 * df as f64, 0.5 * x).clamp(0.0, 1.0)
 }
 
-/// Two-sided Student-t p-value \(P(|T_{\text{df}}| \ge |t|)\), floored at 1e-16. The largest
-/// relative error found is 2e-14, for any `df >= 0.5`.
+/// Two-sided Student-t p-value \(P(|T_{\text{df}}| \ge |t|)\), floored at 1e-16. Above the floor
+/// it is within 0.501 units in the last place for every positive `df`
+/// ([`rgsafemath_core::student_t_sf_certified`]).
 ///
 /// An infinite `df` gives the normal distribution, and an infinite `t` the floor. If `t` or
 /// `df` is NaN, or `df` is not positive, there is no test and the value is 1.
@@ -1090,10 +1105,7 @@ pub fn student_t_two_sided_p(t: f64, df: f64) -> f64 {
     if t.is_nan() || df.is_nan() || df <= 0.0 {
         return 1.0;
     }
-    if t.is_infinite() {
-        return 1e-16;
-    }
-    special::student_t_tail(t, df).clamp(1e-16, 1.0)
+    (2.0 * student_t_sf_certified(t.abs(), df)).clamp(1e-16, 1.0)
 }
 
 /// Two-sample Welch's *t*-test (unequal variances) via Welford one-pass moments.
@@ -1105,10 +1117,10 @@ pub fn welch_t_test(x: &[f64], y: &[f64]) -> (f64, f64, f64) {
     if n1 < 2 || n2 < 2 {
         return (0.0, 0.0, 1.0);
     }
-    let (m1, v1) = sample_mean_var(x);
-    let (m2, v2) = sample_mean_var(y);
-    let s1 = v1 / n1 as f64;
-    let s2 = v2 / n2 as f64;
+    let (x, y) = (welford_stats(x), welford_stats(y));
+    let (m1, m2) = (x.mean, y.mean);
+    let s1 = x.variance_sample() / n1 as f64;
+    let s2 = y.variance_sample() / n2 as f64;
     let se2 = s1 + s2;
     if se2 <= 1e-30 {
         if (m1 - m2).abs() <= 1e-15 {
@@ -1130,25 +1142,6 @@ pub fn welch_t_test(x: &[f64], y: &[f64]) -> (f64, f64, f64) {
     };
     let p = student_t_two_sided_p(t, df);
     (t, df, p)
-}
-
-#[inline]
-fn sample_mean_var(xs: &[f64]) -> (f64, f64) {
-    let mut mean = 0.0;
-    let mut m2 = 0.0;
-    for (k, &v) in xs.iter().enumerate() {
-        let kf = (k + 1) as f64;
-        let delta = v - mean;
-        mean += delta / kf;
-        let delta2 = v - mean;
-        m2 += delta * delta2;
-    }
-    let var = if xs.len() > 1 {
-        m2 / (xs.len() - 1) as f64
-    } else {
-        0.0
-    };
-    (mean, var)
 }
 
 /// Tie-corrected two-sided Mann–Whitney *U* rank-sum test (normal approximation
@@ -1227,16 +1220,15 @@ pub fn mann_whitney_u_test(x: &[f64], y: &[f64]) -> (f64, f64) {
         return (u1, 1.0);
     }
     let z = ((u1 - mean_u).abs() - 0.5).max(0.0) / var_u.sqrt();
-    let p = fast_erfc(z * std::f64::consts::FRAC_1_SQRT_2).clamp(1e-16, 1.0);
+    let p = (2.0 * normal_sf_certified(z)).clamp(1e-16, 1.0);
     (u1, p)
 }
 
 /// Cauchy Combination Test (ACAT; Liu & Xie 2020) for combining correlated
 /// p-values (LD-robust across linked RAD-seq markers in genomic windows).
 ///
-/// Uses the exact Cauchy transform \(\tan((\tfrac{1}{2} - p)\pi)\) for moderate
-/// `p` and the asymptotic identity \(1 / (\pi p)\) when \(p < 10^{-15}\) to
-/// preserve tail precision without overflow.
+/// The Cauchy transform \(\tan((\tfrac{1}{2} - p)\pi)\) is a quotient of sine and
+/// cosine at the smaller of `p` and `1 - p`, so that neither tail loses digits.
 ///
 /// Following Liu & Xie (2020) / `ACAT::ACAT`, exact `p == 1.0` entries (which
 /// occur frequently in discrete contingency tables when \(\chi^2 = 0\)) are
@@ -1297,20 +1289,18 @@ pub fn cauchy_combination_p(p_values: &[f64], weights: Option<&[f64]>) -> f64 {
             raw_p.clamp(1e-300, upper_cap.max(1.0 - 1e-12))
         };
         w_sum.add(w);
-        // Cancellation-free Cauchy transform tan((0.5 - p) * pi):
-        // - For small p (< 0.25): tan((0.5 - p)*pi) == 1 / tan(pi * p), avoiding
-        //   0.5 - p cancellation (which otherwise loses up to 15 digits near p = 1e-13).
-        // - For very small p (< 1e-15): tan(pi * p) == pi * p to binary64 precision.
-        // - For p > 0.75: tan((0.5 - p)*pi) == -1 / tan(pi * (1 - p)).
-        // - For 0.25 <= p <= 0.75: both 0.5 - p and its tangent are well-conditioned.
-        let cauchy_term = if p < 1e-15 {
-            1.0 / (std::f64::consts::PI * p)
-        } else if p < 0.25 {
-            1.0 / (std::f64::consts::PI * p).tan()
+        // tan((0.5 - p) * pi) from sine and cosine of a multiple of pi. The multiple
+        // is `p` below 0.25 and `1 - p` above 0.75, because there 0.5 - p would
+        // cancel digits. Each difference that is formed is exact.
+        let cauchy_term = if p < 0.25 {
+            let (sin, cos) = sincospi_certified(p);
+            cos / sin
         } else if p > 0.75 {
-            -1.0 / (std::f64::consts::PI * (1.0 - p)).tan()
+            let (sin, cos) = sincospi_certified(1.0 - p);
+            -cos / sin
         } else {
-            ((0.5 - p) * std::f64::consts::PI).tan()
+            let (sin, cos) = sincospi_certified(0.5 - p);
+            sin / cos
         };
         t_stat.add_prod(w, cauchy_term);
     }
@@ -1319,16 +1309,8 @@ pub fn cauchy_combination_p(p_values: &[f64], weights: Option<&[f64]>) -> f64 {
         return 1.0;
     }
     let t_norm = t_stat.value() / w_total;
-    // Cancellation-free 1 - P Cauchy survival probability:
-    // For t > 0, 1/2 - atan(t)/pi == atan(1/t)/pi identically, eliminating up to
-    // 15 digits of cancellation when t is large (1e6 .. 1e15).
-    // For t <= 0, 1/2 + atan(-t)/pi is a sum of two non-negative terms.
-    let p_combined = if t_norm > 0.0 {
-        (1.0 / t_norm).atan() / std::f64::consts::PI
-    } else {
-        0.5 + (-t_norm).atan() / std::f64::consts::PI
-    };
-    p_combined.clamp(1e-16, 1.0)
+    // The upper tail of the Cauchy distribution, 1/2 - atan(t)/pi.
+    half_minus_atan_over_pi(t_norm).clamp(1e-16, 1.0)
 }
 
 /// Fisher's method for combining independent p-values:
@@ -1344,7 +1326,7 @@ pub fn fisher_combined_p(p_values: &[f64]) -> (f64, f64) {
     for &raw_p in p_values {
         if raw_p.is_finite() {
             let p = raw_p.clamp(1e-300, 1.0);
-            stat.add(-2.0 * p.ln());
+            stat.add(-2.0 * ln_certified(p));
             count += 1;
         }
     }
@@ -1365,7 +1347,8 @@ pub struct CmhResult {
     pub p_value: f64,
     /// Mantel–Haenszel common odds ratio across informative strata.
     pub common_odds_ratio: f64,
-    /// Breslow–Day homogeneity chi-squared statistic across strata.
+    /// Breslow–Day homogeneity chi-squared statistic across strata, with the
+    /// correction of Tarone (1985).
     pub breslow_day_stat: f64,
     /// Breslow–Day degrees of freedom (`informative_strata - 1`).
     pub breslow_day_df: u32,
@@ -1379,6 +1362,12 @@ pub struct CmhResult {
 /// test across `K` population strata.
 ///
 /// Each stratum tuple is `(n_g1, n_g2, total_g1, total_g2)`.
+///
+/// The homogeneity test compares the carriers of group 1 in each stratum with the
+/// number that the common odds ratio gives there. The Mantel–Haenszel estimate of this
+/// ratio leaves a sum of the differences that is not zero, which makes the statistic of
+/// Breslow and Day too large. The correction of Tarone (1985) takes the square of this
+/// sum over its variance away, and the rest follows a chi-squared distribution.
 pub fn cochran_mantel_haenszel(
     strata: &[(u32, u32, u32, u32)],
     continuity_correction: bool,
@@ -1451,6 +1440,8 @@ pub fn cochran_mantel_haenszel(
 
     // Breslow-Day homogeneity test (requires >= 2 informative strata and finite positive OR).
     let mut bd_stat = crate::eft::Sum2::new();
+    let mut bd_diff = crate::eft::Sum2::new();
+    let mut bd_var = crate::eft::Sum2::new();
     let mut bd_strata = 0u32;
     if informative >= 2 && common_or.is_finite() && common_or > 0.0 {
         for &(a_u, c_u, r1_u, r2_u) in strata {
@@ -1477,12 +1468,20 @@ pub fn cochran_mantel_haenszel(
                 let var_bd = 1.0 / (1.0 / a_exp + 1.0 / b_exp + 1.0 / c_exp + 1.0 / d_exp);
                 if var_bd > 0.0 {
                     bd_stat.add((a - a_exp) * (a - a_exp) / var_bd);
+                    bd_diff.add(a - a_exp);
+                    bd_var.add(var_bd);
                     bd_strata += 1;
                 }
             }
         }
     }
-    let bd_stat = bd_stat.value();
+    // The correction of Tarone. It is at most as large as the sum, up to rounding.
+    let bd_stat = if bd_strata > 0 {
+        let correction = bd_diff.value() * bd_diff.value() / bd_var.value();
+        (bd_stat.value() - correction).max(0.0)
+    } else {
+        0.0
+    };
     let bd_df = bd_strata.saturating_sub(1);
     let bd_p = if bd_df > 0 {
         chi2_sf(bd_stat, bd_df).clamp(1e-16, 1.0)
@@ -1510,22 +1509,19 @@ fn solve_breslow_day_expected_a(n1: f64, n2: f64, m1: f64, or: f64) -> f64 {
         return (n1 * m1 / (n1 + n2)).clamp(lo, hi);
     }
     // (1 - or) A^2 + ((n2 - m1) + or*(n1 + m1)) A - or*n1*m1 = 0
-    // Use Citardauq's cancellation-free quadratic roots so `or` near 1.0
-    // (tiny `qa = 1 - or`) never cancels `-qb + sqrt(qb^2 - 4*qa*qc)`.
+    // One root lies between `lo` and `hi`. Both are free of cancellation, also for an
+    // `or` near 1.0, where the quadratic coefficient vanishes.
     let qa = 1.0 - or;
-    let qb = (n2 - m1) + or * (n1 + m1);
+    let qb = or.mul_add(n1 + m1, n2 - m1);
     let qc = -or * n1 * m1;
-    let disc = (qb * qb - 4.0 * qa * qc).max(0.0).sqrt();
-    let q = -0.5 * (qb + disc.copysign(qb));
-    let (r1, r2) = if q != 0.0 {
-        (qc / q, q / qa)
+    let (lower, upper) = solve_quadratic_real(qa, qb, qc).unwrap_or_else(|| {
+        let double = -0.5 * qb / qa;
+        (double, double)
+    });
+    if lower >= lo - 1e-9 && lower <= hi + 1e-9 {
+        lower.clamp(lo, hi)
     } else {
-        ((-qb + disc) / (2.0 * qa), (-qb - disc) / (2.0 * qa))
-    };
-    if r1 >= lo - 1e-9 && r1 <= hi + 1e-9 {
-        r1.clamp(lo, hi)
-    } else {
-        r2.clamp(lo, hi)
+        upper.clamp(lo, hi)
     }
 }
 
@@ -2296,6 +2292,26 @@ mod tests {
     }
 
     #[test]
+    fn test_cg_agrees_with_c_at_the_borders() {
+        // Expected: printf("%g") of C.
+        for (value, expected) in [
+            (1e-310, "1e-310"),
+            (3.4e-316, "3.4e-316"),
+            (5e-324, "4.94066e-324"),
+            (f64::MIN_POSITIVE, "2.22507e-308"),
+            (f64::MAX, "1.79769e+308"),
+            (1e300, "1e+300"),
+            (-2.5e-7, "-2.5e-07"),
+            (999999.9, "1e+06"),
+            (99999.95, "99999.9"),
+            (9.9999999e-6, "1e-05"),
+            (9.999999e-5, "0.0001"),
+        ] {
+            assert_eq!(format!("{}", Cg(value)), expected);
+        }
+    }
+
+    #[test]
     fn test_chi2_sf_known_quantiles() {
         // df=1: 3.8414588 -> 0.05
         assert!((chi2_sf(3.8414588, 1) - 0.05).abs() < 1e-5);
@@ -2308,6 +2324,21 @@ mod tests {
         // df=10: 18.307038 -> 0.05
         assert!((chi2_sf(18.307038, 10) - 0.05).abs() < 1e-5);
         assert_eq!(chi2_sf(0.0, 4), 1.0);
+        // Many degrees of freedom, below and above x = df + 2, where the sums take the
+        // most terms. The values have 40 digits before they are rounded.
+        for (x, df, exact) in [
+            (40_000.0, 40_000, 0.49905968376625065),
+            (40_003.0, 40_000, 0.4948285175203096),
+            (200_000.0, 200_000, 0.4995794778896348),
+            (2_000_000.0, 2_000_000, 0.4998670192391274),
+            (2_000_003.0, 2_000_000, 0.49926860654160715),
+        ] {
+            let relative = (chi2_sf(x, df) / exact - 1.0).abs();
+            assert!(
+                relative < 5e-9,
+                "df {df}, x {x}: relative error {relative:e}"
+            );
+        }
     }
 
     #[test]
@@ -2423,6 +2454,41 @@ mod tests {
             cmh_het.breslow_day_stat,
             cmh_het.breslow_day_p
         );
+    }
+
+    #[test]
+    fn test_breslow_day_has_the_correction_of_tarone() {
+        // Expected: StratifiedTable(tables).test_equal_odds(adjust=True) of statsmodels 0.15.
+        // The first table is a trial of migraine treatment in women and men, which has 1.4929
+        // without the correction.
+        type Strata = &'static [(u32, u32, u32, u32)];
+        let cases: [(Strata, f64, f64); 3] = [
+            (
+                &[(16, 5, 27, 25), (12, 7, 28, 26)],
+                1.490_537_337_347_123,
+                0.222_133_107_641_235,
+            ),
+            (
+                &[(9, 1, 10, 10), (7, 3, 8, 12), (2, 4, 12, 6)],
+                20.148_154_945_780_558,
+                4.215_836_341_603_385e-5,
+            ),
+            (
+                &[(5, 1, 6, 9), (3, 2, 9, 7), (1, 1, 4, 12), (6, 2, 7, 4)],
+                3.710_179_682_816_154,
+                0.294_508_022_894_133,
+            ),
+        ];
+        for (strata, statistic, p) in cases {
+            let result = cochran_mantel_haenszel(strata, true);
+            assert!(
+                (result.breslow_day_stat - statistic).abs() < 1e-10,
+                "{strata:?}: {} instead of {statistic}",
+                result.breslow_day_stat
+            );
+            assert!((result.breslow_day_p - p).abs() < 1e-10);
+            assert_eq!(result.breslow_day_df as usize, strata.len() - 1);
+        }
     }
 
     #[test]

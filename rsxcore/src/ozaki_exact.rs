@@ -9,7 +9,7 @@
 //! the Yates chi-squared statistic. None of them replaces the device kernels,
 //! which work in binary64.
 
-use crate::ln_reduced::{self, LN2_BITS};
+use crate::ln_reduced;
 
 pub use crate::ln_reduced::LN_POLY_ABS_BOUND;
 use crate::stats::BayesFactorModel;
@@ -17,7 +17,7 @@ use crate::stats::BayesFactorModel;
 /// Largest positive integer prior accepted by the exact Bayes factor.
 /// Every integer in `1..=4096` is an exact `f64`, and RAD-seq Beta priors sit
 /// far below this cutoff. Non-integers, including a Jeffreys prior, return
-/// [`None`] so the caller keeps the `lgamma` kernel.
+/// [`None`] so the caller keeps the floating-point kernel.
 pub const MAX_INTEGER_PRIOR: u64 = 4096;
 
 /// A count vector could not be merged.
@@ -447,38 +447,12 @@ fn rational_u128_to_f64(numerator: u128, denominator: u128) -> f64 {
     ratio_to_f64(&Limbs::from_u128(numerator), &Limbs::from_u128(denominator))
 }
 
-/// Natural log of a positive rational, via a correctly rounded significand
-/// and the certified panel polynomial on `[1, 2)`.
+/// Natural log of a positive rational: the logarithm of its correctly rounded quotient.
 ///
-/// The polynomial error is [`ln_reduced::LN_POLY_ABS_BOUND`]. Rounding the
-/// significand adds at most about `2^-53` before the polynomial, and `e * ln 2`
-/// is one `f64` product. This is not a correctly rounded `ln`.
+/// Rounding the quotient moves the logarithm by at most `2^-53`, and the logarithm adds
+/// about half a unit in its last place. This is not a correctly rounded `ln`.
 fn ln_ratio(numerator: &Limbs, denominator: &Limbs) -> f64 {
-    let rounded = ratio_to_f64(numerator, denominator);
-    if rounded == 0.0 {
-        return f64::NEG_INFINITY;
-    }
-    if rounded.is_infinite() {
-        return f64::INFINITY;
-    }
-    if rounded.is_nan() || rounded < 0.0 {
-        return f64::NAN;
-    }
-    let bits = rounded.to_bits();
-    let biased = ((bits >> 52) & 0x7ff) as i32;
-    let fraction = bits & ((1u64 << 52) - 1);
-    let ln2 = f64::from_bits(LN2_BITS);
-    if biased == 0 {
-        if fraction == 0 {
-            return f64::NEG_INFINITY;
-        }
-        let exp = 63 - fraction.leading_zeros() as i32;
-        let scale = (fraction as f64) / ((1u64 << (exp as u32)) as f64);
-        return ln_reduced::ln_reduced(scale) + f64::from(exp - 1074) * ln2;
-    }
-    let significand = f64::from_bits((1023u64 << 52) | fraction);
-    let exponent = biased - 1023;
-    ln_reduced::ln_reduced(significand) + f64::from(exponent) * ln2
+    ln_reduced::ln_certified(ratio_to_f64(numerator, denominator))
 }
 
 #[derive(Clone, Copy)]
@@ -861,8 +835,8 @@ fn bayes_ratio(
 /// Returns [`None`] when a prior is not such an integer or a count exceeds its
 /// margin. The uniform `Beta(1, 1)` case is the binomial form
 /// `(N+1)/((n1+1)(n2+1)) * C(N, K)/(C(n1, k1) C(n2, k2))`, which is the
-/// marginal the `lgamma` kernel computes (the binomial coefficient of the
-/// likelihood is not part of that marginal).
+/// marginal the floating-point kernel computes (the binomial coefficient of
+/// the likelihood is not part of that marginal).
 #[must_use]
 pub fn bayes_factor_integer_prior(
     n_g1: u32,
