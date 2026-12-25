@@ -56,7 +56,10 @@ All notable changes to rsx-rs are documented here.
   exposure lie along the principal directions of the loads. Their orientation was up to
   rounding before, and it decides which markers the axes are learned from. The last bit
   of a single number, or the mathematical library of another system, changed most
-  numbers of the result in the second or third digit.
+  numbers of the result in the second or third digit. Of 432,469 markers of brown trout
+  259 are now hits (260 before), and with a place in the genome 221 of 223 lie on the sex
+  chromosome in both cases. The largest change among six other species is in common carp,
+  29 hits instead of 52. The tables of the command reference have the new numbers.
 - **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
   logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
   beta function, Student's t, compensated sums, and the kernels of the Gram

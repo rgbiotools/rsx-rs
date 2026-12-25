@@ -433,14 +433,14 @@ the effect. Four of their libraries keep few fragments of 350 bases and more.
 
 | Comparison | Markers | =signif= | =carriage= |
 |------------+---------+--------+----------|
-| Males and females of four lakes, after Bonferroni correction | 432,469 | 113 | 260 |
+| Males and females of four lakes, after Bonferroni correction | 432,469 | 113 | 259 |
 | - of these on the sex chromosome, of those placed | | 99 of 100 | 221 of 223 |
 | Females only, these four libraries against the others, \(p < 10^{-6}\) | | | |
 | - markers that every individual should have | 16,289 | 1,419 | 0 |
 | - a sample of other markers | 40,000 | 977 | 11 |
 
 The last row is not perfect. Among markers that are polymorphic and lost as well,
-about ten times as many p-values lie below \(10^{-4}\) as chance would give, so keep
+about eight times as many p-values lie below \(10^{-4}\) as chance would give, so keep
 libraries and groups apart when you plan the sequencing.
 
 The trout served to build the method. These six species, from the reads of Feron et al.
@@ -450,16 +450,17 @@ chromosome. For carp and ayu this is the scaffold with most of the hits of =sign
 
 | Species | =signif -d 5= | on the known place | =carriage= | on the known place | =axes_explain= | =excess= |
 |---------+---------------+--------------------+------------+--------------------+----------------+----------|
-| Medaka | 207 | 142 of 150 | 278 | 207 of 215 | 0.93 | 4.1 |
-| Atlantic cod | 3 | 3 of 3 | 19 | 16 of 16 | 0.06 | 1.5 |
-| Tench | 6 | none placed | 8 | none placed | 0.16 | 0.9 |
-| Marbled rockcod, no known sex locus | 0 | | 0 | | 0.00 | 0.2 |
-| Common carp | 11 | 4 of 6 | 52 | 5 of 39 | 0.32 | 27.6 |
-| Ayu | 47 | 37 of 39 | 516 | 42 of 449 | 0.71 | 52.9 |
+| Medaka | 207 | 142 of 150 | 282 | 210 of 218 | 0.92 | 4.15 |
+| Atlantic cod | 3 | 3 of 3 | 19 | 16 of 16 | 0.05 | 1.50 |
+| Tench | 6 | none placed | 8 | none placed | 0.19 | 0.88 |
+| Marbled rockcod, no known sex locus | 0 | | 0 | | 0.00 | 0.19 |
+| Common carp | 11 | 4 of 6 | 29 | 4 of 19 | 0.40 | 23.15 |
+| Ayu | 47 | 37 of 39 | 516 | 43 of 451 | 0.71 | 52.86 |
 
 In carp and ayu most hits of =carriage= are probably wrong. By the reads, those in ayu
-follow a library with additional tags, and those in carp 17 males that share private
-alleles, as a family would. The command warns in both.
+follow a library with additional tags. In carp seven markers have reads in 29 of the 30
+males and in at most two females, and the other hits lie on several chromosomes. The
+command warns in both.
 Take its hits for candidates until a genome puts them in one place or other individuals
 confirm them.
 
