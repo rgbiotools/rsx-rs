@@ -151,7 +151,7 @@ impl Comparison<'_> {
             None => "No number of animals is enough, because p-values stop at 1e-16".into(),
         };
         Some(format!(
-            "{} markers were tested in {n1} {g1} and {n2} {g2}. A perfect marker, in all of one group and none of the other, reaches p = {} with {test}, but one marker alone passes only below {}{corrected}. {consequence}, so finding none does not mean that the species has no sex chromosome. {remedy}",
+            "{} markers were tested in {n1} {g1} and {n2} {g2}. A perfect marker, in all of one group and none of the other, reaches p = {} in {test}, but one marker alone passes only below {}{corrected}. {consequence}, so finding none does not mean that the species has no sex chromosome. {remedy}",
             self.n_markers,
             Cg(p),
             Cg(limit),
@@ -277,7 +277,7 @@ mod tests {
         }
     }
 
-    /// The table of the manual: animals of each sex for a number of markers at 0.05.
+    /// The numbers of the manual: animals of each sex for a number of markers at 0.05.
     #[test]
     fn the_table_of_the_manual_holds() {
         for (n_tests, yates, fisher, g) in [
@@ -292,7 +292,15 @@ mod tests {
         ] {
             let needed = METHODS.map(|method| animals_needed(method, n_tests, 0.05).unwrap());
             assert_eq!(needed, [yates, fisher, g], "{n_tests}");
+            // Fisher's test gives the same p-value with one animal less in one group
+            let one_less = smallest_p(TestMethod::Fisher, fisher, fisher - 1);
+            assert!(one_less < 0.05 / n_tests as f64, "{n_tests} {one_less}");
         }
+        // A marker that one male of each number does not show
+        let one_missing = |n: u32| compute_p(TestMethod::ChiSquared, n - 1, 0, n, n);
+        assert_eq!(format!("{:.1e}", one_missing(16)), "7.1e-7");
+        let needed = (2..50).find(|&n| one_missing(n) < 0.05 / 311_313.0);
+        assert_eq!(needed, Some(18));
     }
 
     #[test]
@@ -334,7 +342,7 @@ mod tests {
             .unwrap();
         for part in [
             "311313 markers were tested in 11 males and 9 females",
-            "reaches p = 5.9538e-06 with Fisher's exact test",
+            "reaches p = 5.9538e-06 in Fisher's exact test",
             "only below 1.6061e-07 (0.05 divided by 311313 markers)",
             "No marker can pass",
             "at least 14 males and 14 females",

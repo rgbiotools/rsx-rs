@@ -132,7 +132,7 @@ rsx distrib -t markers.tsv -p benchmarks/data/small/popmap.tsv \
 ```
 
 ```text
-#source:rsx-distrib;min_depth:5;signif_threshold:0.00010661;correction:bonferroni;n_markers:469;n_tests:469
+#source:rsx-distrib;min_depth:5;signif_threshold:0.00010661;correction:bonferroni;n_markers:469;n_tests:469;smallest_p:0.011412
 M	F	Markers	P	CorrectedP	Signif	Bias
 0	1	13	1	1	False	-0.2
 0	2	18	0.429195	1	False	-0.4
@@ -142,7 +142,11 @@ M	F	Markers	P	CorrectedP	Signif	Bias
 1	0	38	1	1	False	0.2
 ```
 
-The full table has 35 cells (every pair with a defined test, including cells whose marker count is 0). None of them pass Bonferroni on this panel.
+The full table has 35 cells (every pair with a defined test, including cells whose marker count is 0). None of them pass Bonferroni on this panel, and none can. `smallest_p` in the first line is the p-value of a perfect marker, in all individuals of one group and in none of the other. When it does not pass the corrected limit, `distrib`, `signif` and `triage` print a warning on stderr:
+
+```text
+warning: distrib: 469 markers were tested in 5 M and 5 F. A perfect marker, in all of one group and none of the other, reaches p = 0.011412 in the chi-squared test with Yates' correction, but one marker alone passes only below 0.00010661 (0.05 divided by 469 markers). No marker can pass, so finding none does not mean that the species has no sex chromosome. One perfect marker passes with at least 10 M and 10 F
+```
 
 `signif` with the default correction (`bonferroni`) and `--bayes` writes the header and no data rows:
 
@@ -152,7 +156,7 @@ rsx signif -t markers.tsv -p benchmarks/data/small/popmap.tsv \
 ```
 
 ```text
-#source:rsx-signif;min_depth:5;signif_threshold:0.05;correction:bonferroni;test:chisq;n_markers:469
+#source:rsx-signif;min_depth:5;signif_threshold:0.05;correction:bonferroni;test:chisq;n_markers:469;smallest_p:0.011412
 id	sequence	ind1	ind10	ind2	ind3	ind4	ind5	ind6	ind7	ind8	ind9	Bayes_Factor	Posterior_SexLinked
 ```
 
@@ -164,7 +168,7 @@ rsx signif -t markers.tsv -p benchmarks/data/small/popmap.tsv \
 ```
 
 ```text
-#source:rsx-signif;min_depth:5;signif_threshold:0.05;correction:none;test:chisq;n_markers:469
+#source:rsx-signif;min_depth:5;signif_threshold:0.05;correction:none;test:chisq;n_markers:469;smallest_p:0.011412
 id	sequence	ind1	ind10	ind2	ind3	ind4	ind5	ind6	ind7	ind8	ind9	Bayes_Factor	Posterior_SexLinked
 144	CAGGGATTGAACCACGGGCCTCCTCCGGAAAACGCATGGCAACGGTTCGCCATCTAGGTTCACGCCTGAGCTGTCTGTGACGCAGATTGCGGCTCGGTCT	0	8	0	0	0	0	6	8	6	6	77.0000	0.6433
 ```
@@ -198,7 +202,7 @@ rsx triage -t markers.tsv -p benchmarks/data/small/popmap.tsv \
 ```
 
 ```text
-#source:rsx-triage;min_depth:5;signif_threshold:0.05;posterior_threshold:0.9;bayes_factor_threshold:10;prior_probability:0.01;linked_probability:0.9;n_markers:469
+#source:rsx-triage;min_depth:5;signif_threshold:0.05;posterior_threshold:0.9;bayes_factor_threshold:10;prior_probability:0.01;linked_probability:0.9;n_markers:469;smallest_p:0.011412
 id	sequence	Group1	Group1_Present	Group1_Total	Group1_Penetrance	Group2	Group2_Present	Group2_Total	Group2_Penetrance	Bias_Direction	Bias	P	CorrectedP	Bayes_Factor	Posterior_SexLinked	Strict_Call	Posterior_Call	Bayes_Factor_Call	Candidate_Class
 1	AAACATGAAGTTAACGTCTGCTCATGACACGCACGACTCGACAACTGGGGGTCGATGCACCAACGCCTCGGAGTGTTAAACGGTCCTACCAAAAAGGTGC	M	0	5	0	F	4	5	0.8	F-biased	-0.8	0.0528075	1	12.8333	0.166919	false	false	true	bayes_factor_only
 ```
