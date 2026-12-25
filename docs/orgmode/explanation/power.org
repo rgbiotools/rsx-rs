@@ -14,8 +14,8 @@ markers are known: simulated ones, and tables of real fish with planted markers.
 - *Fifteen fish of each sex* are enough for markers that every male carries. At 20 reads
   =signif -d 1= finds three in four of them.
 - *Markers that only a part of the males carry* need 30 to 50 fish of each sex.
-- *A low =-d= finds more.* At 15 fish and 20 reads =signif= finds 76% of the markers of
-  every Y with =-d 1= and 18% with =-d 5=, because such a marker has only half the reads.
+- *A low minimum depth finds more.* At 15 fish and 20 reads =signif= finds 76% of the markers
+  of every Y with =-d 1= and 18% with =-d 5=, because such a marker has only half the reads.
 - *Keep both sexes in every library, and take them from the same families.* Otherwise the
   commands report markers that have nothing to do with the sex, and more fish make this
   worse.
@@ -141,9 +141,8 @@ Each cell has two numbers: the markers of every Y that were found, in percent, a
 hits that the correction allows. For =signif= and =carriage= the second number is the share
 of tables with one false hit or more, which should be 5 or less. For =triage= and =cmh= it
 is the mean share of false hits among all hits, which should be 10 or less and 5 or less.
-Stars mark numbers that are above, beyond what 20 tables can show by chance (at a level of
-1%). =cmh= has the library as the stratum, or else the population. All designs have 20
-reads.
+Bold numbers are above, beyond what 20 tables can show by chance (at a level of 1%). =cmh=
+has the library as the stratum, or else the population. All designs have 20 reads.
 
 30 fish of each sex:
 
