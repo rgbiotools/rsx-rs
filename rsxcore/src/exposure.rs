@@ -571,6 +571,12 @@ impl Factors {
     }
 
     /// Centre the axes, make them orthogonal with a mean square of one, and turn the loads.
+    ///
+    /// The model leaves open how the axes lie in the space that they span, but [`Self::ends`]
+    /// looks at one axis at a time. So the axes first keep their directions as far as those
+    /// before them allow, and with loads they then turn to the principal directions of the loads,
+    /// the strongest first. The eigenvectors of the products of the axes would do as well for the
+    /// model, but these products are nearly a unit matrix, and its eigenvectors are up to rounding.
     fn standardise(&mut self, u: &mut [f64]) {
         let (n, r) = (self.n, self.r);
         if r == 0 {
@@ -587,34 +593,62 @@ impl Factors {
                 *value -= mean;
             }
         }
-        let mut cross = vec![0.0; r * r];
+        let mut root = vec![0.0; r * r];
         for row in self.axes.chunks(r) {
             for a in 0..r {
-                for b in 0..r {
-                    cross[a * r + b] += row[a] * row[b] / n as f64;
+                for b in 0..=a {
+                    root[a * r + b] += row[a] * row[b] / n as f64;
                 }
             }
         }
-        let (values, turn) = jacobi_eigen(&mut cross, r);
-        let scale: Vec<f64> = values.iter().map(|value| value.max(1e-12).sqrt()).collect();
-        let mut old = vec![0.0; r];
+        (0..r).for_each(|a| root[a * r + a] += 1e-12);
+        if cholesky(&mut root, r).is_none() {
+            return;
+        }
+        // With the products `L L^T`, the axes `v` become `L^-1 v` and the loads `w` become `L^T w`
         for row in self.axes.chunks_mut(r) {
-            old.copy_from_slice(row);
-            for b in 0..r {
-                row[b] = (0..r).map(|a| old[a] * turn[a * r + b]).sum::<f64>() / scale[b];
+            for a in 0..r {
+                let before: f64 = (0..a).map(|b| root[a * r + b] * row[b]).sum();
+                row[a] = (row[a] - before) / root[a * r + a];
             }
         }
+        let mut old = vec![0.0; r];
         for load in u.chunks_mut(r + 1) {
-            load[0] += load[1..]
-                .iter()
-                .zip(&centre)
-                .map(|(w, m)| w * m)
-                .sum::<f64>();
+            let shift: f64 = load[1..].iter().zip(&centre).map(|(w, m)| w * m).sum();
+            load[0] += shift;
             old.copy_from_slice(&load[1..]);
             for b in 0..r {
-                load[b + 1] = (0..r).map(|a| old[a] * turn[a * r + b]).sum::<f64>() * scale[b];
+                load[b + 1] = (b..r).map(|a| root[a * r + b] * old[a]).sum();
             }
         }
+        if !u.is_empty() {
+            self.turn_to_loads(u);
+        }
+    }
+
+    /// Turn axes and loads to the principal directions of the loads.
+    fn turn_to_loads(&mut self, u: &mut [f64]) {
+        let r = self.r;
+        let mut strength = vec![0.0; r * r];
+        for load in u.chunks(r + 1) {
+            for a in 0..r {
+                for b in 0..r {
+                    strength[a * r + b] += load[a + 1] * load[b + 1];
+                }
+            }
+        }
+        let (values, turn) = jacobi_eigen(&mut strength, r);
+        let mut order: Vec<usize> = (0..r).collect();
+        order.sort_by(|&a, &b| values[b].total_cmp(&values[a]));
+        let mut old = vec![0.0; r];
+        let mut turned = |row: &mut [f64]| {
+            old.copy_from_slice(row);
+            for (value, &b) in row.iter_mut().zip(&order) {
+                *value = (0..r).map(|a| old[a] * turn[a * r + b]).sum();
+            }
+        };
+        self.axes.chunks_mut(r).for_each(&mut turned);
+        u.chunks_mut(r + 1).for_each(|load| turned(&mut load[1..]));
     }
 }
 
@@ -1022,6 +1056,50 @@ mod tests {
         sample.trim();
         let keys: Vec<u64> = sample.rows.iter().map(|row| row.0).collect();
         assert_eq!(keys, [1, 2, 4]);
+    }
+
+    /// The panel follows from the axes, so their directions must not depend on the way in which
+    /// the model comes out of the last step.
+    #[test]
+    fn standardise_gives_one_model_the_same_axes() {
+        let (n, markers) = (40, 90);
+        let noise = |k: usize| mix(k as u64 + 3) as f64 / u64::MAX as f64 - 0.5;
+        let axes: Vec<f64> = (0..2 * n).map(noise).collect();
+        let loads: Vec<f64> = (0..3 * markers)
+            .map(|k| noise(k + 1000) * [1.0, 0.9, 0.4][k % 3])
+            .collect();
+        // Any turn of axes and loads together is the same model
+        let standardised = |angle: f64| {
+            let (s, c) = angle.sin_cos();
+            let turned = |v: &[f64]| [c * v[0] - s * v[1], s * v[0] + c * v[1]];
+            let mut factors = Factors {
+                n,
+                r: 2,
+                offset: vec![0.0; n],
+                axes: axes.chunks(2).flat_map(turned).collect(),
+            };
+            let own = |load: &[f64]| {
+                let [first, second] = turned(&load[1..]);
+                [load[0], first, second]
+            };
+            let mut u: Vec<f64> = loads.chunks(3).flat_map(own).collect();
+            factors.standardise(&mut u);
+            factors.axes
+        };
+        let expected = standardised(0.0);
+        for angle in [1e-9, 0.7, 2.0, 4.0] {
+            let found = standardised(angle);
+            for axis in 0..2 {
+                let sign = if found[axis] * expected[axis] < 0.0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+                for (a, b) in found.chunks(2).zip(expected.chunks(2)) {
+                    assert!((sign * a[axis] - b[axis]).abs() < 1e-9, "{angle} {axis}");
+                }
+            }
+        }
     }
 
     #[test]
