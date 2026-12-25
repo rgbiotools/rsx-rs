@@ -477,12 +477,16 @@ INDEXES = {
         frame[frame["sequence"] != "MIX"],
         frame[frame["sequence"] != "MIX"].reset_index(drop=True),
     ),
-    "large-labels": lambda frame: (frame.set_axis(frame.index + 70_000), frame),
+    "large-labels": lambda frame: (
+        frame.set_axis([70_000 + 3 * row for row in frame.index]),
+        frame,
+    ),
     "sorted": lambda frame: (
         frame.sort_values("sequence"),
         frame.sort_values("sequence", ignore_index=True),
     ),
     "id": lambda frame: (frame.set_index("id"), frame),
+    "id-twice": lambda frame: (frame.set_index("id", drop=False), frame),
     "id-and-sequence": lambda frame: (frame.set_index(["id", "sequence"]), frame),
     "unnamed-level": lambda frame: (frame.set_index(["id", frame.index + 9]), frame),
 }

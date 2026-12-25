@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import narwhals as nw
 
-from pyrsx._adapters import from_narwhals, is_dataframe_like, to_narwhals
+from pyrsx._adapters import (
+    from_narwhals,
+    is_dataframe_like,
+    table_columns,
+    to_narwhals,
+)
 
 if TYPE_CHECKING:
     from .params import TriageParams
@@ -112,7 +117,7 @@ def _arrow_bytes_from(obj: Any) -> bytes:
     import pyarrow.csv as pa_csv
 
     if is_dataframe_like(obj):
-        table = from_narwhals(to_narwhals(obj), backend="pyarrow")
+        table = from_narwhals(table_columns(obj), backend="pyarrow")
         return _table_to_ipc_bytes(table)
 
     if isinstance(obj, (str, Path)):
@@ -190,7 +195,7 @@ class MarkerTable:
         if data is not None:
             if not is_dataframe_like(data):
                 raise TypeError(f"Expected DataFrame-like, got {type(data)}")
-            self._df = to_narwhals(data)
+            self._df = table_columns(data)
 
     # ------------------------------------------------------------------ #
     # Constructors
@@ -217,9 +222,16 @@ class MarkerTable:
 
         The first two columns are the id and the sequence of each marker: strings, whole
         numbers or categories. Each other column has the depths of one individual: whole
-        numbers from 0 to 65535 of any integer or floating-point type, or strings of digits.
-        A missing depth counts as 0. The analysis methods raise `PyrsxError`, with the name
-        of the column, for any other type and for a number that is not a depth.
+        numbers of any integer or floating-point type, or text that spells one, such as `12`,
+        `12.0` or `1e3`. A depth above 65535 counts as 65535. A missing depth (null, NaN or
+        blank text) counts as 0.
+
+        An index of pandas without a name has row labels and is dropped. An index with a name
+        gives the first columns, so `df.set_index("id")` is the same table as `df`.
+
+        The analysis methods raise `PyrsxError` with the name of the column for any other type,
+        such as `bool`, and also with the row for a depth that is negative, fractional or
+        infinite and for text that is no number, such as `NA`.
         """
         return cls(data=df, backend=backend)
 

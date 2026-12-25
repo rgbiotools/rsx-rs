@@ -25,6 +25,7 @@ This follows modern Python scientific ecosystem best practices for
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal, Protocol, TypeVar
 
 import narwhals as nw
@@ -59,6 +60,51 @@ def _from_native(df: Any, *, pass_through: bool = False) -> Any:
 def to_narwhals(df: IntoDataFrame | NWDataFrame) -> NWDataFrame:
     """Convert any supported DataFrame-like to a narwhals DataFrame."""
     return _from_native(df, pass_through=True)  # type: ignore[return-value]
+
+
+# Name of a column that pyarrow makes of the row labels of a pandas frame
+_ROW_LABELS = re.compile(r"__index_level_\d+__")
+
+
+def table_columns(df: Any) -> NWDataFrame:
+    """The columns of a table as a narwhals DataFrame, with the index of pandas resolved.
+
+    An index without a name has row labels, such as those left by a filter or a sort, and is
+    dropped. An index with a name is data and gives the first columns, one for each named level,
+    so that `df.set_index("id")` is the same table as `df`. An index with the name of a column
+    repeats that column and is dropped. This also holds for the columns that an index has become
+    in a pyarrow table, or in another frame made from one.
+    """
+    native = nw.to_native(df, pass_through=True)
+    named: list[str] = []
+    if nw.dependencies.is_pandas_like_dataframe(native):
+        names = native.index.names
+        labels = [
+            level
+            for level, name in enumerate(names)
+            if name is None or name in native.columns
+        ]
+        # The copy shares the data and has an index of its own
+        native = native.copy(deep=False)
+        if labels:
+            native.reset_index(level=labels, drop=True, inplace=True)
+        if len(labels) < len(names):
+            native.reset_index(inplace=True)
+    elif nw.dependencies.is_pyarrow_table(native):
+        index = (native.schema.pandas_metadata or {}).get("index_columns", [])
+        named = [
+            name
+            for name in index
+            if name in native.column_names and not _ROW_LABELS.fullmatch(name)
+        ]
+
+    frame = to_narwhals(native)
+    columns = named + [
+        name
+        for name in frame.columns
+        if name not in named and not _ROW_LABELS.fullmatch(str(name))
+    ]
+    return frame if columns == list(frame.columns) else frame.select(columns)
 
 
 def from_narwhals(
