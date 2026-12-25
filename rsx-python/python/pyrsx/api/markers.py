@@ -105,9 +105,10 @@ def _arrow_bytes_from(obj: Any) -> bytes:
     """Coerce a DataFrame-like or file path into Arrow IPC bytes.
 
     A DataFrame (any narwhals-compatible) goes through pyarrow → IPC.
-    A str/Path is read as a TSV (`individual\tgroup` for popmaps,
-    `id\tsequence\t...` for markers) and converted via pyarrow.csv.
+    A str/Path is read as a popmap TSV (`individual\tgroup`) via pyarrow.csv, with both
+    columns as text, so that a group such as `01`, `1.5` or `true` keeps its name.
     """
+    import pyarrow as pa
     import pyarrow.csv as pa_csv
 
     if is_dataframe_like(obj):
@@ -127,6 +128,9 @@ def _arrow_bytes_from(obj: Any) -> bytes:
             str(obj),
             read_options=read_options,
             parse_options=parse_options,
+            convert_options=pa_csv.ConvertOptions(
+                column_types={"f0": pa.string(), "f1": pa.string()}
+            ),
         )
         return _table_to_ipc_bytes(table)
 
@@ -209,7 +213,14 @@ class MarkerTable:
         *,
         backend: Literal["pandas", "polars", "pyarrow", "auto"] = "auto",
     ) -> MarkerTable:
-        """Create a MarkerTable directly from a DataFrame."""
+        """Create a MarkerTable directly from a DataFrame.
+
+        The first two columns are the id and the sequence of each marker: strings, whole
+        numbers or categories. Each other column has the depths of one individual: whole
+        numbers from 0 to 65535 of any integer or floating-point type, or strings of digits.
+        A missing depth counts as 0. The analysis methods raise `PyrsxError`, with the name
+        of the column, for any other type and for a number that is not a depth.
+        """
         return cls(data=df, backend=backend)
 
     # ------------------------------------------------------------------ #
