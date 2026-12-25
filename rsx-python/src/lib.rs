@@ -517,50 +517,27 @@ fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<(Popmap, NamedTempFile)> {
     Ok((popmap, tmp))
 }
 
+/// A cell of a string or integer column as text. Nulls and other types give an empty string.
 fn scalar_to_string(array: &dyn arrow::array::Array, row: usize) -> String {
-    use arrow::array::*;
-    use arrow::datatypes::DataType;
+    use arrow::array::AsArray;
+    use arrow::datatypes::{Int32Type, Int64Type, UInt32Type, UInt64Type};
+
     if array.is_null(row) {
-        return String::new();
-    }
-    match array.data_type() {
-        DataType::Utf8 => array
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::LargeUtf8 => array
-            .as_any()
-            .downcast_ref::<LargeStringArray>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::Int32 => array
-            .as_any()
-            .downcast_ref::<Int32Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::Int64 => array
-            .as_any()
-            .downcast_ref::<Int64Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::UInt32 => array
-            .as_any()
-            .downcast_ref::<UInt32Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        DataType::UInt64 => array
-            .as_any()
-            .downcast_ref::<UInt64Array>()
-            .unwrap()
-            .value(row)
-            .to_string(),
-        _ => String::new(),
+        String::new()
+    } else if let Some(values) = array.as_string_opt::<i32>() {
+        values.value(row).to_string()
+    } else if let Some(values) = array.as_string_opt::<i64>() {
+        values.value(row).to_string()
+    } else if let Some(values) = array.as_primitive_opt::<Int32Type>() {
+        values.value(row).to_string()
+    } else if let Some(values) = array.as_primitive_opt::<Int64Type>() {
+        values.value(row).to_string()
+    } else if let Some(values) = array.as_primitive_opt::<UInt32Type>() {
+        values.value(row).to_string()
+    } else if let Some(values) = array.as_primitive_opt::<UInt64Type>() {
+        values.value(row).to_string()
+    } else {
+        String::new()
     }
 }
 
