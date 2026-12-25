@@ -616,7 +616,7 @@ pub(crate) fn bayes_factor_2x2_with_validated_model(
 /// ln B(k + alpha, n - k + beta) - ln B(alpha, beta), from three rising factorials. The two beta
 /// functions themselves share their first digits when the prior is strong. The CUDA kernel has
 /// the same terms.
-fn log_beta_binom_with_prior(k: u64, n: u64, prior: BetaPrior) -> f64 {
+pub(crate) fn log_beta_binom_with_prior(k: u64, n: u64, prior: BetaPrior) -> f64 {
     debug_assert!(k <= n);
     special::ln_rising(prior.alpha, k as f64) + special::ln_rising(prior.beta, (n - k) as f64)
         - special::ln_rising(prior.alpha + prior.beta, n as f64)
@@ -2040,6 +2040,16 @@ mod tests {
         assert_eq!(weighted[0], 1.0);
         assert!((weighted[1] - expanded[0]).abs() < 1e-15);
         assert!((weighted[2] - expanded[2]).abs() < 1e-15);
+    }
+
+    #[test]
+    fn test_fisher_exact_without_individuals_is_one() {
+        // No other table has these margins, so none is less likely than the observed one
+        assert_eq!(special::ln_hypergeometric(0, 0, 0, 0), 0.0);
+        assert_eq!(fisher_exact(0, 0, 0, 0), 1.0);
+        // One empty group leaves one table as well
+        assert!((fisher_exact(0, 3, 0, 5) - 1.0).abs() < 1e-15);
+        assert!((fisher_exact(2, 0, 4, 0) - 1.0).abs() < 1e-15);
     }
 
     #[test]

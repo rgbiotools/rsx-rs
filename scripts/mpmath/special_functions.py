@@ -8,7 +8,9 @@
 None of the values uses a method of the Rust code. The incomplete gamma and beta functions
 come from their convergent series (DLMF 8.7.1 and 8.17.8) and are compared with mpmath where
 mpmath can calculate them. The other values come from the definitions, with enough digits for
-the terms that cancel. Needs mpmath, and gmpy2 for a reasonable time.
+the terms that cancel: every value has 80 correct digits or more before it is written with 20.
+Whether one 2x2 table is more likely than another is decided in whole numbers. Needs mpmath,
+and gmpy2 for a reasonable time.
 """
 
 import math
@@ -19,9 +21,15 @@ from fractions import Fraction
 import mpmath as mp
 from mpmath import mpf
 
-mp.mp.dps = 50
+mp.mp.dps = 80
 # Values below are left out: the tests of 2x2 tables and means end at 1e-16
-LEAST = {"gamma_q": mpf(10) ** -300, "student_t": mpf(10) ** -16, "fisher": mpf(10) ** -16}
+LEAST = {
+    "gamma_q": mpf(10) ** -300,
+    "student_t": mpf(10) ** -16,
+    "student_tail": mpf(10) ** -300,
+    "fisher": mpf(10) ** -16,
+    "fisher_tie": mpf(10) ** -16,
+}
 
 
 def gamma_q(a, x):
@@ -29,7 +37,7 @@ def gamma_q(a, x):
     if x > a + 60 * math.sqrt(a) + 800:
         return mpf(0)
     lost = (x - a - a * math.log(x / a)) / math.log(10) if x > a else 0
-    with mp.workdps(int(70 + lost)):
+    with mp.workdps(int(100 + lost)):
         bits = mp.mp.prec + 40
         a_part, x_part = Fraction(a), Fraction(x)
         up = x_part.numerator * a_part.denominator
@@ -46,9 +54,13 @@ def gamma_q(a, x):
 
 def student_t(t, df):
     """P(|T| >= |t|), the complement of I_y(1/2, df/2) with y = t^2 / (df + t^2)."""
-    if df * math.log1p(t * t / df) > 200:
+    # The tail is below (1 + t^2/df)^(-df/2). Nothing below 1e-300 is written, and the
+    # complement of the series loses as many digits as the tail has zeros.
+    below = mpf(df) * mp.log1p(mpf(t) ** 2 / mpf(df)) / 2
+    if below > 750:
         return mpf(0)
-    with mp.workdps(120):
+    lost = int(below / mp.log(10))
+    with mp.workdps(140 + lost):
         t, df = mpf(t), mpf(df)
         half = mpf(1) / 2
         x, y = df / (df + t * t), t * t / (df + t * t)
@@ -60,45 +72,71 @@ def student_t(t, df):
             term *= ratio
             total += term
             n += 1
-            if ratio < 0.9 and term < total * mpf(10) ** -115:
+            if ratio < 0.9 and term < total * mpf(10) ** -(130 + lost):
                 break
         part = mp.exp(p * mp.log(z) + q * mp.log1p(-z) - log_beta(p, q)) / p * total
         return 1 - part if y < half else part
 
 
 def log_beta(a, b):
-    a, b = mpf(a), mpf(b)
-    digits = abs(mp.log10(a)) + abs(mp.log10(b))
-    with mp.workdps(int(mp.mp.dps + 20 + 2 * digits)):
+    """ln B(a, b). The digits are enough to hold a + b, and the three terms after they cancel."""
+    digits = abs(mp.log10(mpf(a))) + abs(mp.log10(mpf(b)))
+    with mp.workdps(int(mp.mp.dps + 40 + 2 * digits)):
+        a, b = mpf(a), mpf(b)
         return mp.loggamma(a) + mp.loggamma(b) - mp.loggamma(a + b)
 
 
 def beta_binomial(k, n, alpha, beta):
     """ln B(k + alpha, n - k + beta) - ln B(alpha, beta)."""
-    alpha, beta = mpf(alpha), mpf(beta)
-    digits = abs(mp.log10(alpha)) + abs(mp.log10(beta)) + mp.log10(n + 1)
-    with mp.workdps(int(70 + 2 * digits)):
+    digits = abs(mp.log10(mpf(alpha))) + abs(mp.log10(mpf(beta))) + mp.log10(n + 1)
+    with mp.workdps(int(120 + 2 * digits)):
+        alpha, beta = mpf(alpha), mpf(beta)
         return log_beta(k + alpha, n - k + beta) - log_beta(alpha, beta)
 
 
+def bayes_factor(n1, n2, t1, t2, alpha, beta):
+    """Bayes factor of two prevalences against one, with the prior Beta(alpha, beta) for each."""
+    with mp.workdps(100):
+        separate = beta_binomial(n1, t1, alpha, beta) + beta_binomial(n2, t2, alpha, beta)
+        return mp.exp(separate - beta_binomial(n1 + n2, t1 + t2, alpha, beta))
+
+
+def product(first, last):
+    """Product of the whole numbers from first to last, by halves so that the factors stay
+    of one length."""
+    if last - first < 8:
+        return math.prod(range(first, last + 1), start=mp.libmp.MPZ(1))
+    middle = (first + last) // 2
+    return product(first, middle) * product(middle + 1, last)
+
+
 def fisher(a, c, t1, t2):
-    """Two-sided Fisher test, or None if a table is more likely than the observed one by
-    less than the 1e-9 that the test allows for rounding."""
+    """Two-sided Fisher test: the share of the tables that are at most as likely as the
+    observed one.
+
+    The weight of a table relative to the observed one is a ratio of two products of whole
+    numbers. Where 100 digits cannot tell it from 1, the two products are compared."""
     b, d = t1 - a, t2 - c
-    with mp.workdps(60):
-        least = mpf(10) ** -45
+    with mp.workdps(100):
+        least = mpf(10) ** -85
+        near = mpf(10) ** -70
         kept = total = mpf(1)
         for grow, shrink in (((a, d), (b, c)), ((b, c), (a, d))):
             weight, (g, h), (s, r) = mpf(1), grow, shrink
+            steps = 0
             while s and r:
                 step = mpf(s * r) / ((g + 1) * (h + 1))
                 weight *= step
                 g, h, s, r = g + 1, h + 1, s - 1, r - 1
+                steps += 1
                 total += weight
-                if weight <= 1 + least:
+                if abs(weight - 1) < near:
+                    above = product(s + 1, s + steps) * product(r + 1, r + steps)
+                    below = product(g - steps + 1, g) * product(h - steps + 1, h)
+                    if above <= below:
+                        kept += weight
+                elif weight < 1:
                     kept += weight
-                elif weight < 1 + mpf(10) ** -8:
-                    return None
                 if step < 1 and weight < least * (1 - step):
                     break
         return kept / total
@@ -107,9 +145,13 @@ def fisher(a, c, t1, t2):
 FUNCTIONS = {
     "gamma_q": gamma_q,
     "student_t": student_t,
+    "student_tail": student_t,
     "log_beta": log_beta,
     "beta_binomial": beta_binomial,
+    "beta_binomial_large": beta_binomial,
+    "bayes_factor": bayes_factor,
     "fisher": fisher,
+    "fisher_tie": fisher,
 }
 
 
@@ -160,6 +202,70 @@ def grid():
         (10**9, 10**9 + 90000, 4 * 10**9, 4 * 10**9 - 1), (4 * 10**9, 5, 4 * 10**9, 10),
     ))  # fmt: skip
 
+    yield from far_grid()
+
+
+def far_grid():
+    """Arguments at the ends of binary64 and of the group sizes, after the rows of `grid`."""
+    # The square of t leaves the range of binary64 above 1.34e154, and x = df / (df + t^2)
+    # leaves it below
+    far = [1e19, 1e77, 1e100, 1.3e154, 1.4e154, 1e155, 1e160, 1.87149613706298e169, 1e200]
+    far += [2.1769147749388544e285, 1e300, 1.7e308]
+    low = [1e-300, 1e-100, 1e-20, 1e-6, 1e-3, 0.01, 0.05, 0.1, 0.3]
+    for df in low + [0.5, 0.562942715696088, 0.6109248875660883, 1, 1.5, 1.9, 3, 10, 35]:
+        for t in far:
+            yield "student_t", t, df
+            yield "student_tail", t, df
+    for df in low:
+        for t in (1e-200, 1e-9, 1e-3, 0.1, 0.5, 1, 1.5, 2, 3, 5, 8, 12, 20, 50, 1e3, 1e8):
+            yield "student_t", t, df
+    # Tails that the p-value of a test cuts off at 1e-16
+    for df in (0.5, 1, 2, 3, 5, 10, 30, 39, 41, 105, 1000, 1e5, 1e10, 1e15, 1e18, 1e19, 1e22):
+        for t in (9, 12, 16, 20, 26, 30, 34, 37, 50, 100, 1e3, 1e5, 1e8, 1e12):
+            yield "student_tail", t, df
+
+    # ln B itself is in range where the logarithm of one gamma function is not
+    huge = [1e150, 9.542686930158714e236, 9.551533811169913e236, 1e250, 1e300]
+    huge += [2.5e305, 2.6e305, 1e306, 1e307, 1e308]
+    for i, b in enumerate(huge):
+        for a in [1e-300, 1e-8, 0.5, 1, 7, 9.999, 10, 12, 1e3, 1e16, 1e100, *huge[: i + 1]]:
+            yield "log_beta", a, b
+
+    # Counts of the size of the largest groups, and priors up to the end of binary64
+    wide = [1e-8, 0.2, 1, 9.9, 100, 1e6, 1e9, 1e15, 1e16, 1e20, 1e100, 1e300, 1.7e308]
+    giga = 10**9
+    counts = ((4 * giga, 4 * giga), (8 * giga, 8 * giga), (0, 8 * giga), (1, 4 * giga))
+    counts += ((3 * giga, 8 * giga), (2**32 - 1, 2**33 - 2), (3, 7))
+    for k, n in counts:
+        for alpha in wide:
+            for beta in wide:
+                yield "beta_binomial_large", k, n, alpha, beta
+
+    yield from (("bayes_factor", *case) for case in (
+        (4 * giga, 4 * giga, 4 * giga, 4 * giga, 9.9, 0.2),
+        (4 * giga, 4 * giga, 4 * giga, 4 * giga, 1e15, 100.0),
+        (4 * giga, 4 * giga, 4 * giga, 4 * giga, 1e9, 1.0),
+        (4 * giga, 4 * giga, 4 * giga, 4 * giga, 1e16, 1.0),
+        (2 * giga, 2 * giga + 50000, 4 * giga, 4 * giga, 1.0, 1.0),
+        (3 * giga, 3 * giga - 70000, 4 * giga, 4 * giga, 0.5, 0.5),
+        (2**32 - 1, 2**32 - 1, 2**32 - 1, 2**32 - 1, 1e20, 1e9),
+        (18, 3, 20, 25, 1.0, 1.0), (18, 3, 20, 25, 1e18, 1e18), (9, 1, 10, 10, 8.0, 2.0),
+    ))  # fmt: skip
+
+    yield "fisher", 0, 0, 0, 0
+    # Tables that are as likely as the observed one, or more likely by less than 1e-9. The
+    # first two differ from a tie by one part in 4e18.
+    yield from (("fisher_tie", *table) for table in (
+        (2 * giga, 2 * giga, 4 * giga, 4 * giga - 2),
+        (2 * giga - 1, 2 * giga - 1, 4 * giga, 4 * giga - 2),
+        (50001, 50000, 99999, 100001), (6020000, 6000000, 12019998, 12020000),
+        (4010000, 4000000, 8009998, 8010000), (2003000, 2000000, 4002998, 4003000),
+        (2 * giga + 1, 2 * giga - 1, 4 * giga, 4 * giga),
+        (2**31 + 1, 2**31 - 1, 2**32 - 1, 2**32 - 1),
+        (2025900090, 2027970689, 4051710167, 4055851271), (30, 20, 50, 50), (10, 30, 30, 50),
+        (3, 1, 6, 6), (7, 2, 9, 12), (2 * giga + 90000, 2 * giga, 4 * giga, 4 * giga),
+    ))  # fmt: skip
+
 
 def drawn(count):
     rng = random.Random(20261225)
@@ -188,6 +294,44 @@ def drawn(count):
         cells = (round(t * min(1, max(0, rate + s))) for t, s in ((t1, shift), (t2, -shift)))
         yield "fisher", *cells, t1, t2
 
+    # The ends of binary64 and of the group sizes, from numbers of their own so that the rows
+    # above stay the same
+    far = random.Random(20261226)
+    for _ in range(count):
+        yield "student_tail", 10 ** far.uniform(0, 308), 10 ** far.uniform(-6, 1.6)
+        yield "student_t", 10 ** far.uniform(-3, 308), 10 ** far.uniform(-6, 0)
+        low, high = far.choice(((1, 307.9), (200, 307.9), (-300, 307.9)))
+        yield "log_beta", 10 ** far.uniform(low, high), 10 ** far.uniform(low, high)
+        n = int(10 ** far.uniform(3, 9.93))
+        low, high = far.choice(((-8, 2), (-2, 20), (6, 20), (-8, 300)))
+        prior = 10 ** far.uniform(low, high), 10 ** far.uniform(low, high)
+        yield "beta_binomial_large", far.randint(0, n), n, *prior
+        # Two groups of nearly one size, and a table next to the image of another in them
+        t1 = int(10 ** far.uniform(1, 8.5))
+        t2 = t1 + far.randint(-3, 3)
+        a = min(t1, max(0, t1 // 2 + round(far.uniform(-4, 4) * math.sqrt(t1) / 2)))
+        yield "fisher_tie", a, min(t2, max(0, t1 - a + far.randint(-2, 2))), t1, t2
+
+
+def fisher_of_all_tables(a, c, t1, t2):
+    """The two-sided Fisher test from the binomial coefficients of every table."""
+    marked = a + c
+    cells = range(max(0, marked - t2), min(t1, marked) + 1)
+    weights = [math.comb(t1, cell) * math.comb(t2, marked - cell) for cell in cells]
+    observed = math.comb(t1, a) * math.comb(t2, c)
+    return mpf(sum(weight for weight in weights if weight <= observed)) / sum(weights)
+
+
+def beta_binomial_of_whole_numbers(k, n, alpha, beta):
+    """ln of alpha (alpha + 1) ... (alpha + k - 1) times the same for beta and n - k, over
+    the same for alpha + beta and n."""
+
+    def rising(start, count):
+        return math.prod(range(start, start + count))
+
+    parts = rising(alpha, k) * rising(beta, n - k)
+    return mp.log(mpf(parts) / rising(alpha + beta, n))
+
 
 def write(rows):
     print("# Generated by scripts/mpmath/special_functions.py, do not edit.")
@@ -196,14 +340,24 @@ def write(rows):
         value = FUNCTIONS[name](*args)
         if value is None or value < LEAST.get(name, -mp.inf):
             continue
-        # mpmath sums other series, so a mistake in one of them shows
+        # mpmath sums other series, so a mistake in one of them shows. Whole numbers show
+        # one in the walk from table to table and in the gamma functions.
+        other = None
         if name == "gamma_q" and args[0] < 2000:
             other = mp.gammainc(mpf(args[0]), mpf(args[1]), mp.inf, regularized=True)
-            assert abs(value - other) < mpf(10) ** -30 * other, (args, value, other)
-        if name == "student_t" and args[1] < 2000 and args[0] < 50:
+        if name.startswith("student_t") and 1e-6 <= args[1] < 2000:
             t, df = map(mpf, args)
-            other = mp.betainc(df / 2, 0.5, 0, df / (df + t * t), regularized=True)
-            assert abs(value - other) < mpf(10) ** -30 * other, (args, value, other)
+            if t < 50 or t > 1e18:
+                other = mp.betainc(df / 2, 0.5, 0, df / (df + t * t), regularized=True)
+        if name.startswith("fisher") and args[2] + args[3] <= 3000:
+            other = fisher_of_all_tables(*args)
+        if name.startswith("beta_binomial") and args[1] <= 5000:
+            if all(float(shape).is_integer() and shape <= 1e4 for shape in args[2:]):
+                other = beta_binomial_of_whole_numbers(*(int(arg) for arg in args))
+        if other is not None:
+            # The error of a logarithm below 1 is absolute, as in the tests
+            unit = max(1, abs(other)) if "beta" in name else other
+            assert abs(value - other) < mpf(10) ** -30 * unit, (args, value, other)
         print(name, *(repr(arg) for arg in args), mp.nstr(value, 20), sep="\t")
 
 

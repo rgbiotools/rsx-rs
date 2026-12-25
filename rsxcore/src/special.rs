@@ -495,4 +495,86 @@ mod tests {
             assert_eq!(ln_beta(row[0], row[1]), ln_beta(row[1], row[0]));
         }
     }
+
+    #[test]
+    fn ln_beta_keeps_the_error_of_its_documentation() {
+        // Both arguments at the end of binary64, where ln Γ of one of them is not in range
+        let largest = ln_beta(1e308, 1e308);
+        assert!((largest / -1.3862943611198906e308 - 1.0).abs() < 1e-15);
+        check("log_beta", 2e-14, all, |row| ln_beta(row[0], row[1]));
+    }
+
+    fn fisher(row: &[f64]) -> f64 {
+        let [n1, n2, t1, t2] = [0, 1, 2, 3].map(|i| row[i] as u32);
+        stats::fisher_exact(n1, n2, t1, t2)
+    }
+
+    #[test]
+    fn fisher_tells_a_tie_from_a_table_that_is_more_likely() {
+        check("fisher_tie", 1e-13, all, fisher);
+    }
+
+    fn beta_binomial(row: &[f64]) -> f64 {
+        let prior = stats::BetaPrior {
+            alpha: row[2],
+            beta: row[3],
+        };
+        stats::log_beta_binom_with_prior(row[0] as u64, row[1] as u64, prior)
+    }
+
+    #[test]
+    fn beta_binomial_keeps_its_digits_for_large_counts() {
+        check("beta_binomial", 2e-14, all, beta_binomial);
+        check("beta_binomial_large", 2e-14, all, beta_binomial);
+    }
+
+    /// The factor is the exponential of a sum of three logarithms, so its error is that of
+    /// the sum: the bound is 2e-14 for each unit of the logarithms, or for each logarithm
+    /// below 1.
+    #[test]
+    fn bayes_factor_matches_the_reference_values() {
+        let rows = rows("bayes_factor");
+        assert!(!rows.is_empty(), "no values of bayes_factor");
+        let mut worst: f64 = 0.0;
+        for row in &rows {
+            let [n1, n2, t1, t2] = [0, 1, 2, 3].map(|i| row[i] as u32);
+            let prior = stats::BetaPrior {
+                alpha: row[4],
+                beta: row[5],
+            };
+            let model = stats::BayesFactorModel {
+                alternative_group1: prior,
+                alternative_group2: prior,
+                null: prior,
+            };
+            let own = stats::bayes_factor_2x2_with_model(n1, n2, t1, t2, &model).unwrap();
+            let counts = [(n1, t1), (n2, t2)].map(|(k, n)| (u64::from(k), u64::from(n)));
+            let pooled = (counts[0].0 + counts[1].0, counts[0].1 + counts[1].1);
+            let size: f64 = [counts[0], counts[1], pooled]
+                .iter()
+                .map(|&(k, n)| stats::log_beta_binom_with_prior(k, n, prior).abs().max(1.0))
+                .sum();
+            let error = (own - row[6]).abs() / row[6] / size;
+            assert!(
+                error < 2e-14,
+                "bayes_factor {row:?}: {own:e}, error {error:e} of {size:e}"
+            );
+            worst = worst.max(error);
+        }
+        println!(
+            "bayes_factor: {} values, error {worst:e} for each unit of its logarithms",
+            rows.len()
+        );
+    }
+
+    #[test]
+    fn student_t_tail_matches_the_reference_values_below_the_floor() {
+        check("student_tail", 5e-13, all, |row| {
+            student_t_tail(row[0], row[1])
+        });
+        let reported = |row: &[f64]| row[2] >= 1e-16;
+        check("student_tail", 5e-14, reported, |row| {
+            student_t_tail(row[0], row[1])
+        });
+    }
 }
