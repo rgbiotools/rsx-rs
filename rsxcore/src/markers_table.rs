@@ -1065,10 +1065,8 @@ mod tests {
         #[cfg(feature = "parallel")]
         #[test]
         fn chunks_cover_the_table_and_never_split_a_row(
-            rows in prop::collection::vec("[0-9	]{0,20}
-?
-", 0..=40),
-            last in "[0-9	]{0,20}",
+            rows in prop::collection::vec("[0-9\t]{0,20}\r?\n", 0..=40),
+            last in "[0-9\t]{0,20}",
             target in 0_usize..=120,
         ) {
             let table = rows.concat() + &last;
