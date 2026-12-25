@@ -90,25 +90,25 @@ fn one_marker_in_nine_of_ten_males_and_one_of_ten_females() {
 fn a_perfect_marker_needs_enough_individuals() {
     // The largest table in which a marker that all of n males and none of n females carry is
     // still below 0.05 after the Bonferroni correction
-    let largest = |p: f64| (0.05 / p).floor() as u64;
-    let grouped = |n: u64| {
-        let digits = n.to_string();
-        let mut text = String::new();
-        for (i, digit) in digits.chars().enumerate() {
-            if i > 0 && (digits.len() - i).is_multiple_of(3) {
-                text.push(',');
-            }
-            text.push(digit);
+    let largest = |p: f64| {
+        let markers = (0.05 / p).ceil() - 1.0;
+        if markers >= 1e9 {
+            format!("{:.1} billion", markers / 1e9)
+        } else if markers >= 1e6 {
+            format!("{:.1} million", markers / 1e6)
+        } else if markers >= 1e3 {
+            format!("{:.0},{:03.0}", (markers / 1e3).floor(), markers % 1e3)
+        } else {
+            format!("{markers:.0}")
         }
-        text
     };
     for n in [6, 8, 10, 12, 15, 20] {
         let fisher = 2.0 / choose(2 * n, n);
         close(stats::fisher_exact(n, 0, n, n), fisher);
         let row = format!(
             "| {n} | {} | {} |",
-            grouped(largest(stats::p_association(n, 0, n, n))),
-            grouped(largest(fisher))
+            largest(stats::p_association(n, 0, n, n)),
+            largest(fisher)
         );
         shows("Is one marker linked to sex?", &[&row]);
     }

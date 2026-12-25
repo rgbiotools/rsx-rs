@@ -105,8 +105,8 @@ more markers than this:
 | 8 | 107 | 321 |
 | 10 | 877 | 4,618 |
 | 12 | 7,044 | 67,603 |
-| 15 | 156,919 | 3,877,938 |
-| 20 | 26,674,228 | 3,446,163,220 |
+| 15 | 156,919 | 3.9 million |
+| 20 | 26.7 million | 3.4 billion |
 
 A RAD table often has 100,000 markers. With ten males and ten females, =signif= can
 then never give a hit, whatever the biology. Zero hits from such a panel say nothing
