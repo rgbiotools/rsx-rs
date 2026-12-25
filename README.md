@@ -46,7 +46,7 @@ cargo install rsx-cli
 
 ### GitHub release
 
-Pre-built binaries for Linux (x86_64 and aarch64), macOS (x86_64 and arm64), and Windows (the Windows build omits `map`):
+Pre-built binaries for Linux (x86_64 and aarch64) and macOS (x86_64 and arm64):
 
 ```bash
 # https://github.com/rgbiotools/rsx-rs/releases
@@ -60,6 +60,12 @@ git clone https://github.com/rgbiotools/rsx-rs.git
 cd rsx-rs
 cargo build --release
 # binary: target/release/rsx
+```
+
+There is no binary for Windows, because minimap2 does not build there. Every command but `map` builds from source with:
+
+```bash
+cargo install rsx-cli --no-default-features
 ```
 
 `map` is enabled by default on the CLI. CUDA chi-square batches and parquet output are off unless requested:
