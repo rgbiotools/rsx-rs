@@ -140,7 +140,27 @@ The first version computed every step from the comparison. It halved the instruc
 but each load had to wait for the count before it. The second version moves by eight
 bytes as long as the words are equal, so the processor reads ahead, and it counts only at
 the first difference. A field that does not start with =0= skips the comparison, which
-keeps the dense table near its old time.
+keeps the dense table near its old time in the commands.
+
+The parser bench runs each path alone, with one thread. Millions of lines per second before
+(f91b7e1) and after (6e56bfc), from =benchmarks/results/bench_parser.csv=:
+
+| Path | /P. altivelis/ before | after | Change | dense before | after | Change |
+|------+-----------------------+-------+--------+--------------+-------+--------|
+| =presence at depth 1= | 8.94 | 15.73 | +76% | 5.30 | 5.38 | +2% |
+| =presence at depth 10= | 8.74 | 15.83 | +81% | 5.27 | 5.23 | -1% |
+| =depths= | 7.61 | 13.66 | +80% | 4.87 | 4.40 | -10% |
+| =full rows= | 6.34 | 10.57 | +67% | 4.47 | 3.78 | -15% |
+| =count_markers at depth 1= | 16.87 | 26.57 | +57% | 43.05 | 42.27 | -2% |
+| =count_markers at depth 10= | 9.82 | 17.43 | +77% | 31.74 | 31.92 | +1% |
+| =par_fold_reduce at depth 1= | 8.99 | 14.81 | +65% | 5.21 | 4.51 | -13% |
+| =par_fold_reduce at depth 10= | 9.59 | 15.01 | +56% | 5.45 | 4.56 | -16% |
+| =par_filter_map_presence at depth 10= | 8.79 | 15.32 | +74% | 4.54 | 4.99 | +10% |
+
+On the RAD table every path reads 56% to 81% more lines per second. On the dense table four
+paths read 10% to 16% fewer, one reads 10% more, and four stay within 2%. The change is a
+gain for tables with many absent individuals, and a loss for some uses of a table where
+nearly every individual has every marker.
 
 ** Wider vectors
 

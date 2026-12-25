@@ -16,7 +16,9 @@ All notable changes to rsx-rs are documented here.
 ### Changed
 - Commands that read a marker table skip absent individuals eight bytes at a time. On full RAD
   tables of 7 and 29 million markers `signif`, `distrib`, `freq` and `depth` are 1.4 to 1.8 times
-  as fast as v0.5.0 with one thread, and 1.1 to 1.4 times with 16.
+  as fast as v0.5.0 with one thread, and 1.1 to 1.4 times with 16. On a synthetic table with 97%
+  of the depths above 0 the commands need between 8% fewer and 5% more cycles, and single paths of
+  the parser read up to 16% fewer lines per second.
 - `process` formats its table in windows while it writes, and no longer holds the whole text
   in memory. With one thread the largest memory falls by 18% and 30% on two RAD panels.
 - Tables in Arrow and Parquet are filtered in parallel, also when the data come as one batch.
