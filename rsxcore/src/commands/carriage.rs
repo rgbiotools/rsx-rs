@@ -159,6 +159,52 @@ struct State {
 /// A peak of the likelihood, with its height.
 type Peak = (f64, State);
 
+/// Peaks of the likelihood of one model in the order in which they were found, at least one.
+struct Peaks {
+    first: Peak,
+    others: Vec<Peak>,
+}
+
+impl Peaks {
+    fn iter(&self) -> impl Iterator<Item = &Peak> {
+        std::iter::once(&self.first).chain(&self.others)
+    }
+
+    /// The highest peak, and the last one of those with the same height.
+    fn highest(&self) -> &Peak {
+        self.others.iter().fold(&self.first, |highest, peak| {
+            if peak.0.total_cmp(&highest.0).is_lt() {
+                highest
+            } else {
+                peak
+            }
+        })
+    }
+
+    /// Two fits that end on the same peak count once.
+    fn distinct(self) -> Self {
+        let mut kept = Self {
+            first: self.first,
+            others: Vec::with_capacity(self.others.len()),
+        };
+        for (like, state) in self.others {
+            let known = kept.iter().any(|(other_like, other)| {
+                (like - other_like).abs() < 1e-3
+                    && (state.theta[0] - other.theta[0]).abs() < 0.05
+                    && state
+                        .carriage
+                        .iter()
+                        .zip(&other.carriage)
+                        .all(|(a, b)| (a - b).abs() < 0.05)
+            });
+            if !known {
+                kept.others.push((like, state));
+            }
+        }
+        kept
+    }
+}
+
 /// The best fits for one prior and size, as logarithms of the likelihood with the weight of both.
 struct Part {
     null: f64,
@@ -185,33 +231,6 @@ struct Term {
 fn ridge(state: &State) -> f64 {
     let shares: f64 = state.alpha.iter().map(|alpha| alpha * alpha).sum();
     0.5 * (WEAK * state.theta[0].powi(2) + RIDGE * (shares + state.beta.powi(2)))
-}
-
-fn highest(peaks: &[Peak]) -> &Peak {
-    peaks
-        .iter()
-        .max_by(|a, b| a.0.total_cmp(&b.0))
-        .expect("every model has a fit")
-}
-
-/// Two fits that end on the same peak count once.
-fn distinct(peaks: Vec<Peak>) -> Vec<Peak> {
-    let mut kept: Vec<Peak> = Vec::with_capacity(peaks.len());
-    for (like, state) in peaks {
-        let known = kept.iter().any(|(other_like, other)| {
-            (like - other_like).abs() < 1e-3
-                && (state.theta[0] - other.theta[0]).abs() < 0.05
-                && state
-                    .carriage
-                    .iter()
-                    .zip(&other.carriage)
-                    .all(|(a, b)| (a - b).abs() < 0.05)
-        });
-        if !known {
-            kept.push((like, state));
-        }
-    }
-    kept
 }
 
 /// Terms of the likelihood that do not change during the fit.
@@ -350,8 +369,8 @@ impl Design {
 
     /// First guesses of who carries the marker, by the least number of reads of a carrier:
     /// those with two reads; everyone, and those without reads have lost it; or only those with
-    /// many reads, and the others show strays.
-    fn guesses(&self, depth: &[f64]) -> Vec<(f64, State)> {
+    /// many reads, and the others show strays. The first of them is apart, so there is always one.
+    fn guesses(&self, depth: &[f64]) -> ((f64, State), Vec<(f64, State)>) {
         let many = depth.iter().copied().fold(0.0, f64::max) / 4.0;
         let guess = |least: f64| {
             let mut sums = vec![[0.0f64; 2]; self.n_strata];
@@ -378,11 +397,12 @@ impl Design {
             };
             (least, state)
         };
-        let mut guesses = GUESSES.map(guess).to_vec();
+        let [first, others @ ..] = GUESSES.map(guess);
+        let mut others = Vec::from(others);
         if depth.iter().any(|&y| y >= 2.0 && y < many) {
-            guesses.push(guess(many));
+            others.push(guess(many));
         }
-        guesses
+        (first, others)
     }
 
     /// Fit the depth and the loads to the individuals with at least `least` reads.
@@ -713,28 +733,38 @@ impl Design {
     /// The likelihood can have more than one peak. So each model starts from several first guesses,
     /// from the `known` peaks for another prior or size, and from the best solution of the
     /// other model.
-    fn solve(&self, reads: &Reads, prior: &LoadPrior, known: &[Vec<Peak>; 2]) -> [Vec<Peak>; 2] {
+    fn solve(&self, reads: &Reads, prior: &LoadPrior, known: Option<&[Peaks; 2]>) -> [Peaks; 2] {
         let models = [Model::Null, Model::Free];
         let fit = |model, mut state: State| {
             let like = self.fit(reads, prior, model, &mut state);
             (like, state)
         };
-        let mut guesses = self.guesses(reads.depth);
-        for (least, state) in &mut guesses {
+        let (mut guess, mut others) = self.guesses(reads.depth);
+        for (least, state) in std::iter::once(&mut guess).chain(&mut others) {
             self.settle(reads, prior, *least, state);
         }
         let mut found = [0, 1].map(|k| {
-            let states = known[k].iter().chain(&guesses).map(|(_, state)| state);
-            states
-                .map(|state| fit(models[k], state.clone()))
-                .collect::<Vec<_>>()
+            let climb = |(_, state): &(f64, State)| fit(models[k], state.clone());
+            match known {
+                Some(known) => {
+                    let guesses = std::iter::once(&guess).chain(&others);
+                    Peaks {
+                        first: climb(&known[k].first),
+                        others: known[k].others.iter().chain(guesses).map(climb).collect(),
+                    }
+                }
+                None => Peaks {
+                    first: climb(&guess),
+                    others: others.iter().map(climb).collect(),
+                },
+            }
         });
         for (own, other) in [(1, 0), (0, 1)] {
-            let mut state = highest(&found[other]).1.clone();
+            let mut state = found[other].highest().1.clone();
             self.restart(&mut state);
-            found[own].push(fit(models[own], state));
+            found[own].others.push(fit(models[own], state));
         }
-        found.map(distinct)
+        found.map(Peaks::distinct)
     }
 
     /// The best fits of a marker for every size and prior.
@@ -764,16 +794,16 @@ impl Design {
             })
             .collect();
 
-        let mut known = [Vec::new(), Vec::new()];
+        let mut known: Option<[Peaks; 2]> = None;
         let mut parts: Vec<Part> = settings
             .iter()
             .map(|(reads, prior, weight)| {
-                known = self.solve(reads, prior, &known);
-                let (null, free) = (highest(&known[0]).0, highest(&known[1]));
+                let found = self.solve(reads, prior, known.as_ref());
+                let [(null, _), free] = known.insert(found).each_ref().map(Peaks::highest);
                 Part {
                     null: null + weight,
                     // The null model is a case of the free one
-                    free: free.0.max(null) + weight,
+                    free: free.0.max(*null) + weight,
                     complete: f64::NEG_INFINITY,
                     state: free.1.clone(),
                 }
@@ -1499,13 +1529,13 @@ mod tests {
             }
             let (mut null, mut free) = (Vec::new(), Vec::new());
             for_each_part(design, &depth, exposure, |reads, prior| {
-                let peaks = design.solve(reads, prior, &[Vec::new(), Vec::new()]);
+                let peaks = design.solve(reads, prior, None);
                 let weight = prior.share.ln();
                 for ((model, own), peaks) in [(Model::Null, &mut null), (Model::Free, &mut free)]
                     .into_iter()
                     .zip(&peaks)
                 {
-                    let state = &highest(peaks).1;
+                    let state = &peaks.highest().1;
                     let shares: Vec<f64> = design
                         .cell
                         .iter()
