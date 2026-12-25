@@ -84,16 +84,20 @@ class PageTests(unittest.TestCase):
         self.assertIn(f"in {wrong} of the 1,400 panels", self.page)
 
     def test_right_labels(self):
+        # A row of the page has one or more sizes, such as "3 + 3, 4 + 4 or 5 + 5"
+        shown = {}
+        for line in PAGE.read_text().splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            sizes = re.findall(r"(\d+) \+ \1\b", cells[0])
+            if line.strip().startswith("|") and sizes:
+                for size in sizes:
+                    shown[int(size)] = [int(cell) for cell in cells[1:]]
+        counted = {}
         for (labels, size), count in self.counts.items():
-            if labels != "right":
-                continue
-            other = 200 - count["XY"] - count["undifferentiated"]
-            answers = f"{count['XY']} | {count['undifferentiated']} | {other} |"
-            row = re.search(
-                rf"\|[^|]*\b{size} \+ {size}\b[^|]*\| ([^|]*\|){{3}}", self.page
-            )
-            self.assertIsNotNone(row, f"no row for {size} + {size}")
-            self.assertTrue(row.group().endswith(f" {answers}"), row.group())
+            if labels == "right":
+                other = 200 - count["XY"] - count["undifferentiated"]
+                counted[size] = [count["XY"], count["undifferentiated"], other]
+        self.assertEqual(shown, counted)
 
     def test_markers_of_females_in_the_panels_called_zw(self):
         markers = sorted(
