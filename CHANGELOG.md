@@ -4,6 +4,32 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Changed
+- **Breaking, `rsxcore` with the feature `arrow-input`:** `ArrowSourceError` has the new
+  variants `Convert`, `TextType`, `TextValue`, `DepthType` and `DepthValue`, and
+  `ArrowMarkerSource::batches` gives ids and sequences as string views and depths as `UInt16`
+  without nulls, whatever the types of the input. `source::text_column` reads a column of any
+  string, number or dictionary type as text.
+- **`pyrsx`:** a depth in a DataFrame that is negative, above 65535 or not whole is an error
+  that names the column and the row. It was changed without a message: -1 became 0, 70000
+  became 65535 and 2.5 became 3. Missing depths still count as 0, and depths stored as text are
+  still read like the fields of a marker table file.
+
+### Fixed
+- **`pyrsx`:** columns of some types in a DataFrame were read as empty text or as depths of 0
+  without an error.
+  - Categories of pandas and polars and string-view columns gave empty ids, sequences,
+    individuals and groups. With a categorical group column, `depth` returned a blank `Group`
+    for every individual, and `distrib`, `signif` and `triage` stopped with
+    `Found 1 group(s) in popmap`. They now give the same results as plain strings, and so do
+    groups stored as 8-bit, 16-bit or floating-point whole numbers.
+  - Depths stored as `float16` or as string views counted as 0, so the markers of that individual
+    looked absent. They are now read.
+  - A column of any other type, such as a group or a depth stored as `bool`, is an error that
+    names the column and its type.
+- **`pyrsx`:** in a popmap file that is used with a DataFrame, groups such as `true`, `1.5` or a
+  date became empty, and `01` became `1`. They now keep their names.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
