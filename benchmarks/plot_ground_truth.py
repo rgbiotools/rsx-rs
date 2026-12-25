@@ -41,9 +41,9 @@ LIBRARY_NAMES = {
 METHODS = {
     "signif -d 1": ("signif", "bonferroni", "1"),
     "signif -d 5": ("signif", "bonferroni", "5"),
-    "triage -d 5": ("triage", "posterior", "5"),
+    "triage -d 1": ("triage", "posterior", "1"),
     "cmh -d 1": ("cmh", "fdr", "1"),
-    "carriage -d 5": ("carriage", "bonferroni", "5"),
+    "carriage -d 1": ("carriage", "bonferroni", "1"),
 }
 CLASS_NAMES = {
     "all": "all males",
@@ -162,7 +162,7 @@ def limits_table(results: Path) -> str:
 
 def any_table(summary: Summary, library: str) -> str:
     """Chance to report one or more of ten markers, by fish and depth."""
-    methods = ["signif -d 1", "signif -d 5", "carriage -d 5"]
+    methods = ["signif -d 1", "signif -d 5", "carriage -d 1"]
     header = ["Fish of each sex", "Reads of two copies"]
     header += [f"={m}=, {c}" for c in ("all males", "60% of males") for m in methods]
     body: list = []
@@ -180,7 +180,7 @@ def any_table(summary: Summary, library: str) -> str:
 
 def scenario_table(summary: Summary, fish: int) -> str:
     """Power for the markers of every Y, and the realised error, for each scenario."""
-    methods = ["signif -d 1", "signif -d 5", "triage -d 5", "cmh -d 1", "carriage -d 5"]
+    methods = list(METHODS)
     header = ["Design"] + [f"={method}=" for method in methods]
     body = []
     for name, text in SCENARIO_NAMES.items():
@@ -223,6 +223,45 @@ def reliability_table(results: Path, fish: str, min_depth: str) -> str:
     return org_table(header, body)
 
 
+def called_table(results: Path) -> str:
+    """The markers with a posterior of 0.9 or more: what was stated, and how many are linked."""
+    sums: dict = {}
+    for row in read_csv(results / "ground_truth_reliability.csv"):
+        n = int(row["markers"])
+        if (
+            n
+            and float(row["low"]) >= 0.9
+            and float(row["depth"]) == 20
+            and row["min_depth"] == "1"
+        ):
+            key = (row["scenario"], row["library"], int(row["fish"]))
+            old = sums.get(key, (0, 0.0, 0.0))
+            new = (n, n * float(row["stated"]), n * float(row["linked"]))
+            sums[key] = tuple(a + b for a, b in zip(old, new))
+    header = ["Design"]
+    header += [
+        f"{f} fish: {what}"
+        for f in SCENARIO_FISH
+        for what in ("markers", "stated", "linked")
+    ]
+    body = []
+    for name, text in SCENARIO_NAMES.items():
+        line = [text]
+        for fish in SCENARIO_FISH:
+            grid = name in LIBRARIES
+            key = (
+                ("grid", name, fish) if grid else (name, SCENARIOS[name].library, fish)
+            )
+            n, stated, linked = sums.get(key, (0, 0.0, 0.0))
+            line += (
+                [str(n), f"{stated / n:.2f}", f"{linked / n:.2f}"]
+                if n
+                else ["0", "", ""]
+            )
+        body.append(line)
+    return org_table(header, body)
+
+
 def species_table(results: Path) -> str:
     """The recorded sexes: hits, and how many of the placed ones lie on the known place."""
     rows = read_csv(results / "sex_marker_methods.csv")
@@ -246,7 +285,7 @@ def species_table(results: Path) -> str:
     for species in dict.fromkeys(row["species"] for row in rows):
         for kind, text in (
             ("", species),
-            ("corrected_", f"- without its {'wrong'} fish"),
+            ("corrected_", "- without its wrongly labelled fish"),
         ):
             line = [text]
             for method in methods:
@@ -299,7 +338,8 @@ def tables(results: Path) -> dict[str, str]:
         "limits": limits_table(results),
         "any-one": any_table(summary, "one"),
         "any-skewed": any_table(summary, "skewed"),
-        "reliability": reliability_table(results, "30", "5"),
+        "called": called_table(results),
+        "reliability": reliability_table(results, "30", "1"),
     }
     for fish in SCENARIO_FISH:
         out[f"scenarios-{fish}"] = scenario_table(summary, fish)
