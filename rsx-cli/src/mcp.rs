@@ -405,6 +405,28 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "rsx_run_carriage",
+            "title": "Run Exposure-Aware Carriage Test",
+            "description": "Run `rsx carriage` to test association with the groups when libraries differ in depth or in the fragments they keep. It learns from common markers how many reads a carrier should show, so a missing read is no proof of a missing marker.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "markers_table": { "type": "string" },
+                    "popmap": { "type": "string", "description": "individual<TAB>group, with an optional third column for the stratum" },
+                    "strata": { "type": "string", "description": "Optional two-column individual<TAB>stratum TSV" },
+                    "output_file": { "type": "string" },
+                    "carriers_file": { "type": "string", "description": "Optional TSV with the probability of carriage of each individual" },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "threshold": { "type": "number", "default": 0.05 },
+                    "screen": { "type": "number", "default": 0.1 },
+                    "max_axes": { "type": "integer", "minimum": 0, "default": 10 },
+                    "emit_all": { "type": "boolean", "default": false },
+                    "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+                },
+                "required": ["markers_table", "popmap", "output_file"]
+            }
+        },
+        {
             "name": "rsx_run_assoc",
             "title": "Run PC-Adjusted Rao Score Association Test",
             "description": "Run `rsx assoc` to test markers for sex association while adjusting for population structure via leading PCA components or external covariates.",
@@ -588,6 +610,7 @@ fn handle_tool_call(id: Value, params: &Value) -> Value {
         "rsx_run_pca" => call_run_pca(&args),
         "rsx_run_dosage" => call_run_dosage(&args),
         "rsx_run_cmh" => call_run_cmh(&args),
+        "rsx_run_carriage" => call_run_carriage(&args),
         "rsx_run_assoc" => call_run_assoc(&args),
         "rsx_run_sexcheck" => call_run_sexcheck(&args),
         "rsx_run_windows" => call_run_windows(&args),
@@ -1061,6 +1084,36 @@ fn call_run_cmh(args: &Value) -> Result<String, String> {
     ))
 }
 
+fn call_run_carriage(args: &Value) -> Result<String, String> {
+    let output_file = req_str(args, "output_file")?.to_string();
+    let (group1, group2) = opt_groups(args)?;
+    commands::carriage::run(&commands::carriage::CarriageParams {
+        markers_table_path: req_str(args, "markers_table")?.to_string(),
+        popmap_file_path: req_str(args, "popmap")?.to_string(),
+        strata_file_path: opt_str_option(args, "strata"),
+        output_file_path: output_file.clone(),
+        carriers_file_path: opt_str_option(args, "carriers_file"),
+        exposure_file_path: None,
+        min_depth: opt_u16(args, "min_depth", 1)?,
+        threshold: opt_f64(args, "threshold", 0.05)?,
+        screen: opt_f64(args, "screen", 0.1)?,
+        exposure: rsx_core::exposure::ExposureOptions {
+            max_axes: usize::from(opt_u16(args, "max_axes", 10)?),
+            ..Default::default()
+        },
+        emit_all: opt_bool(args, "emit_all", false)?,
+        group1,
+        group2,
+    })
+    .map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&output_file, 25)?;
+    let cite = rsx_core::citations::for_methods("carriage", None, None, false).format_notice();
+    Ok(format!(
+        "Wrote carriage results ({total} lines) to {output_file}.\n\n{preview}\n\n{cite}"
+    ))
+}
+
 fn call_run_assoc(args: &Value) -> Result<String, String> {
     let markers_table = req_str(args, "markers_table")?.to_string();
     let popmap = req_str(args, "popmap")?.to_string();
@@ -1266,7 +1319,7 @@ fn handle_resource_read(id: Value, params: &Value) -> Value {
             "# rsx-rs v{}\n\n\
 High-performance bounded-memory streaming Rust toolkit for RAD-seq sex determination.\n\n\
 - **RADSex-compatible commands**: `process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`.\n\
-- **Extensions**: Bayesian candidate `triage`, external-sort `merge`, streaming exact-Gram `pca` (with broken-stick dimensionality diagnostics), X/Z 2:1 `dosage`, stratified `cmh`, PC-adjusted Rao `assoc`, EM sex-system & swap `sexcheck`, genomic SDR `windows` (ACAT/Fisher/Kadane), Hamming-1 gametolog `alleles`, popmap-free LD `discover`, strict TOML `--profile` reproducibility archives, and stdio `mcp` server.\n\
+- **Extensions**: Bayesian candidate `triage`, external-sort `merge`, streaming exact-Gram `pca` (with broken-stick dimensionality diagnostics), X/Z 2:1 `dosage`, stratified `cmh`, exposure-aware `carriage`, PC-adjusted Rao `assoc`, EM sex-system & swap `sexcheck`, genomic SDR `windows` (ACAT/Fisher/Kadane), Hamming-1 gametolog `alleles`, popmap-free LD `discover`, strict TOML `--profile` reproducibility archives, and stdio `mcp` server.\n\
 - **Research Stack Integrations**: Method-aware `citations.toml` audited with **OokCite** (`ookcite-mcp`), zero-telemetry adoption metrics via **Meerkat**, and cookieless docs analytics via **Antics**.\n\
 - **Bindings**: Rust (`rsxcore`), Python (`pyrsx` on PyPI), R (`rsxr` in-process `.Call` over `rsx.h`), and C (`rsx.h`).\n\
 - **Docs**: https://rsx.rgoswami.me/\n\
@@ -1288,6 +1341,7 @@ rsx pca      -t markers.tsv -o pca_out/ -d 5 -r 10\n\
 rsx merge    shard1.tsv shard2.tsv -o merged.tsv\n\
 rsx dosage   -t markers.tsv -p popmap.tsv -o dosage.tsv -G M,F -d 5\n\
 rsx cmh      -t markers.tsv -p popmap.tsv -o cmh.tsv -G M,F -d 5\n\
+rsx carriage -t markers.tsv -p popmap.tsv -o carriage.tsv -G M,F -d 5\n\
 rsx assoc    -t markers.tsv -p popmap.tsv -o assoc.tsv -G M,F --pcs 3 -d 5\n\
 rsx sexcheck -t markers.tsv -p popmap.tsv -o sexcheck.tsv -G M,F -d 5\n\
 rsx windows  -i map.tsv -o windows.tsv -w 100000 -s 25000\n\

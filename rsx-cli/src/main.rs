@@ -30,7 +30,7 @@ mod repro_archive;
 rsx builds a marker depth table from demultiplexed RAD-seq reads and tests \
 markers for association with two groups named in a population map. The \
 commands follow RADSex (process, distrib, signif, freq, depth, map, subset) \
-and add merge, pca, triage, dosage, cmh, assoc, sexcheck, windows, alleles, \
+and add merge, pca, triage, dosage, cmh, carriage, assoc, sexcheck, windows, alleles, \
 and discover.\n\
 \n\
 --profile loads a schema_version = 1 TOML file. Flags typed on the command \
@@ -811,6 +811,66 @@ paired with --strata <FILE>.")]
         groups: Option<Vec<String>>,
     },
 
+    /// Association of carriage with the groups when libraries differ in what they show.
+    #[command(after_help = "\
+A marker without reads may be missing from the individual, or from its library.
+This test learns from common markers how many reads a carrier should show, and
+compares the groups by the probability that each individual carries the marker.
+Individuals who could not have shown it add nothing to the statistic.
+Accepts a 3-column popmap (individual, group, stratum) or a 2-column popmap,
+with or without --strata <FILE>.")]
+    Carriage {
+        /// Marker depth table from `process`
+        #[arg(short = 't', long = "markers-table", value_name = "FILE")]
+        markers_table: String,
+        /// Population map (individual, group, and an optional stratum)
+        #[arg(short = 'p', long = "popmap", value_name = "FILE")]
+        popmap: String,
+        /// Optional separate 2-column TSV mapping individual -> stratum
+        #[arg(long = "strata", value_name = "FILE")]
+        strata: Option<String>,
+        /// Results TSV to write
+        #[arg(short = 'o', long = "output-file", value_name = "FILE")]
+        output_file: String,
+        /// TSV to write with the probability that each individual carries each reported marker
+        #[arg(long = "carriers", value_name = "FILE")]
+        carriers: Option<String>,
+        /// TSV to write with the size factor and the axes of each individual
+        #[arg(long = "exposure", value_name = "FILE")]
+        exposure: Option<String>,
+        /// Depth at or above which an individual counts as showing the marker
+        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        min_depth: u16,
+        /// Level of the Bonferroni-corrected p-value (Signif) and of the BH q-value (output)
+        #[arg(
+            short = 'q',
+            long = "threshold",
+            default_value = "0.05",
+            value_name = "P"
+        )]
+        threshold: f64,
+        /// Fit only markers for which a plain test gives a lower p-value; 1 fits all
+        #[arg(long = "screen", default_value = "0.1", value_name = "P")]
+        screen: f64,
+        /// Most axes of exposure to learn; 0 uses size factors alone
+        #[arg(long = "max-axes", default_value = "10", value_name = "N")]
+        max_axes: usize,
+        /// Most markers from which the exposure is learned
+        #[arg(long = "panel-size", default_value = "16000", value_name = "N")]
+        panel_size: usize,
+        /// Emit every fitted marker
+        #[arg(long = "all")]
+        emit_all: bool,
+        /// Exactly two group names, comma-separated, for example M,F
+        #[arg(
+            short = 'G',
+            long = "groups",
+            value_delimiter = ',',
+            value_name = "A,B"
+        )]
+        groups: Option<Vec<String>>,
+    },
+
     /// Population-structure-adjusted Rao score test using leading PCs or covariates.
     #[command(after_help = "\
 Fits the null logistic model sex ~ 1 + PC1 + ... + PCk once via IRLS and tests
@@ -1035,9 +1095,9 @@ de novo into GroupA / GroupB.")]
     /// Run a stdio JSON-RPC 2.0 Model Context Protocol (MCP) server.
     #[command(after_help = "\
 Speaks newline-delimited JSON-RPC 2.0 over stdin/stdout (MCP 2025-11-25).
-Exposes 17 inspection and analysis tools (popmap/header inspection, profile
-validation, freq, depth, distrib, signif, triage, pca, dosage, cmh, assoc,
-sexcheck, windows, alleles, discover), documentation resources, and guided
+Exposes 18 inspection and analysis tools (popmap/header inspection, profile
+validation, freq, depth, distrib, signif, triage, pca, dosage, cmh, carriage,
+assoc, sexcheck, windows, alleles, discover), documentation resources, and guided
 RAD-seq analysis prompts.")]
     Mcp,
 
@@ -1049,7 +1109,7 @@ Examples:
   rsx cite --command signif --test fisher --correction fdr --bayes --format bibtex
   rsx cite --command map --format text")]
     Cite {
-        /// Analysis command to resolve citations for (process, distrib, signif, triage, freq, depth, map, subset, merge, pca, dosage, cmh, assoc, sexcheck, windows, alleles, discover)
+        /// Analysis command to resolve citations for (process, distrib, signif, triage, freq, depth, map, subset, merge, pca, dosage, cmh, carriage, assoc, sexcheck, windows, alleles, discover)
         #[arg(short = 'c', long = "command", value_name = "CMD")]
         command: Option<String>,
         /// Association test: chisq, fisher, or gtest (for distrib/signif)
@@ -1210,6 +1270,46 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             })?;
             return emit_run_citations(
                 &rsx_core::citations::for_methods("cmh", None, None, false),
+                no_cite,
+                write_citations.as_deref(),
+            );
+        }
+        Commands::Carriage {
+            markers_table,
+            popmap,
+            strata,
+            output_file,
+            carriers,
+            exposure,
+            min_depth,
+            threshold,
+            screen,
+            max_axes,
+            panel_size,
+            emit_all,
+            groups,
+        } => {
+            let (group1, group2) = extract_groups(&groups)?;
+            commands::carriage::run(&commands::carriage::CarriageParams {
+                markers_table_path: markers_table,
+                popmap_file_path: popmap,
+                strata_file_path: strata,
+                output_file_path: output_file,
+                carriers_file_path: carriers,
+                exposure_file_path: exposure,
+                min_depth,
+                threshold,
+                screen,
+                exposure: rsx_core::exposure::ExposureOptions {
+                    max_axes,
+                    panel_size,
+                },
+                emit_all,
+                group1,
+                group2,
+            })?;
+            return emit_run_citations(
+                &rsx_core::citations::for_methods("carriage", None, None, false),
                 no_cite,
                 write_citations.as_deref(),
             );
@@ -1681,6 +1781,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         | Commands::Cite { .. }
         | Commands::Dosage { .. }
         | Commands::Cmh { .. }
+        | Commands::Carriage { .. }
         | Commands::Assoc { .. }
         | Commands::Sexcheck { .. }
         | Commands::Windows { .. }
@@ -2051,6 +2152,7 @@ fn resolved_run_profile(cli: &Cli) -> Result<RunProfile, Box<dyn std::error::Err
         | Commands::Cite { .. }
         | Commands::Dosage { .. }
         | Commands::Cmh { .. }
+        | Commands::Carriage { .. }
         | Commands::Assoc { .. }
         | Commands::Sexcheck { .. }
         | Commands::Windows { .. }

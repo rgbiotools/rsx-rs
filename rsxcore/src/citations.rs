@@ -606,6 +606,10 @@ pub fn for_methods(
             push_unique(&mut entries, &MANN_WHITNEY_PAPER);
             push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
         }
+        "carriage" => {
+            push_unique(&mut entries, &DEMPSTER_EM_PAPER);
+            push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
+        }
         "cmh" => {
             push_unique(&mut entries, &COCHRAN_1954_PAPER);
             push_unique(&mut entries, &MANTEL_HAENSZEL_PAPER);
