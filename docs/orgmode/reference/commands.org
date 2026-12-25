@@ -13,13 +13,13 @@ Build a marker depth table from demultiplexed reads.
 rsx process -i <input_dir> -o <output.tsv> [-T threads] [-d min_depth] [-k kmer_size]
 #+end_src
 
-| Flag | Default | Description                                                |
-|------+---------+------------------------------------------------------------|
-| =-i= |         | Directory of FASTQ/FASTA files (gzip supported)            |
-| =-o= |         | Output markers depth table                                 |
-| =-T= | 1       | Number of threads                                          |
-| =-d= | 1       | Minimum depth to retain a marker                           |
-| =-k= |         | Optional canonical k-mer deduplication before table output |
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-i=, =--input-dir= | | Directory of FASTQ/FASTA files (gzip supported) |
+| =-o=, =--output-file= | | Output markers depth table |
+| =-T=, =--threads= | 1 | Number of threads |
+| =-d=, =--min-depth= | 1 | Minimum depth to retain a marker |
+| =-k=, =--kmer-dedup= | | Optional canonical k-mer deduplication before table output |
 
 Supported extensions: =.fq=, =.fastq=, =.fasta=, =.fa=, =.fna= (optionally =.gz=).
 Individual names are derived from filenames.
@@ -41,16 +41,16 @@ rsx distrib -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0
 
 | Flag | Default | Description |
 |------+---------+-------------|
-| =-t= |         | Markers depth table from =process= |
-| =-p= |         | Population map (individual\tgroup) |
-| =-o= |         | Output distribution table |
-| =-d= | 1       | Minimum depth |
-| =-G= | auto    | Groups to compare (comma-separated) |
-| =-S= | 0.05    | Significance threshold |
+| =-t=, =--markers-table= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-o=, =--output-file= | | Output distribution table |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
+| =-S=, =--signif-threshold= | 0.05 | P-value cutoff before the correction |
 | =--correction= | bonferroni | Multiple testing (see note below) |
 | =--test= | chisq | Statistical test: chisq, fisher, gtest |
-| =--bayes= | | Add Bayes Factor + posterior columns per cell |
-| =-C= | false   | Legacy alias for =--correction none= |
+| =--bayes= | false | Add Bayes Factor + posterior columns per cell |
+| =-C=, =--disable-correction= | false | Legacy alias for =--correction none= |
 
 Correction note:
 
@@ -76,13 +76,25 @@ rsx signif -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0.
   [--backend cpu|cuda] [--bayes] [-a]
 #+end_src
 
-| Flag           | Default    | Description                                      |
-|----------------+------------+--------------------------------------------------|
-| =--correction= | bonferroni | Multiple testing: bonferroni, fdr, none          |
-| =--test=       | chisq      | Statistical test: chisq, fisher, gtest           |
-| =--backend=    | cpu        | P-value backend: cpu or cuda                     |
-| =--bayes=      |            | Add Bayes Factor + posterior P(sex-linked) cols  |
-| =-a=           |            | Output FASTA instead of table                    |
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-o=, =--output-file= | | Significant markers, as a table or as FASTA |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
+| =-S=, =--signif-threshold= | 0.05 | P-value cutoff before the correction |
+| =--correction= | bonferroni | Multiple testing: bonferroni, fdr, none |
+| =--test= | chisq | Statistical test: chisq, fisher, gtest |
+| =--backend= | cpu | P-value backend: cpu or cuda |
+| =--bayes= | false | Add Bayes Factor + posterior P(sex-linked) cols |
+| =-a=, =--output-fasta= | false | Output FASTA instead of table |
+
+The comment line states how many markers were tested (=n_markers=). The rows of a table
+from =signif= or =subset= were chosen for their p-values or counts, so a second run on
+such a table corrects for the =n_markers= of its comment line and passes the number on.
+=distrib=, =triage=, =subset= and =map= do the same. All other commands count the rows of
+the table, so give them the one from =process= or =merge=.
 
 Two-pass streaming for Bonferroni / none: pass 1 counts markers, pass 2 writes
 directly with O(n_individuals) working memory.
@@ -116,6 +128,18 @@ rsx triage -t <table.tsv> -p <popmap.tsv> -o <triage.tsv> [-d 5] [-G M,F] \
   [--posterior-threshold 0.9] [--bayes-factor-threshold 10]
 #+end_src
 
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-o=, =--output-file= | | Table of candidates |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
+| =-S=, =--signif-threshold= | 0.05 | P-value cutoff of the strict call, before the Bonferroni correction |
+| =--posterior-threshold= | 0.9 | Posterior P(sex-linked) above which =Posterior_Call= is true |
+| =--bayes-factor-threshold= | 10 | Bayes factor above which =Bayes_Factor_Call= is true |
+| =--backend= | cpu | Where p-values and Bayesian evidence are computed: cpu or cuda |
+
 The output joins RADSex-style Bonferroni evidence and Bayesian evidence in
 one marker-level table. Columns include group penetrance, bias direction,
 p-value, Bonferroni-corrected p-value, Bayes factor, posterior
@@ -129,6 +153,35 @@ putative Y-linked RAD marker; a female-biased high-evidence marker is a
 putative W-linked RAD marker. Bayes-factor-only rows are not sex-linked
 marker calls unless the posterior and QC outputs also support them.
 
+* priors
+
+Options of =distrib=, =signif= and =triage= for the columns =Bayes_Factor= and
+=Posterior_SexLinked=. The two groups differ in how many of their individuals carry a
+marker (the /prevalence/) when it is linked to sex, and share one prevalence when it is
+not. The Bayes factor integrates over every prevalence with a Beta distribution. The
+posterior takes fixed values, or Beta distributions as well.
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =--prior-probability= | 0.01 | Prior probability that a marker is sex-linked |
+| =--linked-probability= | 0.9 | Prevalence in the linked group |
+| =--null-prevalence= | 0.5 | Prevalence of a marker without linkage |
+| =--group1-linked-weight= | 0.5 | Weight of linkage to the first group against linkage to the second |
+| =--posterior-linked-family= | fixed | Prevalence in the linked group for the posterior: =fixed= or =beta= |
+| =--posterior-linked-probability= | | Fixed value, by default that of =--linked-probability= |
+| =--posterior-linked-alpha= | 1 | \(\alpha\) of the Beta distribution |
+| =--posterior-linked-beta= | 1 | \(\beta\) of the Beta distribution |
+| =--posterior-null-family= | fixed | Prevalence without linkage for the posterior: =fixed= or =beta= |
+| =--posterior-null-probability= | | Fixed value, by default that of =--null-prevalence= |
+| =--posterior-null-alpha= | 1 | \(\alpha\) of the Beta distribution |
+| =--posterior-null-beta= | 1 | \(\beta\) of the Beta distribution |
+| =--bf-group1-alpha= | 1 | \(\alpha\) of the first group for the Bayes factor |
+| =--bf-group1-beta= | 1 | \(\beta\) of the first group for the Bayes factor |
+| =--bf-group2-alpha= | 1 | \(\alpha\) of the second group for the Bayes factor |
+| =--bf-group2-beta= | 1 | \(\beta\) of the second group for the Bayes factor |
+| =--bf-null-alpha= | 1 | \(\alpha\) of the shared prevalence for the Bayes factor |
+| =--bf-null-beta= | 1 | \(\beta\) of the shared prevalence for the Bayes factor |
+
 * freq
 
 Compute marker frequency distribution.
@@ -136,6 +189,12 @@ Compute marker frequency distribution.
 #+begin_src bash
 rsx freq -t <table.tsv> -o <output.tsv> [-d 5]
 #+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-o=, =--output-file= | | Output frequency table |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
 
 * depth
 
@@ -147,7 +206,12 @@ rsx depth -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-f 0.75]
 
 | Flag | Default | Description |
 |------+---------+-------------|
-| =-f= | 0.75    | Min fraction of individuals for a marker to count |
+| =-t=, =--markers-table= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-o=, =--output-file= | | Output table with one row per individual |
+| =-f=, =--min-frequency= | 0.75 | Min fraction of individuals for a marker to count |
+| =--streaming-mode= | auto | Where the median is computed: =memory=, =streaming= (external sort), or =auto=, by the size of the file |
+| =--streaming-threshold-bytes= | 2,000,000,000 | File size above which =auto= uses the external sort |
 
 Auto-detects large files (> 2GB) and switches to streaming mode with
 external sort for the exact mathematical median. Even sample counts preserve
@@ -166,10 +230,17 @@ rsx map -t <table.tsv> -p <popmap.tsv> -g <genome.fa> -o <output.tsv> \
 
 | Flag | Default | Description |
 |------+---------+-------------|
-| =-g= |         | Reference genome (FASTA) |
-| =-q= | 20      | Minimum mapping quality |
-| =-Q= | 0.1     | Minimum marker frequency |
-| =--differences= | off | Append the column =Differences= |
+| =-t=, =--markers-file= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-g=, =--genome-file= | | Reference genome (FASTA) |
+| =-o=, =--output-file= | | Output table with one row per placed marker |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
+| =-q=, =--min-quality= | 20 | Minimum mapping quality |
+| =-Q=, =--min-frequency= | 0.1 | Minimum marker frequency |
+| =-S=, =--signif-threshold= | 0.05 | P-value cutoff before the correction |
+| =-C=, =--disable-correction= | false | Compare the raw p-value with the threshold |
+| =--differences= | false | Append the column =Differences= |
 
 Uses minimap2 with =sr= (short-read) preset. Pass 1 counts the markers, pass 2
 aligns them and writes one row for every marker with a single best alignment, in
@@ -192,7 +263,9 @@ The comment line of the output counts the markers with and without a row:
 this is the number of its markers that at least one individual carries at
 =--min-depth=. A table written by =signif= or =subset= holds rows that were chosen for
 their p-values or counts; its comment line states how many markers were tested before,
-and =map= uses that number.
+and =map= uses that number. It stays the same when rows are chosen several times. Up to
+version 0.5.0 =subset= wrote 1 with =-C= and forgot the number of its own input, so make
+such a table again before you map it.
 
 A marker is one exact sequence, and an alignment allows for differences. A marker
 of the Y chromosome therefore finds a place in the genome of a female wherever the X
@@ -215,6 +288,27 @@ rsx subset -t <table.tsv> -p <popmap.tsv> -o <output.tsv> \
   [-i min_ind] [-I max_ind] [-S 0.05] [-C] [-a]
 #+end_src
 
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-o=, =--output-file= | | Chosen markers, as a table or as FASTA |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
+| =-m=, =--min-group1= | 0 | Fewest carriers in the first group |
+| =-M=, =--max-group1= | 9999 | Most carriers in the first group |
+| =-n=, =--min-group2= | 0 | Fewest carriers in the second group |
+| =-N=, =--max-group2= | 9999 | Most carriers in the second group |
+| =-i=, =--min-individuals= | 0 | Fewest carriers among all individuals |
+| =-I=, =--max-individuals= | 9999 | Most carriers among all individuals |
+| =-S=, =--signif-threshold= | 0.05 | Written to the comment line. The carriers alone decide which markers are kept |
+| =-C=, =--disable-correction= | false | Leave =pcorr= of the FASTA headers without a correction |
+| =-a=, =--output-fasta= | false | Output FASTA instead of table |
+
+The carriers in each group and among all individuals decide which markers are kept. The
+comment line states how many markers the first table had (=n_markers=), with and without
+=-C=, and =map=, =signif=, =triage= and =distrib= correct for that number.
+
 Two-pass streaming like signif. O(n_individuals) memory.
 
 * merge
@@ -225,10 +319,11 @@ Merge multiple marker depth tables by sequence identity.
 rsx merge -o <output.tsv> <table1.tsv> <table2.tsv> [table3.tsv ...] [-B 2000000]
 #+end_src
 
-| Flag | Default   | Description                                      |
-|------+-----------+--------------------------------------------------|
-| =-o= |           | Output merged markers table                      |
-| =-B= | 2,000,000 | Entries to buffer before flushing to disk         |
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-o=, =--output-file= | | Output merged markers table |
+| =-B=, =--buffer-size= | 2,000,000 | Entries to buffer before flushing to disk |
+| =--output-parquet= | false | Write Parquet instead of a table (needs the feature =parquet-io=) |
 
 Uses external sort-merge with bounded memory (~500MB). Input files are
 positional arguments (supports shell glob). Sequences are deduplicated
@@ -262,12 +357,13 @@ Streaming sample PCA of the marker-depth matrix.
 rsx pca -t <table.tsv> -o <output_dir/> [-d 5] [-r 10]
 #+end_src
 
-| Flag | Default | Description                              |
-|------+---------+------------------------------------------|
-| =-t= |         | Markers depth table                      |
-| =-o= |         | Output directory                         |
-| =-d= | 1       | Minimum depth                            |
-| =-r= | all     | Number of principal components to output |
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-o=, =--output-dir= | | Output directory |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-r=, =--components= | all | Number of principal components to output |
+| =--backend= | cpu | Where the Gram matrix is accumulated: cpu or cuda |
 
 Computes sample principal components by streaming the centered Gram matrix
 X^T X (n_individuals x n_individuals) and eigendecomposing it. The
@@ -312,7 +408,11 @@ rsx dosage -t <table.tsv> -p <popmap.tsv> -o <dosage.tsv> [-d 1] [-G M,F] \
 
 | Flag | Default | Description |
 |------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-o=, =--output-file= | | Output table |
 | =-d=, =--min-depth= | 1 | Minimum depth to treat a marker as present |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
 | =-f=, =--min-frequency= | 0.25 | Minimum fraction of individuals carrying the marker |
 | =-q=, =--q-threshold= | 0.05 | Benjamini–Hochberg FDR cutoff |
 | =--min-abs-log2fc= | 0.65 | Minimum absolute \(\log_2\) depth ratio between groups |
@@ -335,8 +435,12 @@ rsx cmh -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <cmh.tsv> \
 
 | Flag | Default | Description |
 |------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
 | =-p=, =--popmap= | | 2-col =individual\tgroup= or 3-col =individual\tgroup\tstratum= |
 | =--strata= | | Optional separate 2-col =individual\tstratum= TSV |
+| =-o=, =--output-file= | | Output table |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
 | =-q=, =--q-threshold= | 0.05 | BH FDR cutoff on CMH p-values |
 | =--heterogeneity-threshold= | 0.01 | Breslow–Day homogeneity flag cutoff |
 | =--no-continuity= | false | Disable Yates 0.5 continuity correction on CMH \(\chi^2\) |
@@ -361,8 +465,11 @@ rsx carriage -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <carriage
 
 | Flag | Default | Description |
 |------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
 | =-p=, =--popmap= | | 2-col =individual\tgroup= or 3-col =individual\tgroup\tstratum= |
 | =--strata= | | Optional separate 2-col =individual\tstratum= TSV |
+| =-o=, =--output-file= | | Output table |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
 | =-d=, =--min-depth= | 1 | Depth at or above which an individual counts in =n_tested= and ={G}_Present=; the model uses the depth itself |
 | =-q=, =--threshold= | 0.05 | Level for the Bonferroni-corrected p-value (=Signif=) and for the BH q-value (rows written) |
 | =--carriers= | | Write the probability that each individual carries each reported marker |
@@ -481,6 +588,11 @@ rsx assoc -t <table.tsv> -p <popmap.tsv> -o <assoc.tsv> [-G M,F] \
 
 | Flag | Default | Description |
 |------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-o=, =--output-file= | | Output table |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
 | =--pcs= | 3 | Number of streaming PCA components used as null-model covariates |
 | =--covariates= | | Optional external TSV (=individual\tcov1\tcov2...=) overriding PCA |
 | =--use-depth= | false | Test continuous \(\log(1 + \text{depth})\) instead of binary presence |
@@ -501,6 +613,17 @@ sex-reversed individuals via per-sample log-likelihood ratios (LLR).
 rsx sexcheck -t <table.tsv> -p <popmap.tsv> -o <sexcheck.tsv> [-d 1] [-G M,F] \
   [--posterior-threshold 0.9] [--linked-probability 0.9] [--min-informative 3]
 #+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-o=, =--output-file= | | Output table with one row per individual |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
+| =--posterior-threshold= | 0.9 | Posterior probability at which a marker counts as sex-linked |
+| =--linked-probability= | 0.9 | Share of the sex with two different sex chromosomes that shows a marker of Y or W |
+| =--min-informative= | 3 | Fewest sex-linked markers from which the sex of an individual is told |
 
 Prints the inferred system summary to =stderr= and writes one row per individual:
 =Sample=, =Reported_Group=, =Inferred_Group=, =Status=, the number of markers of
@@ -534,10 +657,12 @@ rsx windows -i <map.tsv> -o <windows.tsv> [-w 500000] [-s 100000] \
 | Flag | Default | Description |
 |------+---------+-------------|
 | =-i=, =--mapped-table= | | Input TSV produced by =rsx map= |
+| =-o=, =--output-file= | | Output table with one row per window |
 | =-w=, =--window-size= | 500,000 | Sliding window width (bp) |
 | =-s=, =--step-size= | 100,000 | Window step size (bp) |
 | =-m=, =--min-markers= | 3 | Minimum mapped markers required per window |
 | =--kadane-baseline= | 2.0 | Baseline subtracted from \(-\log_{10}(p)\) for Kadane SDR peaks |
+| =-q=, =--q-threshold= | 0.05 | BH FDR cutoff on the ACAT p-values of the windows |
 
 Scans each contig in \(O(M)\) with a two-pointer window, computing the
 Cauchy Combination Test (ACAT, robust to arbitrary LD correlation), Fisher's
@@ -553,6 +678,18 @@ to detect X/Y and Z/W gametolog SNP pairs with sex-biased heterozygosity.
 rsx alleles -t <table.tsv> -p <popmap.tsv> -o <alleles.tsv> [-d 1] [-G M,F] \
   [-f 0.1] [-q 0.05] [--max-bucket-size 256] [--all]
 #+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-p=, =--popmap= | | Population map: one =individual\tgroup= row for each individual |
+| =-o=, =--output-file= | | Output table with one row per pair |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
+| =-f=, =--min-frequency= | 0.1 | Minimum fraction of individuals carrying a marker |
+| =-q=, =--q-threshold= | 0.05 | BH FDR cutoff on the difference in heterozygosity |
+| =--max-bucket-size= | 256 | Most markers that share one half of the sequence. Larger buckets hold repeats and are left out |
+| =--all= | false | Write every pair with one difference |
 
 Packs equal-length marker sequences into 2-bit =u64= words, indexes exact
 left and right halves (pigeonhole principle guarantees any Hamming-1 pair
@@ -579,6 +716,8 @@ rsx classify -t <table.tsv> -p <popmap.tsv> -o <kinds.tsv> [-d 1] [-G M,F] \
 | =-t=, =--markers-table= | | Depth table from =process=, with /all/ tags. The other versions of a marker are looked up in it, so a table from =signif= or =subset= does not work |
 | =-p=, =--popmap= | | 2-col =individual\tgroup= or 3-col =individual\tgroup\tstratum= |
 | =--strata= | | Separate 2-col =individual\tstratum= TSV. Give strata whenever the individuals come from several populations |
+| =-o=, =--output-file= | | Table with one row per marker |
+| =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
 | =--sexcheck= | | Output of =rsx sexcheck=, whose posterior replaces the reported group. An individual without a result keeps the reported one |
 | =--markers= | | Classify the markers of this file (column =id=, =Marker_id= or the first one) instead of those that pass the test |
 | =-d=, =--min-depth= | 1 | Depth at which an individual counts as a carrier in the association test. The classification uses every read |
@@ -639,6 +778,18 @@ rsx discover -t <table.tsv> -o <discover.tsv> [--markers-out <cluster.tsv>] \
   [-d 1] [--min-frequency 0.25] [--max-frequency 0.75] \
   [--min-phi 0.70] [--min-cluster-size 3] [--max-candidates 5000]
 #+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-t=, =--markers-table= | | Marker depth table |
+| =-o=, =--output-file= | | Output table with the inferred groups |
+| =--markers-out= | | Write the markers of the cluster |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
+| =--min-frequency= | 0.25 | Least share of the individuals that carries a candidate |
+| =--max-frequency= | 0.75 | Largest share of the individuals that carries a candidate |
+| =--min-phi= | 0.70 | Least absolute \(\phi\) that joins two markers |
+| =--min-cluster-size= | 3 | Fewest joined markers that divide the individuals into two groups |
+| =--max-candidates= | 5000 | Most candidates that are compared with each other |
 
 Identifies intermediate-frequency candidate markers, builds a signed pairwise
 \(\phi\)-correlation graph in parallel using bitwise =AND= + =popcount=,

@@ -580,6 +580,8 @@ The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
     /// Keep markers whose group counts fall inside the requested ranges.
     #[command(after_help = "\
 Table output is a marker depth table with a #source:rsx-subset comment.
+The comment states how many markers the first table had (n_markers), and the
+commands that correct for the number of tests use it.
 FASTA records use the same header shape as `signif --output-fasta`.
 Counts are of individuals with depth >= --min-depth.
 --groups takes exactly two names, for example --groups M,F.
@@ -605,7 +607,7 @@ The default maxima leave those bounds open for typical cohorts.")]
             value_name = "A,B"
         )]
         groups: Option<Vec<String>>,
-        /// P-value cutoff before Bonferroni correction
+        /// Written to the comment line. The numbers of carriers alone decide which markers are kept
         #[arg(
             short = 'S',
             long = "signif-threshold",
@@ -613,7 +615,7 @@ The default maxima leave those bounds open for typical cohorts.")]
             value_name = "P"
         )]
         signif_threshold: f32,
-        /// Compare the raw p-value with the threshold instead of the Bonferroni cutoff
+        /// Leave pcorr of the FASTA headers without the Bonferroni correction
         #[arg(short = 'C', long = "disable-correction")]
         disable_correction: bool,
         /// Write FASTA instead of a depth table

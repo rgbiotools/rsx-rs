@@ -1,9 +1,9 @@
 // GPL-3.0-or-later
-//! The R and the Python package state the defaults of the command line.
+//! The command reference, the R and the Python package state the defaults of the command line.
 //!
 //! `rsx-python/src/lib.rs` takes them from `rsx_core::defaults`. The other files hold numbers that
-//! the compiler does not see: the functions of R with their manual pages, and the type stubs, the
-//! table object and the command line of Python.
+//! the compiler does not see: the tables of the command reference, the functions of R with their
+//! manual pages, and the type stubs, the table object and the command line of Python.
 
 mod help;
 
@@ -93,6 +93,69 @@ fn compare(place: &str, parameters: &[&str], options: &BTreeMap<String, Value>) 
         compared += 1;
     }
     compared
+}
+
+/// The options in the first table of a section of the command reference, with their defaults.
+fn options_in_the_reference(section: &str) -> BTreeMap<&str, &str> {
+    let rows = (section.lines())
+        .skip_while(|line| !line.starts_with("| Flag "))
+        .take_while(|line| line.starts_with('|'));
+    rows.filter_map(|row| {
+        let mut cells = row.trim_matches('|').splitn(3, '|').map(str::trim);
+        let (_, long) = cells.next()?.split_once("=--")?;
+        Some((long.trim_end_matches('='), cells.next()?.trim_matches('=')))
+    })
+    .collect()
+}
+
+#[test]
+fn command_reference_has_every_option_with_its_default() {
+    let path = "docs/orgmode/reference/commands.org";
+    let text = source(path);
+    let sections: BTreeMap<&str, &str> = (text.split("\n* ").skip(1))
+        .filter_map(|section| section.split_once('\n'))
+        .collect();
+    let priors = options_in_the_reference(sections["priors"]);
+    let run_files = [
+        "help",
+        "profile",
+        "write-hydrated-profile",
+        "reproducibility-archive",
+        "write-citations",
+        "no-cite",
+    ];
+    let mut compared = 0;
+    for (command, section) in &sections {
+        // The library behind `map` is not in every build
+        if ["priors", "mcp"].contains(command) || *command == "map" && !cfg!(feature = "map") {
+            continue;
+        }
+        let mut documented = options_in_the_reference(section);
+        let mut options = help::defaults_of(command);
+        options.retain(|option, _| !run_files.contains(&option.as_str()));
+        if options.contains_key("bf-null-alpha") {
+            documented.extend(&priors);
+        }
+        let names: Vec<&str> = options.keys().map(String::as_str).collect();
+        let found: Vec<&str> = documented.keys().copied().collect();
+        assert_eq!(found, names, "{path}: the options of {command}");
+        for (option, default) in &options {
+            let stated = documented[option.as_str()];
+            let number = stated.replace(',', "").parse::<f64>();
+            let value = match stated {
+                "false" => Value::Bool(false),
+                _ => number.map_or_else(|_| Value::from(stated), Value::from),
+            };
+            // Without a default the text says who decides, for example "auto"
+            let agrees = value == *default || default.is_null() && value.is_string();
+            assert!(
+                agrees,
+                "{path}: {command} --{option}: {stated}, not {default}"
+            );
+            compared += usize::from(!default.is_null());
+        }
+    }
+    assert!(compared >= 140, "{path}: {compared} defaults");
 }
 
 #[test]
