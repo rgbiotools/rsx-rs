@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use arrow::array::{
     Array, ArrayRef, BinaryArray, BooleanArray, Date32Array, DictionaryArray, Float64Array,
-    Int8Array, Int16Array, Int32Array, Int64Array, StringArray, UInt16Array, UInt32Array,
-    UInt64Array,
+    Int8Array, Int16Array, Int32Array, Int64Array, NullArray, StringArray, UInt16Array,
+    UInt32Array, UInt64Array,
 };
 use arrow::compute::cast;
 use arrow::datatypes::{DataType, Field, Schema};
@@ -254,125 +254,136 @@ fn arrow_columnar_freq_matches_marker_stream_and_is_faster() {
     );
 }
 
-/// Text and depth of the cells of each type: nulls, negative, broken and too large values. An
-/// expected error is the first row with a value that cannot be kept.
+/// Text and depth of a cell of each type: nulls, missing and too large values, and what is no
+/// depth.
 #[test]
 fn cells_of_every_type_are_read_as_text_and_depth() {
-    use arrow::array::{Float32Array, LargeStringArray, UInt8Array};
+    use arrow::array::*;
+    use std::sync::Arc;
 
-    let check = |column: ArrayRef, texts: Result<&[&str], usize>, depths: Result<&[u16], usize>| {
-        let kind = column.data_type();
+    let check = |column: ArrayRef, expected: &[(&str, u16)]| {
+        let kind = column.data_type().clone();
         let sequence: ArrayRef = Arc::new(StringArray::from(vec!["ACGT"; column.len()]));
-        match (cells(&column, &sequence, &sequence), texts) {
-            (Ok(read), Ok(texts)) => {
-                let read: Vec<&str> = read.iter().map(|cell| cell.0.as_str()).collect();
-                assert_eq!(read, texts, "{kind}");
-            }
-            (Err(error), Err(row)) => {
-                assert!(
-                    error.contains(&format!("column \"id\", row {row} ")),
-                    "{error}"
-                );
-            }
-            (read, _) => panic!("{kind} as text: {read:?}"),
-        }
-        match (cells(&sequence, &sequence, &column), depths) {
-            (Ok(read), Ok(depths)) => {
-                let read: Vec<u16> = read.iter().map(|cell| cell.2).collect();
-                assert_eq!(read, depths, "{kind}");
-            }
-            (Err(error), Err(row)) => {
-                assert!(
-                    error.contains(&format!("column \"ind\", row {row} ")),
-                    "{error}"
-                );
-            }
-            (read, _) => panic!("{kind} as depth: {read:?}"),
-        }
+        let batch = RecordBatch::try_from_iter_with_nullable([
+            ("id", Arc::clone(&column), true),
+            ("sequence", sequence, false),
+            ("ind", column, true),
+        ])
+        .unwrap();
+        let source = ArrowMarkerSource::from_batches(vec![batch], None, 1).unwrap();
+        let mut cells = Vec::new();
+        source
+            .for_each(|marker| cells.push((marker.id.clone(), marker.individual_depths[0])))
+            .unwrap();
+        let expected: Vec<(String, u16)> = expected
+            .iter()
+            .map(|&(text, depth)| (text.to_owned(), depth))
+            .collect();
+        assert_eq!(cells, expected, "{kind}");
+
+        let present = expected.iter().filter(|cell| cell.1 >= 1).count() as u32;
+        let frequency = source.freq_histogram_columnar(1).unwrap().unwrap();
+        assert_eq!(
+            frequency,
+            [expected.len() as u32 - present, present],
+            "{kind}"
+        );
     };
 
     check(
-        Arc::new(Int8Array::from(vec![None, Some(-3), Some(7), Some(127)])),
-        Ok(&["", "-3", "7", "127"]),
-        Err(1),
+        Arc::new(Int8Array::from(vec![None, Some(7), Some(127)])),
+        &[("", 0), ("7", 7), ("127", 127)],
     );
     check(
-        Arc::new(Int16Array::from(vec![None, Some(i16::MAX), Some(-3)])),
-        Ok(&["", "32767", "-3"]),
-        Err(2),
+        Arc::new(Int16Array::from(vec![None, Some(i16::MAX)])),
+        &[("", 0), ("32767", 32767)],
     );
     check(
-        Arc::new(Int32Array::from(vec![None, Some(i32::MIN), Some(70_000)])),
-        Ok(&["", "-2147483648", "70000"]),
-        Err(1),
+        Arc::new(Int32Array::from(vec![None, Some(70_000)])),
+        &[("", 0), ("70000", u16::MAX)],
     );
     check(
-        Arc::new(Int64Array::from(vec![None, Some(65_535), Some(i64::MAX)])),
-        Ok(&["", "65535", "9223372036854775807"]),
-        Err(2),
+        Arc::new(Int64Array::from(vec![None, Some(i64::MAX)])),
+        &[("", 0), ("9223372036854775807", u16::MAX)],
     );
     check(
         Arc::new(UInt8Array::from(vec![None, Some(0), Some(255)])),
-        Ok(&["", "0", "255"]),
-        Ok(&[0, 0, 255]),
+        &[("", 0), ("0", 0), ("255", 255)],
     );
     check(
         Arc::new(UInt16Array::from(vec![None, Some(0), Some(u16::MAX)])),
-        Ok(&["", "0", "65535"]),
-        Ok(&[0, 0, u16::MAX]),
+        &[("", 0), ("0", 0), ("65535", u16::MAX)],
     );
     check(
         Arc::new(UInt32Array::from(vec![None, Some(9), Some(70_000)])),
-        Ok(&["", "9", "70000"]),
-        Err(2),
+        &[("", 0), ("9", 9), ("70000", u16::MAX)],
     );
     check(
         Arc::new(UInt64Array::from(vec![None, Some(9), Some(u64::MAX)])),
-        Ok(&["", "9", "18446744073709551615"]),
-        Err(2),
+        &[("", 0), ("9", 9), ("18446744073709551615", u16::MAX)],
     );
+    let floats = [
+        ("", 0),
+        ("0", 0),
+        ("7", 7),
+        ("65535", u16::MAX),
+        ("1000000000", u16::MAX),
+        ("", 0),
+    ];
     check(
         Arc::new(Float32Array::from(vec![
             None,
             Some(-0.0),
-            Some(f32::NAN),
+            Some(7.0),
             Some(65_535.0),
-            Some(-3.0),
             Some(1e9),
-            Some(0.4),
+            Some(f32::NAN),
         ])),
-        Err(6),
-        Err(4),
+        &floats,
     );
     check(
         Arc::new(Float64Array::from(vec![
             None,
             Some(-0.0),
-            Some(f64::NAN),
-            Some(65_534.7),
-            Some(6.5),
-            Some(f64::INFINITY),
-        ])),
-        Err(3),
-        Err(3),
-    );
-    check(
-        Arc::new(Float64Array::from(vec![
-            None,
-            Some(-0.0),
-            Some(f64::NAN),
+            Some(7.0),
             Some(65_535.0),
+            Some(1e9),
+            Some(f64::NAN),
         ])),
-        Ok(&["", "0", "", "65535"]),
-        Ok(&[0, 0, 0, u16::MAX]),
+        &floats,
     );
-    let texts = vec![None, Some("7"), Some(" 12 "), Some("x"), Some("70000")];
-    let (text, depth) = (
-        Ok(&["", "7", " 12 ", "x", "70000"][..]),
-        Ok(&[0, 7, 12, 0, 65535][..]),
+    let texts = vec![None, Some("7"), Some(" 12 "), Some("70000")];
+    let read = [("", 0), ("7", 7), (" 12 ", 12), ("70000", 65535)];
+    check(Arc::new(StringArray::from(texts.clone())), &read);
+    check(Arc::new(LargeStringArray::from(texts)), &read);
+
+    let refused: [(ArrayRef, &str); 11] = [
+        (Arc::new(Int8Array::from(vec![7, -3])), "-3"),
+        (Arc::new(Int16Array::from(vec![7, -3])), "-3"),
+        (Arc::new(Int32Array::from(vec![7, i32::MIN])), "-2147483648"),
+        (Arc::new(Int64Array::from(vec![7, -3])), "-3"),
+        (Arc::new(Float32Array::from(vec![7.0, -3.0])), "-3"),
+        (Arc::new(Float32Array::from(vec![7.0, 6.5])), "6.5"),
+        (Arc::new(Float64Array::from(vec![7.0, 0.4])), "0.4"),
+        (Arc::new(Float64Array::from(vec![7.0, 65_534.7])), "65534.7"),
+        (
+            Arc::new(Float64Array::from(vec![7.0, f64::INFINITY])),
+            "inf",
+        ),
+        (Arc::new(StringArray::from(vec!["7", "x"])), "x"),
+        (Arc::new(LargeStringArray::from(vec!["7", "x"])), "x"),
+    ];
+    for (column, value) in refused {
+        let error = read_depths(&column).unwrap_err();
+        assert!(error.contains("column \"ind\", row 1 "), "{error}");
+        assert!(error.contains(value), "{error}");
+    }
+    let flags: ArrayRef = Arc::new(BooleanArray::from(vec![None, Some(true)]));
+    let error = read_depths(&flags).unwrap_err();
+    assert!(
+        error.contains("column \"ind\" has the type Boolean"),
+        "{error}"
     );
-    check(Arc::new(StringArray::from(texts.clone())), text, depth);
-    check(Arc::new(LargeStringArray::from(texts)), text, depth);
 }
 
 /// Id, sequence and depth of each marker of a table with one individual, `ind`. The table in
@@ -483,40 +494,47 @@ fn missing_categories_are_empty_text() {
     );
 }
 
+/// A depth above 65535 counts as 65535, as in a merged table.
 #[test]
-fn integer_depths_that_fit_are_read_and_others_are_refused() {
+fn integer_depths_are_read_and_negative_ones_are_refused() {
     for kind in INTEGERS {
         let column = cast(&depths(), &kind).unwrap();
-        let read = cells(&texts(), &texts(), &column).unwrap();
+        assert_eq!(read_depths(&column), Ok(vec![3, 0, 5, 7]), "{kind}");
+    }
+    let large: [ArrayRef; 4] = [
+        Arc::new(Int32Array::from(vec![65_535, 65_536, 70_000, i32::MAX])),
+        Arc::new(Int64Array::from(vec![65_535, 65_536, 1 << 40, i64::MAX])),
+        Arc::new(UInt32Array::from(vec![65_535, 65_536, 70_000, u32::MAX])),
+        Arc::new(UInt64Array::from(vec![65_535, 65_536, 1 << 40, u64::MAX])),
+    ];
+    for column in large {
         assert_eq!(
-            read.iter().map(|cell| cell.2).collect::<Vec<_>>(),
-            [3, 0, 5, 7],
-            "{kind}"
+            read_depths(&column),
+            Ok(vec![u16::MAX; 4]),
+            "{}",
+            column.data_type()
         );
     }
-    let refused: [(ArrayRef, &str); 7] = [
+    let refused: [(ArrayRef, &str); 4] = [
         (Arc::new(Int8Array::from(vec![0, 1, 2, -1])), "-1"),
         (Arc::new(Int16Array::from(vec![0, 1, 2, -300])), "-300"),
-        (Arc::new(Int32Array::from(vec![0, 1, 2, 65_536])), "65536"),
+        (Arc::new(Int32Array::from(vec![0, 1, 2, -70_000])), "-70000"),
         (
             Arc::new(Int64Array::from(vec![0, 1, 2, i64::MIN])),
             "-9223372036854775808",
         ),
-        (
-            Arc::new(Int64Array::from(vec![0, 1, 2, i64::MAX])),
-            "9223372036854775807",
-        ),
-        (Arc::new(UInt32Array::from(vec![0, 1, 2, 70_000])), "70000"),
-        (
-            Arc::new(UInt64Array::from(vec![0, 1, 2, u64::MAX])),
-            "18446744073709551615",
-        ),
     ];
     for (column, value) in refused {
-        let error = cells(&texts(), &texts(), &column).unwrap_err();
+        let error = read_depths(&column).unwrap_err();
         assert!(error.contains("column \"ind\", row 3"), "{error}");
         assert!(error.contains(value), "{error}");
     }
+}
+
+fn read_depths(column: &ArrayRef) -> Result<Vec<u16>, String> {
+    let sequence: ArrayRef = Arc::new(StringArray::from(vec!["ACGT"; column.len()]));
+    let cells = cells(&sequence, &sequence, column)?;
+    Ok(cells.iter().map(|cell| cell.2).collect())
 }
 
 /// Floating-point columns come from tables with missing depths, which are NaN there.
@@ -544,30 +562,109 @@ fn whole_floating_point_depths_are_read_and_others_are_refused() {
             assert!(error.contains(&value.to_string()), "{error}");
         }
     }
-    let large: ArrayRef = Arc::new(Float64Array::from(vec![0.0, 65_535.0, 65_536.0, 0.0]));
-    let error = cells(&texts(), &texts(), &large).unwrap_err();
-    assert!(
-        error.contains("row 2") && error.contains("65536"),
-        "{error}"
+    let large: ArrayRef = Arc::new(Float64Array::from(vec![0.0, 65_535.0, 65_536.0, 1e300]));
+    assert_eq!(
+        read_depths(&large),
+        Ok(vec![0, u16::MAX, u16::MAX, u16::MAX])
     );
 }
 
-/// Text that holds a number is read as the table reader does it, whatever the encoding.
+/// A text cell is read as the number that it spells, whatever the encoding.
 #[test]
-fn depths_written_as_text_are_read_from_every_string_type() {
-    let digits: ArrayRef = Arc::new(StringArray::from(vec![
-        Some("3"),
-        None,
-        Some(" 12 "),
-        Some("7"),
-    ]));
+fn depths_written_as_text_follow_the_rule_of_numbers() {
+    let read = [
+        (None, 0),
+        (Some(""), 0),
+        (Some("  "), 0),
+        (Some("NaN"), 0),
+        (Some("12"), 12),
+        (Some(" 12 "), 12),
+        (Some("12.0"), 12),
+        (Some("1e3"), 1000),
+        (Some("007"), 7),
+        (Some("65535"), u16::MAX),
+        (Some("70000"), u16::MAX),
+        (Some("99999999999999999999999"), u16::MAX),
+        (Some("1e9"), u16::MAX),
+    ];
+    let refused = [
+        "-1", "2.5", "-0.5", "inf", "-inf", "NA", "x", "10a", "1,000", "0x10", "1 2",
+    ];
     for kind in [DataType::Utf8, DataType::LargeUtf8, DataType::Utf8View] {
-        let read = cells(&texts(), &texts(), &cast(&digits, &kind).unwrap()).unwrap();
+        let text: ArrayRef = Arc::new(StringArray::from_iter(read.map(|cell| cell.0)));
+        let depths = read.map(|cell| cell.1).to_vec();
         assert_eq!(
-            read.iter().map(|cell| cell.2).collect::<Vec<_>>(),
-            [3, 0, 12, 7],
+            read_depths(&cast(&text, &kind).unwrap()),
+            Ok(depths),
             "{kind}"
         );
+        for value in refused {
+            let text: ArrayRef = Arc::new(StringArray::from(vec!["1", "", value, "2"]));
+            let error = read_depths(&cast(&text, &kind).unwrap()).unwrap_err();
+            assert!(error.contains("column \"ind\", row 2 "), "{error}");
+            assert!(error.contains(value), "{error}");
+        }
+    }
+}
+
+/// A column without any value has the type null, and so have the values of its categories.
+#[test]
+fn columns_without_any_value_are_empty_text_and_no_depth() {
+    let nothing: ArrayRef = Arc::new(NullArray::new(4));
+    assert_eq!(read_depths(&nothing), Ok(vec![0; 4]));
+    let categories: ArrayRef = Arc::new(DictionaryArray::new(
+        Int8Array::new_null(4),
+        Arc::new(NullArray::new(0)),
+    ));
+    for column in [nothing, categories] {
+        let read = cells(&column, &column, &depths()).unwrap();
+        let expected = [3, 0, 5, 7].map(|depth| (String::new(), String::new(), depth));
+        assert_eq!(read, expected, "{}", column.data_type());
+    }
+}
+
+/// The message of a batch is one block of memory. The text of a source does not keep it when the
+/// depths are converted.
+#[test]
+fn text_does_not_keep_the_memory_of_the_message() {
+    let rows = 1000;
+    let strings = |kind: &DataType| {
+        let text = StringArray::from_iter_values((0..rows).map(|row| format!("{row:0>20}")));
+        cast(&text, kind).unwrap()
+    };
+    for kind in [DataType::Utf8, DataType::LargeUtf8, DataType::Utf8View] {
+        let mut columns = vec![
+            ("id".to_owned(), strings(&kind)),
+            ("sequence".to_owned(), strings(&kind)),
+        ];
+        for individual in 0..50 {
+            let depths: ArrayRef = Arc::new(Float64Array::from(vec![4.0; rows]));
+            columns.push((format!("ind{individual}"), depths));
+        }
+        let batch = RecordBatch::try_from_iter(columns).unwrap();
+        let mut bytes = Vec::new();
+        let mut writer =
+            arrow::ipc::writer::StreamWriter::try_new(&mut bytes, &batch.schema()).unwrap();
+        writer.write(&batch).unwrap();
+        writer.finish().unwrap();
+
+        let source = ArrowMarkerSource::from_ipc_bytes(&bytes, None, 1).unwrap();
+        let mut row = 0;
+        source
+            .for_each(|marker| {
+                assert_eq!(marker.id, format!("{row:0>20}"));
+                assert_eq!(marker.sequence, marker.id);
+                row += 1;
+            })
+            .unwrap();
+        assert_eq!(row, rows);
+        for column in &source.batches()[0].columns()[..2] {
+            let size = column.get_buffer_memory_size();
+            assert!(
+                size < 100_000,
+                "{kind}: {size} bytes for {rows} texts of 20"
+            );
+        }
     }
 }
 
@@ -586,6 +683,12 @@ fn numbers_in_text_columns_are_read_as_their_digits() {
         let read = cells(&column, &texts(), &depths()).unwrap();
         assert_eq!(read[3].0, "7", "{categories}");
     }
+    let extremes: ArrayRef = Arc::new(Int64Array::from(vec![-3, i64::MIN, i64::MAX, 0]));
+    let read = cells(&extremes, &texts(), &depths()).unwrap();
+    assert_eq!(
+        read.iter().map(|cell| cell.0.as_str()).collect::<Vec<_>>(),
+        ["-3", "-9223372036854775808", "9223372036854775807", "0"]
+    );
     let whole: ArrayRef = Arc::new(Float64Array::from(vec![
         Some(-3.0),
         None,
@@ -601,6 +704,12 @@ fn numbers_in_text_columns_are_read_as_their_digits() {
     let error = cells(&fraction, &texts(), &depths()).unwrap_err();
     assert!(
         error.contains("column \"id\", row 2") && error.contains("6.5"),
+        "{error}"
+    );
+    let infinite: ArrayRef = Arc::new(Float64Array::from(vec![1.0, 2.0, 3.0, f64::INFINITY]));
+    let error = cells(&texts(), &infinite, &depths()).unwrap_err();
+    assert!(
+        error.contains("column \"sequence\", row 3") && error.contains("inf"),
         "{error}"
     );
 }
