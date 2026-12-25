@@ -156,7 +156,11 @@ pub fn run_with_source<S: MarkerStream>(
         CorrectionMethod::Fdr => {
             let thr = params.signif_threshold as f64;
             let weighted: Vec<(f64, u64)> = cells.iter().map(|c| (c.3, c.2)).collect();
-            let q = stats::benjamini_hochberg_weighted_among(&weighted, n_tests);
+            // A marker that nobody in the two groups has is no test. Markers that the first table
+            // had and this one lacks are tests.
+            let in_groups: u64 = cells.iter().map(|c| c.2).sum();
+            let elsewhere = n_tests.saturating_sub(n_markers);
+            let q = stats::benjamini_hochberg_weighted_among(&weighted, in_groups + elsewhere);
             let flags: Vec<bool> = q.iter().map(|&qi| qi < thr).collect();
             (q, flags, "fdr", thr)
         }

@@ -80,6 +80,24 @@ impl Panel {
         .unwrap();
     }
 
+    /// Writes to `distrib`.
+    fn distrib(&self, from: &str, correction: CorrectionMethod) {
+        distrib::run(&distrib::DistribParams {
+            markers_table_path: self.text(from),
+            popmap_file_path: self.text("popmap"),
+            output_file_path: self.text("distrib"),
+            min_depth: 1,
+            signif_threshold: 0.05,
+            correction,
+            test_method: TestMethod::ChiSquared,
+            output_bayes: false,
+            bayes_model: DirectionalModel::directional_screening_v1(),
+            group1: "M".into(),
+            group2: "F".into(),
+        })
+        .unwrap();
+    }
+
     fn subset(&self, from: &str, to: &str, min_males: u32, correction: CorrectionMethod) {
         self.subset_as(from, to, min_males, correction, false);
     }
@@ -197,20 +215,7 @@ fn distrib_and_triage_correct_a_chosen_table_for_all_markers() {
 
     for correction in [CorrectionMethod::Bonferroni, CorrectionMethod::Fdr] {
         let row_of_marker_0 = |table: &str| {
-            distrib::run(&distrib::DistribParams {
-                markers_table_path: panel.text(table),
-                popmap_file_path: panel.text("popmap"),
-                output_file_path: panel.text("distrib"),
-                min_depth: 1,
-                signif_threshold: 0.05,
-                correction,
-                test_method: TestMethod::ChiSquared,
-                output_bayes: false,
-                bayes_model: model,
-                group1: "M".into(),
-                group2: "F".into(),
-            })
-            .unwrap();
+            panel.distrib(table, correction);
             let text = panel.read("distrib");
             assert_eq!(field(&text, "n_tests"), "1000", "{table}");
             let row = text.lines().find(|line| line.starts_with("17\t4\t1\t"));
@@ -220,6 +225,31 @@ fn distrib_and_triage_correct_a_chosen_table_for_all_markers() {
         assert!(row.contains("\tFalse\t"), "{row}");
         assert_eq!(row_of_marker_0("chosen"), row, "{correction:?}");
     }
+}
+
+#[test]
+fn distrib_with_fdr_leaves_out_markers_that_neither_group_has() {
+    let panel = Panel::new();
+    let rows = |table: &str| {
+        panel.distrib(table, CorrectionMethod::Fdr);
+        let text = panel.read("distrib");
+        text.lines().skip(1).map(str::to_string).collect::<Vec<_>>()
+    };
+    let expected = rows("markers");
+    // One more individual, of neither group, and as many markers that only this one has
+    let table = panel.read("markers");
+    let mut lines = table.lines();
+    let header = lines.nth(1).unwrap();
+    let mut wider = format!("#Number of markers : {}\n{header}\tother\n", 2 * MARKERS);
+    for line in lines {
+        writeln!(wider, "{line}\t0").unwrap();
+    }
+    for marker in MARKERS..2 * MARKERS {
+        writeln!(wider, "{marker}\tACGTACGT{}\t9", "\t0".repeat(2 * EACH)).unwrap();
+    }
+    std::fs::write(panel.path("wider"), wider).unwrap();
+    assert_eq!(rows("wider"), expected);
+    assert_eq!(field(&panel.read("distrib"), "n_tests"), "2000");
 }
 
 #[test]
