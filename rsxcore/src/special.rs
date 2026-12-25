@@ -61,7 +61,7 @@ pub(crate) fn ln_beta(a: f64, b: f64) -> f64 {
 }
 
 /// Number of terms after which [`log1p_gap`] is exact to 2e-18.
-const ATANH_TERMS: usize = 16;
+pub(crate) const ATANH_TERMS: usize = 16;
 
 /// Coefficients 1/3, 1/5, 1/7, ... of atanh(s)/s without the first one.
 const ATANH: [f64; ATANH_TERMS] = {
@@ -92,11 +92,51 @@ fn log1p_gap(m: f64) -> f64 {
 /// difference of the rounded numbers.
 fn deviance(o: f64, e: f64, gap: f64) -> f64 {
     let m = gap / o;
-    if (-0.5..=1.0).contains(&m) {
+    if o == 0.0 {
+        e
+    } else if (-0.5..=1.0).contains(&m) {
         o * log1p_gap(m)
     } else {
         gap - o * (e / o).ln()
     }
+}
+
+/// ln n! - (n ln n - n) for a whole n.
+fn ln_factorial_excess(n: f64) -> f64 {
+    if n == 0.0 {
+        0.0
+    } else if n < STIRLING_FROM {
+        libm::lgamma(n + 1.0) - n * (n.ln() - 1.0)
+    } else {
+        0.5 * (TAU * n).ln() + stirling_correction(n)
+    }
+}
+
+/// Logarithm of the hypergeometric probability of the 2x2 table with rows (a, c) and (b, d).
+///
+/// The terms n ln n of the nine factorials add up to the deviance of the table from the
+/// product of its margins. No large terms are left that cancel.
+pub(crate) fn ln_hypergeometric(a: u64, b: u64, c: u64, d: u64) -> f64 {
+    let n = (a + b + c + d) as f64;
+    let (ad, bc) = (a * d, b * c);
+    let size = ad.abs_diff(bc) as f64 / n;
+    let gap = if ad > bc { -size } else { size };
+    let (row1, row2, col1, col2) = (a + c, b + d, a + b, c + d);
+    let cells = [
+        (a, row1, col1, gap),
+        (b, row2, col1, -gap),
+        (c, row1, col2, -gap),
+        (d, row2, col2, gap),
+    ];
+    let mut sum = -ln_factorial_excess(n);
+    for margin in [row1, row2, col1, col2] {
+        sum += ln_factorial_excess(margin as f64);
+    }
+    for (cell, row, col, gap) in cells {
+        let (cell, expected) = (cell as f64, row as f64 * col as f64 / n);
+        sum -= ln_factorial_excess(cell) + deviance(cell, expected, gap);
+    }
+    sum
 }
 
 /// Smallest `a` for [`gamma_q_near_mean`]. The coefficients in [`TEMME`] leave a relative
@@ -438,6 +478,14 @@ mod tests {
         check("beta_binomial", 5e-12, all, |row| {
             ln_rising(row[2], row[0]) + ln_rising(row[3], row[1] - row[0])
                 - ln_rising(row[2] + row[3], row[1])
+        });
+    }
+
+    #[test]
+    fn fisher_matches_the_reference_values() {
+        check("fisher", 1e-13, all, |row| {
+            let [n1, n2, t1, t2] = [0, 1, 2, 3].map(|i| row[i] as u32);
+            stats::fisher_exact(n1, n2, t1, t2)
         });
     }
 

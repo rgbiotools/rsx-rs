@@ -43,8 +43,9 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         struct BetaPrior bayes_null;
     };
 
-    // The functions from here to rsx_log_beta_binomial follow `special.rs` term by term. Their
-    // constants are written in front of this source.
+    // The functions from here to rsx_log_beta_binomial, and rsx_log1p_gap to
+    // rsx_log_hypergeometric below, follow `special.rs` term by term. Their constants are
+    // written in front of this source.
     __device__ double rsx_stirling_correction(double x) {
         const double terms[] = RSX_STIRLING;
         double t = 1.0 / (x * x);
@@ -173,24 +174,64 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         }
     }
 
-    __device__ double rsx_lfact(double value) {
-        return lgamma(value + 1.0);
+    __device__ double rsx_log1p_gap(double m) {
+        double s = m / (2.0 + m);
+        double square = s * s;
+        double series = 0.0;
+        for (int k = RSX_ATANH_TERMS - 1; k >= 0; --k) {
+            series = series * square + 1.0 / (2 * k + 3);
+        }
+        return s * (m - 2.0 * square * series);
+    }
+
+    __device__ double rsx_deviance(double o, double e, double gap) {
+        if (o == 0.0) return e;
+        double m = gap / o;
+        if (m >= -0.5 && m <= 1.0) return o * rsx_log1p_gap(m);
+        return gap - o * log(e / o);
+    }
+
+    __device__ double rsx_ln_factorial_excess(double n) {
+        if (n == 0.0) return 0.0;
+        if (n < RSX_STIRLING_FROM) return lgamma(n + 1.0) - n * (log(n) - 1.0);
+        return 0.5 * log(RSX_TAU * n) + rsx_stirling_correction(n);
     }
 
     __device__ double rsx_log_hypergeometric(
-        double a, double b, double c, double d,
-        double n, double row1, double col1
+        unsigned long long a, unsigned long long b,
+        unsigned long long c, unsigned long long d
     ) {
-        double col2 = n - col1;
-        double row2 = n - row1;
-        return rsx_lfact(row1) + rsx_lfact(row2) + rsx_lfact(col1) + rsx_lfact(col2)
-             - rsx_lfact(n) - rsx_lfact(a) - rsx_lfact(b) - rsx_lfact(c) - rsx_lfact(d);
+        double n = (double)(a + b + c + d);
+        unsigned long long ad = a * d;
+        unsigned long long bc = b * c;
+        double size = (double)(ad > bc ? ad - bc : bc - ad) / n;
+        double gap = ad > bc ? -size : size;
+        double row1 = (double)(a + c);
+        double row2 = (double)(b + d);
+        double col1 = (double)(a + b);
+        double col2 = (double)(c + d);
+        double cells[4] = {(double)a, (double)b, (double)c, (double)d};
+        double rows[4] = {row1, row2, row1, row2};
+        double columns[4] = {col1, col1, col2, col2};
+        double gaps[4] = {gap, -gap, -gap, gap};
+
+        double sum = -rsx_ln_factorial_excess(n);
+        sum += rsx_ln_factorial_excess(row1);
+        sum += rsx_ln_factorial_excess(row2);
+        sum += rsx_ln_factorial_excess(col1);
+        sum += rsx_ln_factorial_excess(col2);
+        for (int cell = 0; cell < 4; ++cell) {
+            double expected = rows[cell] * columns[cell] / n;
+            sum -= rsx_ln_factorial_excess(cells[cell])
+                 + rsx_deviance(cells[cell], expected, gaps[cell]);
+        }
+        return sum;
     }
 
     // Two-sided Fisher by the probability method: sum the hypergeometric
-    // density over tables no more likely than the observed one. The tail walk
-    // is at most one step per individual, which is why this is the test that
-    // gains most from the device.
+    // density over tables no more likely than the observed one, outwards from
+    // it on each side. The walk makes this the test that gains most from the
+    // device.
     extern "C" __global__ void fisher_exact_p_values(
         const struct AssociationCounts *counts,
         unsigned int total_group1,
@@ -213,40 +254,41 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         unsigned long long b = total_group1 - n1;
         unsigned long long c = n2;
         unsigned long long d = total_group2 - n2;
-        unsigned long long n = (unsigned long long)total_group1 + (unsigned long long)total_group2;
-        unsigned long long row1 = a + c;
-        unsigned long long row2 = n - row1;
-        unsigned long long col1 = a + b;
 
-        double observed = rsx_log_hypergeometric(a, b, c, d, n, row1, col1);
-        unsigned long long lowest = col1 > row2 ? col1 - row2 : 0ull;
-        unsigned long long highest = row1 < col1 ? row1 : col1;
+        double observed = exp(rsx_log_hypergeometric(a, b, c, d));
+        unsigned long long tables = 1ull + (b < c ? b : c) + (a < d ? a : d);
+        if (observed * (double)tables <= 1.0e-16) {
+            p_values[index] = 1.0e-16;
+            return;
+        }
 
-        // `maximum` is only read once `any` is set, so it needs no sentinel:
-        // nvrtc compiles without headers and has no INFINITY.
-        double maximum = 0.0;
-        double relative = 0.0;
-        bool any = false;
-        for (unsigned long long ai = lowest; ai <= highest; ++ai) {
-            unsigned long long bi = col1 - ai;
-            unsigned long long ci = row1 - ai;
-            unsigned long long di = row2 - bi;
-            double density = rsx_log_hypergeometric(ai, bi, ci, di, n, row1, col1);
-            if (density > observed + 1e-9) continue;
-            if (!any) {
-                maximum = density;
-                relative = 1.0;
-                any = true;
-            } else if (density > maximum) {
-                relative = relative * exp(maximum - density) + 1.0;
-                maximum = density;
-            } else {
-                relative += exp(density - maximum);
+        // `Sum2`: `lost` collects the rounding errors of `sum`
+        double sum = 1.0;
+        double lost = 0.0;
+        for (int side = 0; side < 2; ++side) {
+            double grow1 = side == 0 ? (double)a : (double)b;
+            double grow2 = side == 0 ? (double)d : (double)c;
+            double shrink1 = side == 0 ? (double)b : (double)a;
+            double shrink2 = side == 0 ? (double)c : (double)d;
+            double relative = 1.0;
+            while (shrink1 > 0.0 && shrink2 > 0.0) {
+                grow1 += 1.0;
+                grow2 += 1.0;
+                double step = shrink1 * shrink2 / (grow1 * grow2);
+                shrink1 -= 1.0;
+                shrink2 -= 1.0;
+                relative *= step;
+                if (relative <= 1.0 + 1.0e-9) {
+                    double next = sum + relative;
+                    double added = next - sum;
+                    lost += (sum - (next - added)) + (relative - added);
+                    sum = next;
+                    if (step < 1.0 && relative < 1.0e-17 * (1.0 - step)) break;
+                }
             }
         }
 
-        double p = any ? exp(maximum + log(relative)) : 0.0;
-        p_values[index] = fmax(fmin(p, 1.0), 1.0e-16);
+        p_values[index] = fmax(fmin(observed * (sum + lost), 1.0), 1.0e-16);
     }
 
     // Log-likelihood-ratio test against the same one-degree chi-squared tail.
@@ -340,12 +382,15 @@ const CUDA_KERNEL_SOURCE: &str = r#"
 /// Constants of the kernels, as binary64 numbers that `special.rs` uses as well.
 #[cfg(any(feature = "cuda", test))]
 fn cuda_constants() -> String {
-    use crate::special::{STIRLING, STIRLING_FROM};
+    use crate::special::{ATANH_TERMS, STIRLING, STIRLING_FROM};
 
     let stirling = STIRLING.map(|term| format!("{term:?}")).join(", ");
     format!(
         "#define RSX_STIRLING {{{stirling}}}\n\
-         #define RSX_STIRLING_FROM {STIRLING_FROM:?}\n"
+         #define RSX_STIRLING_FROM {STIRLING_FROM:?}\n\
+         #define RSX_ATANH_TERMS {ATANH_TERMS}\n\
+         #define RSX_TAU {:?}\n",
+        std::f64::consts::TAU
     )
 }
 
@@ -1448,7 +1493,7 @@ impl GramAccumulator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::special::{STIRLING, STIRLING_FROM};
+    use crate::special::{ATANH_TERMS, STIRLING, STIRLING_FROM};
 
     #[test]
     fn kernels_read_the_constants_of_the_host() {
@@ -1473,6 +1518,8 @@ mod tests {
         };
         assert_eq!(numbers("RSX_STIRLING"), STIRLING);
         assert_eq!(numbers("RSX_STIRLING_FROM"), [STIRLING_FROM]);
+        assert_eq!(numbers("RSX_ATANH_TERMS"), [ATANH_TERMS as f64]);
+        assert_eq!(numbers("RSX_TAU"), [std::f64::consts::TAU]);
 
         let mut used = std::collections::HashSet::new();
         for word in CUDA_KERNEL_SOURCE.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
