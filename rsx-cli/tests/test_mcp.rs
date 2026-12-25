@@ -558,7 +558,10 @@ fn mcp_and_command_line_write_the_same_files_without_options() {
     let panel = write_panel(folder.path());
     let output = |command: &str, by: &str| folder.path().join(format!("{command}.{by}"));
 
-    let tools = run_tools();
+    let mut tools = run_tools();
+    // Among so many tags `classify` takes half a minute without optimisation. The test
+    // `mcp_classify_has_the_defaults_of_the_command_line` compares it on a small table.
+    tools.retain(|(command, _)| command != "classify");
     let mut calls = Vec::new();
     for (id, (command, schema)) in tools.iter().enumerate() {
         let mut arguments = Map::new();
