@@ -214,7 +214,7 @@ fn the_same_marker_in_more_than_one_lake() {
 #[test]
 fn an_exact_test_keeps_its_level_without_a_link() {
     // For every number of carriers, the probability of a table with p < 0.05
-    for (males, females) in [(10, 10), (28, 15)] {
+    for (males, females) in [(10_u32, 10_u32), (28, 15)] {
         for carriers in 1..males + females {
             let below: f64 = (carriers.saturating_sub(females)..=carriers.min(males))
                 .filter(|&x| stats::fisher_exact(x, carriers - x, males, females) < 0.05)
