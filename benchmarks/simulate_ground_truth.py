@@ -34,8 +34,8 @@ contigs.tsv   One row for each chromosome: contig, length, role (autosome or sex
 truth.tsv     One row for each tag, also for those without a read:
               id          the id in markers.tsv
               kind        see below
-              contig      chromosome, or . for a tag that is not in the genome
-              position    bases from the start of the chromosome, counted from 1
+              contig      chromosome, or . for a tag without a known place
+              position    bases from the start of the chromosome, counted from 1, or 0
               copies_x    copies on an X, as a mean over all X of the species (0 to 1)
               copies_y    the same for the Y. For tags outside the sex chromosomes both are
                           the frequency. In a ZW species read Z for X and W for Y.
@@ -51,8 +51,10 @@ Kinds: `shared` is on every chromosome. `snp` is one of the two alleles of a var
 the Y chromosomes, and on few X or none: these are the markers to be found. `gametolog` is
 the X allele of a limited tag. `x_only` is on the X alone. `two_lengths` is on every
 chromosome, on a fragment of one of two lengths. `star` is on every chromosome, but only some
-libraries cut there. `error` is a misread tag. A `snp` or `cut_site` in the region that does
-not recombine has the same state on all Y of one type.
+libraries cut there. `private` is a rare allele on one chromosome of a single fish, and `error`
+is a misread tag, which nobody carries. These two have no place, and their copies are 0. A
+`snp` or `cut_site` in the region that does not recombine has the same state on all Y of one
+type.
 """
 
 from __future__ import annotations
@@ -67,7 +69,9 @@ import subprocess
 import sys
 import tempfile
 import zlib
+from array import array
 from collections import defaultdict
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
@@ -83,12 +87,18 @@ SEX_CONTIG = 11
 REGION = 6_000_000
 # Loci of a full table. A `snp` locus gives two tags.
 LOCI = {"shared": 8000, "snp": 10000, "cut_site": 4000, "x_only": 50}
-ERRORS = 8000
 EXTRA_LOCI = 4000
+# Tags that a single fish shows: rare alleles, which it carries, and misread ones. With them a
+# full table has about 170,000 tags, the median of the six species that
+# compare_sex_marker_methods.py reads. Those tables hold the tags with five reads or more in
+# one fish. With every tag of the reads the same species have 7 to 29 million.
+PRIVATE = 130_000
+MISREAD = 8000
 # Tags of each class of markers to be found, and the share of the first with an X allele
 OF_CLASS = 150
 WITH_GAMETOLOG = 2 / 3
 SEQUENCE = 80
+PIECE = 100_000
 F_ST = 0.1
 MOLECULES = 1.5
 AMPLIFICATION = 5.0
@@ -108,7 +118,8 @@ LIBRARIES = {
 }
 # Reads of the sex with two kinds of sex chromosomes in the design `shallow`
 SHALLOW = 0.2
-# Fragment length of which each library keeps half, and how steep the loss is
+# Bases of a fragment, the length of which each library keeps half, and how steep the loss is
+LENGTHS = (150, 450)
 HALF_KEPT = np.array([600.0, 560.0, 335.0, 350.0])
 STEEP = np.array([40.0, 40.0, 14.0, 18.0])
 
@@ -148,6 +159,8 @@ class Design:
     others        fish in the table without a recorded sex
     two_lengths   add tags on fragments of two lengths
     star          add tags that only some of the libraries cut
+    private       tags of a full table that a single fish carries
+    misread       tags of a full table that are errors, with a read or two in a single fish
     scale         share of the tags of a full table
     """
 
@@ -163,6 +176,8 @@ class Design:
     others: int = 0
     two_lengths: bool = False
     star: bool = False
+    private: int = PRIVATE
+    misread: int = MISREAD
     scale: float = 1.0
 
 
@@ -185,10 +200,17 @@ SCENARIOS = {
     "star": Design(library="skewed", star=True),
     "separate_others": Design(library="separate", others=40),
 }
+# The same species with fewer or more tags that a single fish shows
+SIZE_FISH = (15, 20, 30, 50)
+SIZES = {
+    "small_table": Design(private=0),
+    "large_table": Design(private=460_000),
+    "every_read": Design(misread=10_000_000),
+}
 
 
 def designs() -> list[Design]:
-    """The grid over group size, depth and library, then the scenarios at two group sizes."""
+    """The grid over group size, depth and library, then the scenarios and the table sizes."""
     grid = [
         Design(fish=fish, depth=depth, library=library)
         for library in LIBRARIES
@@ -197,8 +219,9 @@ def designs() -> list[Design]:
     ]
     named = [
         replace(design, scenario=name, fish=fish)
-        for name, design in SCENARIOS.items()
-        for fish in SCENARIO_FISH
+        for group, sizes in ((SCENARIOS, SCENARIO_FISH), (SIZES, SIZE_FISH))
+        for name, design in group.items()
+        for fish in sizes
     ]
     return grid + named
 
@@ -247,9 +270,10 @@ class Loci:
 
 @dataclass
 class Tags:
-    """The rows of the table. `locus` is -1 for misread tags.
+    """The tags of all loci, one row for each.
 
-    `second` marks the tag of the second allele of a locus, and `pair` has the row of the other.
+    `second` marks the tag of the second allele of a locus, and `pair` has the row of the other
+    allele, or -1.
     """
 
     kind: np.ndarray
@@ -264,7 +288,25 @@ class Tags:
 
 
 @dataclass
+class Singles:
+    """Tags that a single fish shows. It carries the `private` ones and not the misread ones."""
+
+    private: np.ndarray
+    fish: np.ndarray
+    reads: np.ndarray
+
+    def __len__(self) -> int:
+        return len(self.fish)
+
+
+# What a hit on a tag means, see `Simulation.codes`
+MEANINGS = ["null", "near", "region", *FOUND]
+
+
+@dataclass
 class Simulation:
+    """`ids` has the ids of the tags of all loci, and after them those of the single ones."""
+
     design: Design
     seed: int
     lengths: np.ndarray
@@ -272,41 +314,50 @@ class Simulation:
     fish: Fish
     loci: Loci
     tags: Tags
+    singles: Singles
+    ids: np.ndarray
 
     def shares(self) -> tuple[np.ndarray, np.ndarray]:
-        """Mean copies of each tag on an X and on a Y chromosome."""
+        """Mean copies of each tag of a locus on an X and on a Y chromosome."""
         loci, tags = self.loci, self.tags
-        real = tags.locus >= 0
         x = loci.on_x.mean(1)
         y = np.where(loci.in_region, loci.on_y @ np.array(self.design.y_types), x)
         out = []
         for share in (x, y):
-            value = np.zeros(len(tags))
-            value[real] = share[tags.locus[real]]
+            value = share[tags.locus]
             value[tags.second] = 1.0 - value[tags.second]
             value[(tags.kind == "two_lengths") | (tags.kind == "star")] = 1.0
             out.append(value)
         return out[0], out[1]
 
-    def labels(self) -> np.ndarray:
-        """What a hit on each tag means.
+    def codes(self) -> np.ndarray:
+        """What a hit on each tag of a locus means, as a place in `MEANINGS`.
 
         The name of its class for a marker to be found, `region` for other tags whose copies
         differ between X and Y, `near` for the rest of the sex chromosome when fish are
         related, because a family inherits it with the region in part, and `null` for others.
+        A hit that is `near` counts neither as right nor as false.
         """
         loci, tags = self.loci, self.tags
         x, y = self.shares()
-        real = tags.locus >= 0
-        label = np.full(len(tags), "null", dtype="U8")
+        code = np.zeros(len(tags), np.int8)
         if self.design.families != "none" and self.design.system != "none":
-            near = real.copy()
-            near[real] = loci.contig[tags.locus[real]] == SEX_CONTIG
-            label[near] = "near"
-        label[real & (np.abs(x - y) > 1e-12)] = "region"
-        limited = tags.kind == "limited"
-        label[limited] = loci.class_[tags.locus[limited]]
-        return label
+            code[loci.contig[tags.locus] == SEX_CONTIG] = MEANINGS.index("near")
+        code[np.abs(x - y) > 1e-12] = MEANINGS.index("region")
+        class_ = loci.class_[tags.locus]
+        for name in FOUND:
+            code[(tags.kind == "limited") & (class_ == name)] = MEANINGS.index(name)
+        return code
+
+    def labels(self) -> np.ndarray:
+        """The same as `codes`, by name."""
+        return np.array(MEANINGS)[self.codes()]
+
+    def codes_by_id(self) -> np.ndarray:
+        """The code of each id of the table. A tag that a single fish shows is `null`."""
+        code = np.zeros(len(self.ids), np.int8)
+        code[self.ids[: len(self.tags)]] = self.codes()
+        return code
 
 
 def draw_fish(design: Design, rng: np.random.Generator) -> Fish:
@@ -417,8 +468,8 @@ def draw_loci(
                 share if types is None or t in types else 0.0 for t in range(n_types)
             ]
             start += own
-    length = rng.uniform(150, 450, n).round()
-    other = rng.uniform(150, 450, n).round()
+    length = rng.uniform(*LENGTHS, n).round()
+    other = rng.uniform(*LENGTHS, n).round()
     return Loci(kind, contig, position, length, other, on_x, on_y, in_region, class_)
 
 
@@ -497,6 +548,18 @@ def mean_depth(median: float) -> float:
     return middle
 
 
+def kept_share(length: np.ndarray, library: np.ndarray) -> np.ndarray:
+    """The share of the fragments of this length that a library keeps."""
+    return 1 / (1 + np.exp((length - HALF_KEPT[library]) / STEEP[library]))
+
+
+def reads_of(mean: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Reads of molecules that were amplified, some more than others."""
+    molecules = rng.poisson(mean * MOLECULES)
+    noise = rng.gamma(AMPLIFICATION, 1 / AMPLIFICATION, mean.shape)
+    return rng.poisson(molecules / MOLECULES * noise)
+
+
 def draw_reads(
     design: Design,
     fish: Fish,
@@ -510,9 +573,8 @@ def draw_reads(
     if LIBRARIES[design.library] is None:
         kept = other = wobble = np.ones((n, total))
     else:
-        cut, steep = HALF_KEPT[fish.library], STEEP[fish.library]
-        kept = 1 / (1 + np.exp((loci.length[:, None] - cut) / steep))
-        other = 1 / (1 + np.exp((loci.other_length[:, None] - cut) / steep))
+        kept = kept_share(loci.length[:, None], fish.library)
+        other = kept_share(loci.other_length[:, None], fish.library)
     depth = rng.gamma(LOCUS_SHAPE, mean_depth(design.depth) / LOCUS_SHAPE, n)
     scale = depth[:, None] / 2 * wobble * fish.size
 
@@ -539,24 +601,33 @@ def draw_reads(
     pair = np.full(len(kind), -1)
     pair[both] = n + np.arange(len(both))
     pair[n:] = both
-
-    molecules = rng.poisson(mean * MOLECULES)
-    noise = rng.gamma(AMPLIFICATION, 1 / AMPLIFICATION, mean.shape)
-    reads = rng.poisson(molecules / MOLECULES * noise) + rng.poisson(STRAY, mean.shape)
-
-    # Misread tags have a read or two in one fish, more often in a deep one
-    errors = max(1, round(ERRORS * design.scale))
-    wrong = np.zeros((errors, total), reads.dtype)
-    chosen = rng.choice(total, errors, p=fish.size / fish.size.sum())
-    wrong[np.arange(errors), chosen] = 1 + (rng.random(errors) < 0.1)
-    none = np.full(errors, -1)
+    reads = reads_of(mean, rng) + rng.poisson(STRAY, mean.shape)
     return Tags(
-        kind=np.concatenate([kind, np.repeat("error", errors)]),
-        locus=np.concatenate([np.arange(n), both, none]),
-        second=np.arange(len(kind) + errors) >= n,
-        pair=np.concatenate([pair, none]),
-        copies=np.concatenate([copies, np.zeros((errors, total), np.int8)]),
-        reads=np.concatenate([reads, wrong]).clip(0, 60000),
+        kind=kind,
+        locus=np.concatenate([np.arange(n), both]),
+        second=np.arange(len(kind)) >= n,
+        pair=pair,
+        copies=copies,
+        reads=reads.clip(0, 60000),
+    )
+
+
+def draw_singles(design: Design, fish: Fish, rng: np.random.Generator) -> Singles:
+    """One copy in one fish, or an error with a read or two, more often in a deep fish."""
+    private, misread = (
+        round(count * design.scale) for count in (design.private, design.misread)
+    )
+    carrier = rng.integers(0, len(fish), private)
+    mean = rng.gamma(LOCUS_SHAPE, mean_depth(design.depth) / LOCUS_SHAPE, private) / 2
+    mean *= fish.size[carrier]
+    if LIBRARIES[design.library] is not None:
+        mean *= kept_share(rng.uniform(*LENGTHS, private), fish.library[carrier])
+    chosen = rng.choice(len(fish), misread, p=fish.size / fish.size.sum())
+    wrong = 1 + (rng.random(misread) < 0.1)
+    return Singles(
+        private=np.arange(private + misread) < private,
+        fish=np.concatenate([carrier, chosen]),
+        reads=np.concatenate([reads_of(mean, rng), wrong]).clip(0, 60000),
     )
 
 
@@ -570,20 +641,10 @@ def simulate(design: Design, seed: int) -> Simulation:
     loci = draw_loci(design, lengths, region, rng)
     chromosomes = draw_chromosomes(fish, loci, lengths, region, rng)
     tags = draw_reads(design, fish, loci, chromosomes, rng)
-    tags.second &= tags.locus >= 0
+    singles = draw_singles(design, fish, rng)
     # The order of the rows does not tell the kind
-    order = rng.permutation(len(tags))
-    place = np.empty_like(order)
-    place[order] = np.arange(len(order))
-    tags = Tags(
-        tags.kind[order],
-        tags.locus[order],
-        tags.second[order],
-        np.where(tags.pair[order] >= 0, place[tags.pair[order]], -1),
-        tags.copies[order],
-        tags.reads[order],
-    )
-    return Simulation(design, seed, lengths, region, fish, loci, tags)
+    ids = rng.permutation(len(tags) + len(singles))
+    return Simulation(design, seed, lengths, region, fish, loci, tags, singles, ids)
 
 
 def fish_names(sim: Simulation) -> list[str]:
@@ -602,25 +663,47 @@ def write_lines(path: Path, lines: list[str]) -> None:
 
 def write_table(sim: Simulation, outdir: Path) -> None:
     """The files that a command needs: markers.tsv, popmap.tsv and strata.tsv."""
-    names, tags, fish = fish_names(sim), sim.tags, sim.fish
+    names, tags, singles, fish = fish_names(sim), sim.tags, sim.singles, sim.fish
+    n, total = len(tags), len(fish)
     rng = np.random.default_rng([sim.seed, SEQUENCE])
-    bases = rng.integers(0, 4, (len(tags), SEQUENCE))
+    bases = rng.integers(0, 4, (n, SEQUENCE), np.uint8)
     # The two alleles of a site differ in one base
     one = np.flatnonzero(~tags.second & (tags.pair >= 0))
     other = tags.pair[one]
     site = rng.integers(0, SEQUENCE, len(one))
     bases[other] = bases[one]
     bases[other, site] = (bases[one, site] + rng.integers(1, 4, len(one))) % 4
-    letters = np.frombuffer(b"ACGT", np.uint8)[bases]
-    shown = np.flatnonzero(tags.reads.max(1) > 0)
-    lines = [
-        f"#Number of markers : {len(shown)}",
-        "\t".join(["id", "sequence", *names]),
-    ]
-    for i in shown:
-        reads = "\t".join(map(str, tags.reads[i].tolist()))
-        lines.append(f"{i}\t{letters[i].tobytes().decode()}\t{reads}")
-    write_lines(outdir / "markers.tsv", lines)
+
+    shown = np.append(tags.reads.max(1) > 0, singles.reads > 0)
+    rows = np.argsort(sim.ids)
+    # Fish and reads of each row, which say nothing for the tags of the loci
+    at = np.append(np.zeros(n, int), singles.fish)
+    reads = np.append(np.zeros(n, int), singles.reads)
+    before = ["\t" + "0\t" * k for k in range(total)]
+    after = ["\t0" * (total - k - 1) + "\n" for k in range(total)]
+    # A table can have millions of rows, so it is written in pieces
+    with open(outdir / "markers.tsv", "w", newline="\n") as handle:
+        handle.write(f"#Number of markers : {shown.sum()}\n")
+        handle.write("\t".join(["id", "sequence", *names]) + "\n")
+        for start in range(0, len(rows), PIECE):
+            own = rows[start : start + PIECE]
+            single = own >= n
+            piece = np.empty((len(own), SEQUENCE), np.uint8)
+            piece[~single] = bases[own[~single]]
+            piece[single] = rng.integers(0, 4, (single.sum(), SEQUENCE), np.uint8)
+            letters = np.frombuffer(b"ACGT", np.uint8)[piece].tobytes().decode()
+            lines = []
+            columns = (values[own].tolist() for values in (shown, at, reads))
+            for i, (row, seen, k, depth) in enumerate(zip(own.tolist(), *columns)):
+                if not seen:
+                    continue
+                line = f"{start + i}\t{letters[i * SEQUENCE : (i + 1) * SEQUENCE]}"
+                if row < n:
+                    line += "\t" + "\t".join(map(str, tags.reads[row].tolist())) + "\n"
+                else:
+                    line += f"{before[k]}{depth}{after[k]}"
+                lines.append(line)
+            handle.writelines(lines)
     known = [
         (n, s, k) for n, s, k in zip(names, fish.recorded, strata(sim)) if s != "."
     ]
@@ -631,6 +714,7 @@ def write_table(sim: Simulation, outdir: Path) -> None:
 def write_truth(sim: Simulation, outdir: Path) -> None:
     """The files that say what is true: fish, contigs, truth and design."""
     design, fish, loci, tags = sim.design, sim.fish, sim.loci, sim.tags
+    singles = sim.singles
     sexes = {"XY": ("XX", "XY"), "ZW": ("ZZ", "ZW"), "none": (".", ".")}[design.system]
     names = "fish recorded_sex genetic_sex y_type population family library size_factor"
     lines = ["\t".join(names.split())]
@@ -659,17 +743,23 @@ def write_truth(sim: Simulation, outdir: Path) -> None:
     x, y = sim.shares()
     names = "id kind contig position copies_x copies_y y_types length pair carriers"
     lines = ["\t".join(names.split())]
-    for i, own in enumerate(tags.locus):
-        contig, position, types, length = ".", "0", ".", "."
-        if own >= 0:
-            contig, position = f"LG{loci.contig[own] + 1:02d}", str(loci.position[own])
-            length = f"{loci.length[own]:.0f}"
-            if tags.kind[i] == "limited" and (loci.on_y[own] == 0).any():
-                types = ",".join(TYPES[t] for t in np.flatnonzero(loci.on_y[own]))
-        pair = str(tags.pair[i]) if tags.pair[i] >= 0 else "."
-        carriers = "".join(map(str, tags.copies[i].tolist()))
-        row = [str(i), tags.kind[i], contig, position, f"{x[i]:.3f}", f"{y[i]:.3f}"]
-        lines.append("\t".join([*row, types, length, pair, carriers]))
+    for i, k in enumerate(np.argsort(sim.ids).tolist()):
+        if k >= len(tags):
+            k -= len(tags)
+            carriers = ["0"] * len(fish)
+            carriers[singles.fish[k]] = str(int(singles.private[k]))
+            kind = "private" if singles.private[k] else "error"
+            row = [str(i), kind, ".", "0", "0.000", "0.000", ".", ".", "."]
+            lines.append("\t".join([*row, "".join(carriers)]))
+            continue
+        own, types = tags.locus[k], "."
+        if tags.kind[k] == "limited" and (loci.on_y[own] == 0).any():
+            types = ",".join(TYPES[t] for t in np.flatnonzero(loci.on_y[own]))
+        row = [str(i), tags.kind[k], f"LG{loci.contig[own] + 1:02d}"]
+        row += [str(loci.position[own]), f"{x[k]:.3f}", f"{y[k]:.3f}", types]
+        row.append(f"{loci.length[own]:.0f}")
+        row.append(str(sim.ids[tags.pair[k]]) if tags.pair[k] >= 0 else ".")
+        lines.append("\t".join([*row, "".join(map(str, tags.copies[k].tolist()))]))
     write_lines(outdir / "truth.tsv", lines)
     settings = {**asdict(design), "seed": sim.seed}
     write_lines(outdir / "design.json", [json.dumps(settings, indent=2)])
@@ -683,7 +773,7 @@ COUNTS = ["tested", "of_class", *(f"found_{name}" for name in FOUND)]
 COUNTS += ["region", "near", "false"]
 EXTRA = ["axes_explain", "excess", "median_depth", "note"]
 STATED = [*KEY, "seed", "min_depth", "low", "high"]
-STATED += ["markers", "sum_posterior", "limited", "linked"]
+STATED += ["markers", "sum_posterior", "limited", "linked", "near"]
 MIN_DEPTHS = (1, 5)
 LEVEL = 0.05
 POSTERIOR = 0.9
@@ -710,10 +800,15 @@ def rsx(program: str, threads: int, *args: str) -> None:
         raise RuntimeError(f"rsx {' '.join(args)}: {done.stderr[-800:]}")
 
 
-def read_result(path: Path) -> tuple[dict[str, str], dict[str, list[str]]]:
-    """The settings in the first line of a result, and its columns by name."""
+def read_result(path: Path, **kinds: Callable) -> tuple[dict[str, str], dict]:
+    """The settings in the first line of a result, and the named columns as arrays.
+
+    `kinds` has a function for each column that reads a value. A result can have millions of
+    rows, so the other columns are not kept.
+    """
     settings: dict[str, str] = {}
     header: list[str] = []
+    kept = {name: [] if kind is str else array("d") for name, kind in kinds.items()}
     with open(path) as handle:
         for line in handle:
             if not line.startswith("#"):
@@ -722,15 +817,26 @@ def read_result(path: Path) -> tuple[dict[str, str], dict[str, list[str]]]:
             for item in line[1:].strip().split(";"):
                 name, _, value = item.partition(":")
                 settings[name] = value
-        rows = [line.rstrip("\n").split("\t") for line in handle]
-    return settings, {name: [row[k] for row in rows] for k, name in enumerate(header)}
+        columns = [
+            (header.index(name), kind, kept[name]) for name, kind in kinds.items()
+        ]
+        for line in handle:
+            row = line.rstrip("\n").split("\t")
+            for place, kind, values in columns:
+                values.append(kind(row[place]))
+    arrays = {name: np.array(values) for name, values in kept.items()}
+    if "id" in arrays:
+        arrays["id"] = arrays["id"].astype(np.int64)
+    return settings, arrays
 
 
-def numbers(column: list[str]) -> np.ndarray:
-    return np.array(column, dtype=float)
+def is_true(value: str) -> bool:
+    return value == "True"
 
 
 COMMANDS = ("signif", "triage", "cmh", "carriage")
+# With the size of each fish alone, and no axes for the libraries
+NO_AXES = "carriage --max-axes 0"
 
 
 def calls(
@@ -744,7 +850,8 @@ def calls(
     """Run the commands on the table in `work` at one `--min-depth`.
 
     Gives the settings of the result, the ids of the hits and a note for each command and
-    rule, and then the ids of all markers with the posterior that `triage` states.
+    rule, and then the ids of all markers with the posterior that `triage` states. `carriage`
+    runs twice, the second time with `--max-axes 0`.
     """
     out = work / "out.tsv"
     table = ["-t", str(work / "markers.tsv"), "-p", str(work / "popmap.tsv")]
@@ -754,39 +861,38 @@ def calls(
 
     for rule in ("bonferroni", "fdr") if "signif" in commands else ():
         rsx(program, threads, "signif", *table, "-S", str(LEVEL), "--correction", rule)
-        settings, columns = read_result(out)
-        found["signif", rule] = (settings, np.array(columns["id"], int), "")
+        settings, columns = read_result(out, id=int)
+        found["signif", rule] = (settings, columns["id"], "")
 
     if "triage" in commands:
         # A threshold below zero makes the command write every marker
         rsx(program, threads, "triage", *table, "--posterior-threshold=-1")
-        settings, columns = read_result(out)
-        own = np.array(columns["id"], int)
-        posterior = numbers(columns["Posterior_SexLinked"])
-        factor = numbers(columns["Bayes_Factor"])
+        settings, columns = read_result(
+            out, id=int, Posterior_SexLinked=float, Bayes_Factor=float
+        )
+        own, posterior = columns["id"], columns["Posterior_SexLinked"]
         found["triage", "posterior"] = (settings, own[posterior > POSTERIOR], "")
-        found["triage", "bayes_factor"] = (settings, own[factor > BAYES_FACTOR], "")
+        hits = own[columns["Bayes_Factor"] > BAYES_FACTOR]
+        found["triage", "bayes_factor"] = (settings, hits, "")
         stated = (own, posterior)
 
     if "cmh" in commands:
         strata = str(work / "strata.tsv")
         try:
-            rsx(program, threads, "cmh", *table, "--strata", strata, "--all")
-            settings, columns = read_result(out)
-            own = np.array(columns["id"], int)
-            hits = own[numbers(columns["CMH_Q"]) < LEVEL]
+            rsx(program, threads, "cmh", *table, "--strata", strata, "-q", str(LEVEL))
+            # It also writes markers whose strata disagree
+            settings, columns = read_result(out, id=int, CMH_Q=float)
+            hits = columns["id"][columns["CMH_Q"] < LEVEL]
             found["cmh", "fdr"] = (settings, hits, "")
         except NoTest as reason:
             found["cmh", "fdr"] = ({}, np.empty(0, int), str(reason))
 
-    if "carriage" in commands:
-        rsx(program, threads, "carriage", *table, "-q", str(LEVEL))
-        settings, columns = read_result(out)
-        own = np.array(columns["id"], int)
-        signif = np.array([value == "True" for value in columns["Signif"]], dtype=bool)
-        found["carriage", "bonferroni"] = (settings, own[signif], "")
-        hits = own[numbers(columns["Q"]) < LEVEL]
-        found["carriage", "fdr"] = (settings, hits, "")
+    for name in (COMMANDS[-1], NO_AXES) if "carriage" in commands else ():
+        rsx(program, threads, *name.split(), *table, "-q", str(LEVEL))
+        settings, columns = read_result(out, id=int, Signif=is_true, Q=float)
+        hits = columns["id"][columns["Signif"] > 0]
+        found[name, "bonferroni"] = (settings, hits, "")
+        found[name, "fdr"] = (settings, columns["id"][columns["Q"] < LEVEL], "")
     return found, stated
 
 
@@ -794,8 +900,8 @@ def measured_depth(program: str, threads: int, work: Path) -> float:
     """What `rsx depth` says about the table: the median over fish of the median depth."""
     table = ["-t", str(work / "markers.tsv"), "-p", str(work / "popmap.tsv")]
     rsx(program, threads, "depth", *table, "-o", str(work / "out.tsv"))
-    columns = read_result(work / "out.tsv")[1]
-    return float(np.median(numbers(columns["Median_depth"])))
+    columns = read_result(work / "out.tsv", Median_depth=float)[1]
+    return float(np.median(columns["Median_depth"]))
 
 
 def score(
@@ -803,8 +909,15 @@ def score(
 ) -> tuple[list[dict], list[dict]]:
     """One table: a row for each command, depth and rule, and the stated posteriors."""
     sim = simulate(design, seed)
-    label = sim.labels()
-    size = {name: int((label == name).sum()) for name in FOUND}
+    code = sim.codes_by_id()
+
+    def count(ids: np.ndarray) -> dict[str, int]:
+        """How many of these tags have each meaning."""
+        return dict(
+            zip(MEANINGS, np.bincount(code[ids], minlength=len(MEANINGS)).tolist())
+        )
+
+    size = count(np.arange(len(code)))
     key = {name: getattr(design, name) for name in KEY} | {"seed": seed}
     runs, stated = [], []
     with tempfile.TemporaryDirectory(prefix="rsx-truth-") as folder:
@@ -813,47 +926,90 @@ def score(
         median = f"{measured_depth(program, threads, work):g}"
         for d in MIN_DEPTHS:
             found, (own, posterior) = calls(program, threads, work, d)
-            stated += reliability({**key, "min_depth": d}, label[own], posterior)
+            stated += reliability({**key, "min_depth": d}, code[own], posterior)
             for (command, rule), (settings, hits, note) in found.items():
-                names, counts = np.unique(label[hits], return_counts=True)
-                of = dict(zip(names.tolist(), counts.tolist()))
+                of = count(hits)
                 row = {**key, "command": command, "min_depth": d, "rule": rule}
                 row["tested"] = settings.get("n_tested", settings.get("n_markers", ""))
-                row["of_class"] = max(size.values())
-                row |= {f"found_{c}": of.get(c, 0) if size[c] else "" for c in FOUND}
-                row |= {"region": of.get("region", 0), "near": of.get("near", 0)}
-                row |= {
-                    "false": of.get("null", 0),
-                    "median_depth": median,
-                    "note": note,
-                }
+                row["of_class"] = max(size[c] for c in FOUND)
+                row |= {f"found_{c}": of[c] if size[c] else "" for c in FOUND}
+                row |= {"region": of["region"], "near": of["near"], "false": of["null"]}
+                row |= {"median_depth": median, "note": note}
                 row |= {k: settings.get(k, "") for k in ("axes_explain", "excess")}
                 runs.append(row)
     return runs, stated
 
 
-def reliability(key: dict, label: np.ndarray, posterior: np.ndarray) -> list[dict]:
-    """The stated posterior of sex linkage against the truth, in bins of the posterior."""
+def reliability(key: dict, code: np.ndarray, posterior: np.ndarray) -> list[dict]:
+    """The stated posterior of sex linkage against the truth, in bins of the posterior.
+
+    `code` has the place of each marker in `MEANINGS`. Those that are `near` have a column of
+    their own and count neither as linked nor as not linked.
+    """
     which = np.searchsorted(BINS, posterior, side="right").clip(1, len(BINS) - 1) - 1
-    linked = (label != "null") & (label != "near")
-    limited = linked & (label != "region")
-    return [
-        {
-            **key,
-            "low": BINS[k],
-            "high": BINS[k + 1],
-            "markers": int((which == k).sum()),
-            "sum_posterior": f"{posterior[which == k].sum():.6g}",
-            "limited": int(limited[which == k].sum()),
-            "linked": int(linked[which == k].sum()),
-        }
-        for k in range(len(BINS) - 1)
-    ]
+    near = code == MEANINGS.index("near")
+    rows = []
+    for k in range(len(BINS) - 1):
+        own = (which == k) & ~near
+        rows.append(
+            {
+                **key,
+                "low": BINS[k],
+                "high": BINS[k + 1],
+                "markers": int(own.sum()),
+                "sum_posterior": f"{posterior[own].sum():.6g}",
+                "limited": int((code[own] > MEANINGS.index("region")).sum()),
+                "linked": int((code[own] >= MEANINGS.index("region")).sum()),
+                "near": int((which == k).sum() - own.sum()),
+            }
+        )
+    return rows
 
 
 # --- The smallest groups that can pass ----------------------------------------------------
 
 LIMITS = ["fish", "share", "shown", "test", "p", "most_markers"]
+
+
+def write_shown(
+    work: Path, sizes: tuple[int, int], shown: list[tuple[int, int]]
+) -> None:
+    """A table of markers that so many fish of each sex show, for groups of these sizes."""
+    males, females = sizes
+    names = [f"m{i}" for i in range(males)] + [f"f{i}" for i in range(females)]
+    write_lines(work / "popmap.tsv", [f"{x}\t{x[0].upper()}" for x in names])
+    lines = [
+        f"#Number of markers : {len(shown)}",
+        "\t".join(["id", "sequence", *names]),
+    ]
+    for i, (m, f) in enumerate(shown):
+        reads = "\t".join(
+            ["9"] * m + ["0"] * (males - m) + ["9"] * f + ["0"] * (females - f)
+        )
+        lines.append(f"{i}\tACGT\t{reads}")
+    write_lines(work / "markers.tsv", lines)
+
+
+def p_values(work: Path, markers: int, name: str = "out.fa") -> list[float]:
+    """The p-values in the FASTA file that `signif` wrote, 1 for a marker that is not there."""
+    p = [1.0] * markers
+    for line in (work / name).read_text().split("\n"):
+        if line.startswith(">"):
+            p[int(line[1:].split("_")[0])] = float(line.split("_p:")[1].split("_")[0])
+    return p
+
+
+def signif_p(
+    program: str, sizes: tuple[int, int], shown: list[tuple[int, int]], test: str
+) -> list[float]:
+    """The p-value of `rsx signif` for markers that so many fish of each sex show."""
+    with tempfile.TemporaryDirectory(prefix="rsx-truth-") as folder:
+        work = Path(folder)
+        write_shown(work, sizes, shown)
+        table = ["-t", str(work / "markers.tsv"), "-p", str(work / "popmap.tsv")]
+        table += ["-G", "M,F", "-a", "-o", str(work / "out.fa"), "-S", "1"]
+        rsx(program, 1, "signif", *table, "--correction", "none", "--test", test)
+        return p_values(work, len(shown))
 
 
 def limits(program: str) -> list[dict]:
@@ -863,36 +1019,19 @@ def limits(program: str) -> list[dict]:
     number of tested markers at which it still passes the Bonferroni correction.
     """
     rows = []
-    with tempfile.TemporaryDirectory(prefix="rsx-truth-") as folder:
-        work = Path(folder)
-        table = ["-t", str(work / "markers.tsv"), "-p", str(work / "popmap.tsv")]
-        table += ["-G", "M,F", "-a", "-o", str(work / "out.fa"), "-S", "1"]
-        for fish in range(3, 61):
-            names = [f"m{i}" for i in range(fish)] + [f"f{i}" for i in range(fish)]
-            write_lines(work / "popmap.tsv", [f"{x}\t{x[0].upper()}" for x in names])
-            for share in (1.0, 0.8, 0.6):
-                shown = round(share * fish)
-                reads = "\t".join(["9"] * shown + ["0"] * (2 * fish - shown))
-                lines = [
-                    "#Number of markers : 1",
-                    "\t".join(["id", "sequence", *names]),
-                ]
-                write_lines(work / "markers.tsv", [*lines, f"0\tACGT\t{reads}"])
-                for test in ("chisq", "fisher", "gtest"):
-                    rsx(
-                        program,
-                        1,
-                        "signif",
-                        *table,
-                        "--correction",
-                        "none",
-                        "--test",
-                        test,
-                    )
-                    line = (work / "out.fa").read_text().split("\n")[0]
-                    p = float(line.split("_p:")[1].split("_")[0])
-                    row = {"fish": fish, "share": share, "shown": shown, "test": test}
-                    rows.append(row | {"p": f"{p:.3g}", "most_markers": int(LEVEL / p)})
+    for fish in range(3, 61):
+        shown = {share: round(share * fish) for share in (1.0, 0.8, 0.6)}
+        found = {
+            test: signif_p(
+                program, (fish, fish), [(n, 0) for n in shown.values()], test
+            )
+            for test in ("chisq", "fisher", "gtest")
+        }
+        for k, (share, n) in enumerate(shown.items()):
+            for test, p in found.items():
+                row = {"fish": fish, "share": share, "shown": n, "test": test}
+                row |= {"p": f"{p[k]:.3g}", "most_markers": int(LEVEL / p[k])}
+                rows.append(row)
     return rows
 
 
@@ -920,6 +1059,11 @@ def one_of_few(found: int, of: int) -> float:
     return 1.0 - math.comb(of - found, FEW) / math.comb(of, FEW)
 
 
+def is_lost(row: dict[str, str]) -> bool:
+    """Whether a run reports fewer than half of the markers of every Y."""
+    return 2 * int(row["found_all"]) < int(row["of_class"])
+
+
 def kept(rule: str, false: np.ndarray, share: np.ndarray) -> str:
     """Whether the false hits agree with what the rule promises, at a level of 1%.
 
@@ -944,11 +1088,12 @@ def summarise(runs: list[dict[str, str]]) -> list[dict]:
     """Means over the seeds.
 
     `power_CLASS` is the share of the markers of a class that a command reports, and
-    `any_CLASS` the chance that it reports one or more of ten such markers. `with_false` is
-    the share of the runs with a false hit, and `false_share` the mean share of false hits
-    among all hits, 0 for a run without hits. `level` is what the rule promises, for
-    `with_false` with the Bonferroni correction and for `false_share` otherwise, and `kept`
-    says whether the runs agree with it.
+    `any_CLASS` the chance that it reports one or more of ten such markers. `lost` is the
+    share of the runs that report fewer than half of the markers of the class `all`, and
+    `empty` the share without any hit. `with_false` is the share of the runs with a false hit,
+    and `false_share` the mean share of false hits among those that are right or false, 0 for a
+    run without hits. `level` is what the rule promises, for `with_false` with the Bonferroni
+    correction and for `false_share` otherwise, and `kept` says whether the runs agree with it.
     """
     keys = [*KEY, "command", "min_depth", "rule"]
     groups: dict[tuple, list[dict[str, str]]] = defaultdict(list)
@@ -968,9 +1113,13 @@ def summarise(runs: list[dict[str, str]]) -> list[dict]:
                 line[f"any_{c}"] = (
                     f"{np.mean([one_of_few(h, n) for h, n in found]):.4f}"
                 )
-        others = [*(f"found_{c}" for c in FOUND), "region", "near"]
+        others = [*(f"found_{c}" for c in FOUND), "region"]
         right = np.array([sum(int(row[name] or 0) for name in others) for row in rows])
         false = np.array([int(row["false"]) for row in rows])
+        near = np.array([int(row["near"]) for row in rows])
+        if "power_all" in line:
+            line["lost"] = f"{np.mean([is_lost(row) for row in rows]):.4f}"
+        line["empty"] = f"{(right + false + near == 0).mean():.4f}"
         line["with_false"] = f"{(false > 0).mean():.4f}"
         share = false / np.maximum(false + right, 1)
         line["false_share"] = f"{share.mean():.4f}"
@@ -989,13 +1138,14 @@ def summarise(runs: list[dict[str, str]]) -> list[dict]:
 def summarise_stated(stated: list[dict[str, str]]) -> list[dict]:
     """Mean stated posterior and shares of limited and of all linked tags, over the seeds."""
     keys = [*KEY, "min_depth", "low", "high"]
-    bins: dict[tuple, np.ndarray] = defaultdict(lambda: np.zeros(4))
+    names = ["markers", "sum_posterior", "limited", "linked", "near"]
+    bins: dict[tuple, np.ndarray] = defaultdict(lambda: np.zeros(len(names)))
     for row in stated:
-        values = [row["markers"], row["sum_posterior"], row["limited"], row["linked"]]
-        bins[tuple(row[name] for name in keys)] += np.array(values, float)
+        values = np.array([row[name] for name in names], float)
+        bins[tuple(row[name] for name in keys)] += values
     table = []
-    for key, (n, total, limited, linked) in bins.items():
-        line = {**dict(zip(keys, key)), "markers": int(n)}
+    for key, (n, total, limited, linked, near) in bins.items():
+        line = {**dict(zip(keys, key)), "markers": int(n), "near": int(near)}
         if n:
             line["stated"] = f"{total / n:.4f}"
             line["limited"] = f"{limited / n:.4f}"
@@ -1007,6 +1157,8 @@ def summarise_stated(stated: list[dict[str, str]]) -> list[dict]:
 SUMMARY = [*KEY, "command", "min_depth", "rule", "runs"]
 SUMMARY += [f"{what}_{name}" for what in ("power", "any") for name in FOUND]
 SUMMARY += [
+    "lost",
+    "empty",
     "with_false",
     "false_share",
     "false_hits",
@@ -1025,21 +1177,28 @@ RELIABILITY = [
     "stated",
     "limited",
     "linked",
+    "near",
 ]
 
 
-def parts_of(folder: Path, name: str) -> list[dict[str, str]]:
-    """The rows of all parts, which have to be the complete set of one job array."""
-    paths = sorted(folder.glob(f"{name}.*-of-*.csv"))
-    tasks = {int(path.stem.rsplit("-of-", 1)[1]) for path in paths}
-    if len(tasks) != 1 or len(paths) != max(tasks):
+def parts_of(folder: Path, name: str, tasks: int | None = None) -> list[dict[str, str]]:
+    """The rows of all parts, which have to be the complete set of one job array.
+
+    `tasks` is the size of that array, when parts of others may be in the folder.
+    """
+    size = "*" if tasks is None else f"{tasks:04d}"
+    paths = sorted(folder.glob(f"{name}.*-of-{size}.csv"))
+    sets = {int(path.stem.rsplit("-of-", 1)[1]) for path in paths}
+    if len(sets) != 1 or len(paths) != max(sets):
         sys.exit(
-            f"{folder} has {len(paths)} parts of {name}, of sets of {sorted(tasks)}"
+            f"{folder} has {len(paths)} parts of {name}, of sets of {sorted(sets)}"
         )
     return [row for path in paths for row in read_csv(path)]
 
 
-def write_summary(program: str, parts: Path, results: Path) -> None:
+def write_summary(
+    program: str, parts: Path, results: Path, tasks: int | None = None
+) -> None:
     order = {tuple(str(getattr(d, k)) for k in KEY): i for i, d in enumerate(designs())}
 
     def rank(row: dict[str, str]) -> tuple:
@@ -1047,9 +1206,9 @@ def write_summary(program: str, parts: Path, results: Path) -> None:
         return place, int(row["seed"]), int(row["min_depth"])
 
     # The sort is stable, so the rules of one table stay in the order of the commands
-    runs = sorted(parts_of(parts, "runs"), key=rank)
-    stated = sorted(parts_of(parts, "stated"), key=rank)
-    write_csv(results / "ground_truth_runs.csv.gz", runs, [*RUN, *COUNTS, *EXTRA])
+    runs = sorted(parts_of(parts, "runs", tasks), key=rank)
+    stated = sorted(parts_of(parts, "stated", tasks), key=rank)
+    write_csv(results / "ground_truth_runs.csv", runs, [*RUN, *COUNTS, *EXTRA])
     write_csv(results / "ground_truth_summary.csv", summarise(runs), SUMMARY)
     table = summarise_stated(stated)
     write_csv(results / "ground_truth_reliability.csv", table, RELIABILITY)
@@ -1090,7 +1249,7 @@ def run_part(args: argparse.Namespace, task: int, tasks: int) -> None:
 
 def write_one(args: argparse.Namespace) -> None:
     """One table with its truth, for a look at the data or for the test of another model."""
-    design = SCENARIOS.get(args.scenario, Design())
+    design = {**SCENARIOS, **SIZES}.get(args.scenario, Design())
     design = replace(
         design,
         scenario=args.scenario,
@@ -1099,6 +1258,8 @@ def write_one(args: argparse.Namespace) -> None:
         library=args.library or design.library,
         scale=args.scale,
     )
+    if args.private is not None:
+        design = replace(design, private=args.private)
     args.outdir.mkdir(parents=True, exist_ok=True)
     sim = simulate(design, args.seed)
     write_table(sim, args.outdir)
@@ -1129,13 +1290,17 @@ def main() -> None:
             sub.add_argument("--tasks", type=int, required=True)
     sub = commands.add_parser("table")
     sub.add_argument("--outdir", type=Path, required=True)
-    sub.add_argument("--scenario", choices=["grid", *SCENARIOS], default="grid")
+    names = ["grid", *SCENARIOS, *SIZES]
+    sub.add_argument("--scenario", choices=names, default="grid")
     sub.add_argument("--fish", type=int, default=30, help="individuals of each sex")
     sub.add_argument("--depth", type=float, default=20.0, help="reads of two copies")
     sub.add_argument(
         "--library", choices=list(LIBRARIES), help="design of the libraries"
     )
     sub.add_argument("--scale", type=float, default=1.0, help="share of a full table")
+    sub.add_argument(
+        "--private", type=int, help="tags of a full table that a single fish carries"
+    )
     sub.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
 
@@ -1143,9 +1308,10 @@ def main() -> None:
         write_one(args)
     if args.command == "all":
         run_part(args, 0, 1)
+        write_summary(args.rsx, args.parts, args.results, 1)
     if args.command == "run":
         run_part(args, args.task, args.tasks)
-    if args.command in ("all", "summary"):
+    if args.command == "summary":
         write_summary(args.rsx, args.parts, args.results)
 
 

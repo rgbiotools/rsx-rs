@@ -3,6 +3,7 @@
 The last class runs the program: `RSX_BIN` names it, `target/debug/rsx` is the default.
 """
 
+import math
 import os
 import sys
 import tempfile
@@ -139,8 +140,23 @@ class Reads(unittest.TestCase):
 
     def test_a_fish_without_the_tag_shows_stray_reads_only(self):
         tags = simulate(small(scale=0.5), 1).tags
-        absent = (tags.copies == 0) & (tags.kind != "error")[:, None]
-        self.assertLess(tags.reads[absent].mean(), 2 * truth.STRAY)
+        self.assertLess(tags.reads[tags.copies == 0].mean(), 2 * truth.STRAY)
+
+    def test_tags_of_a_single_fish(self):
+        sim = simulate(small(fish=30, depth=20.0, scale=0.2), 1)
+        singles = sim.singles
+        self.assertEqual(singles.private.sum(), truth.PRIVATE * 0.2)
+        self.assertEqual((~singles.private).sum(), truth.MISREAD * 0.2)
+        self.assertLessEqual(singles.reads[~singles.private].max(), 2)
+        # One copy has half the reads of two
+        self.assertAlmostEqual(np.median(singles.reads[singles.private]), 10, delta=1.5)
+        self.assertEqual(len(set(sim.ids.tolist())), len(sim.tags) + len(singles))
+        self.assertFalse(sim.codes_by_id()[sim.ids[len(sim.tags) :]].any())
+
+    def test_a_table_of_every_read_has_millions_of_tags(self):
+        every = truth.SIZES["every_read"]
+        self.assertGreater(every.misread + every.private, 7_000_000)
+        self.assertEqual(truth.SIZES["small_table"].private, 0)
 
 
 class Files(unittest.TestCase):
@@ -169,17 +185,33 @@ class Files(unittest.TestCase):
         self.assertEqual(rows["markers.tsv"][0], ["id", "sequence", *fish])
         claimed = int(files["markers.tsv"].split("\n")[0].split(":")[1])
         self.assertEqual(len(rows["markers.tsv"]) - 1, claimed)
+        reads = {row[0]: row[2:] for row in rows["markers.tsv"][1:]}
         self.assertEqual(len(rows["popmap.tsv"]), 20)
         self.assertEqual(len(fish), 60)
         header, *tags = rows["truth.tsv"]
         kinds = {row[header.index("kind")] for row in tags}
         self.assertLessEqual(
-            {"shared", "snp", "cut_site", "limited", "gametolog"}, kinds
+            {"shared", "snp", "cut_site", "limited", "gametolog", "private", "error"},
+            kinds,
         )
+        ids = [row[0] for row in tags]
+        self.assertEqual(ids, [str(i) for i in range(len(tags))])
         contigs = {row[0]: row for row in rows["contigs.tsv"][1:]}
         for row in tags:
             tag = dict(zip(header, row))
             self.assertEqual(len(tag["carriers"]), len(fish))
+            if tag["pair"] != ".":
+                other = dict(zip(header, tags[int(tag["pair"])]))
+                self.assertEqual(other["pair"], tag["id"])
+                self.assertEqual(other["position"], tag["position"])
+            if tag["kind"] in ("private", "error"):
+                self.assertEqual((tag["contig"], tag["position"]), (".", "0"))
+                copies = "1" if tag["kind"] == "private" else ""
+                self.assertEqual(tag["carriers"].replace("0", ""), copies)
+                seen = [k for k, n in enumerate(reads.get(tag["id"], [])) if n != "0"]
+                self.assertLessEqual(len(seen), 1)
+                if copies and seen:
+                    self.assertEqual(tag["carriers"][seen[0]], "1")
             if tag["kind"] == "limited":
                 _, length, role, start, end = contigs[tag["contig"]]
                 self.assertEqual(role, "sex")
@@ -209,13 +241,39 @@ class Counting(unittest.TestCase):
         self.assertEqual(line["with_false"], "0.5000")
         self.assertEqual(line["false_share"], "0.5000")
         self.assertEqual(line["tested"], "200")
+        self.assertEqual(line["lost"], "0.5000")
+        self.assertEqual(line["empty"], "0.0000")
+
+    def test_a_hit_near_the_region_is_neither_right_nor_false(self):
+        row = {name: "" for name in [*truth.RUN, *truth.COUNTS, *truth.EXTRA]}
+        row |= {"rule": "posterior", "of_class": "10", "region": "0", "false": "1"}
+        runs = [row | {"found_all": "4", "near": near} for near in ("0", "5")]
+        (line,) = truth.summarise(runs)
+        self.assertEqual(line["false_share"], "0.2000")
+
+    def test_the_summary_reads_one_set_of_parts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rows = {"0000-of-0002": 1, "0001-of-0002": 2, "0000-of-0001": 3}
+            for name, value in rows.items():
+                path = Path(folder) / f"runs.{name}.csv"
+                truth.write_csv(path, [{"seed": value}], ["seed"])
+
+            def read(tasks: int | None) -> list[str]:
+                return [r["seed"] for r in truth.parts_of(Path(folder), "runs", tasks)]
+
+            self.assertEqual(read(1), ["3"])
+            self.assertEqual(read(2), ["1", "2"])
+            with self.assertRaises(SystemExit):
+                read(None)
 
     def test_reliability_counts_the_truth_in_each_bin(self):
-        label = np.array(["null", "all", "region", "null"])
-        rows = truth.reliability({}, label, np.array([0.0, 0.95, 1.0, 0.05]))
+        names = ["null", "all", "region", "null", "near"]
+        code = np.array([truth.MEANINGS.index(name) for name in names])
+        rows = truth.reliability({}, code, np.array([0.0, 0.95, 1.0, 0.05, 0.95]))
         self.assertEqual([row["markers"] for row in rows], [1, 1, 0, 0, 1, 1])
         self.assertEqual([row["limited"] for row in rows], [0, 0, 0, 0, 1, 0])
         self.assertEqual([row["linked"] for row in rows], [0, 0, 0, 0, 1, 1])
+        self.assertEqual([row["near"] for row in rows], [0, 0, 0, 0, 1, 0])
 
     def test_planted_markers_have_the_reads_of_half_a_real_tag(self):
         rng = np.random.default_rng(1)
@@ -243,10 +301,12 @@ class Commands(unittest.TestCase):
 
     def test_every_command_gives_a_row(self):
         runs, stated = truth.score(small(fish=15), 1, RSX, 2)
-        self.assertEqual({row["command"] for row in runs}, set(truth.COMMANDS))
+        self.assertEqual(
+            {row["command"] for row in runs}, {*truth.COMMANDS, truth.NO_AXES}
+        )
         for row in runs:
             self.assertLessEqual(row["found_all"], row["of_class"])
-            if row["command"] == "carriage":
+            if row["command"] in ("carriage", truth.NO_AXES):
                 self.assertEqual(row["found_all"], row["of_class"])
         tested = {
             row["min_depth"]: int(row["tested"])
@@ -262,7 +322,7 @@ class Commands(unittest.TestCase):
         with_false, found = 0, 0
         for seed in range(1, 41):
             sim = simulate(small(fish=20), seed)
-            label = sim.labels()
+            label = np.array(truth.MEANINGS)[sim.codes_by_id()]
             with tempfile.TemporaryDirectory() as folder:
                 truth.write_table(sim, Path(folder))
                 (_, hits, _) = truth.calls(
@@ -272,6 +332,39 @@ class Commands(unittest.TestCase):
             found += (label[hits] == "all").sum()
         self.assertLess(with_false, 7)
         self.assertGreater(found, 0.9 * 40 * round(truth.OF_CLASS * 0.05))
+
+    def test_p_values_are_exact(self):
+        """Against the formulas of the tests, so a factor in the p-values fails here."""
+        for males, females in ((15, 15), (31, 30), (17, 25)):
+            shown = [(males, 0), (0, females), (males - 1, 1), (9, 2), (7, 0), (3, 4)]
+            found = truth.signif_p(RSX, (males, females), shown, "chisq")
+            for pair, p in zip(shown, found):
+                exact = methods.yates_p(males, females, *pair)
+                self.assertAlmostEqual(p / exact, 1, delta=1e-9, msg=f"{pair}")
+            # Of the tables with these margins only the reverse one is as rare, in equal groups
+            (p,) = truth.signif_p(RSX, (males, females), [(males, 0)], "fisher")
+            tables = math.comb(males + females, males)
+            exact = (1 + (males == females)) / tables
+            self.assertAlmostEqual(p / exact, 1, delta=1e-6)
+
+    def test_bonferroni_multiplies_by_the_number_of_tested_markers(self):
+        sim = simulate(small(fish=15), 1)
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            truth.write_table(sim, work)
+            table = ["-t", str(work / "markers.tsv"), "-p", str(work / "popmap.tsv")]
+            table += ["-G", "M,F", "-a", "-S", "1", "--correction", "none"]
+            truth.rsx(RSX, 2, "signif", *table, "-o", str(work / "all.fa"))
+            p = np.array(truth.p_values(work, len(sim.ids), "all.fa"))
+            settings, hits, _ = truth.calls(RSX, 2, work, 1, commands=("signif",))[0][
+                "signif", "bonferroni"
+            ]
+        n = int(settings["n_markers"])
+        shown = (sim.tags.reads.max(1) > 0).sum() + (sim.singles.reads > 0).sum()
+        self.assertEqual(n, shown)
+        passing = np.flatnonzero(p * n < truth.LEVEL)
+        self.assertGreater(len(passing), 0)
+        self.assertEqual(sorted(hits.tolist()), passing.tolist())
 
     def test_a_library_for_each_sex_gives_false_hits(self):
         """The simulation shows the failure that it is made to show."""

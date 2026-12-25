@@ -1,7 +1,7 @@
 # Species with public RAD reads, and the place of the markers of the sex when it is known.
 # known: `literature` when others found the sex chromosome; `signif` when the place is only the contig with most hits of `signif -d 5`, which then cannot be scored by it; `none`.
-# wrong_sex: males without the markers of the males. The RADSex paper reports two XX males in medaka.
-species	dataset	accession	assembly	place	known	males	females	wrong_sex
+# sex_reversed: fish whose sex chromosomes differ from their recorded sex. In medaka these are two XX males (Wilson et al., 2014, and the RADSex paper).
+species	dataset	accession	assembly	place	known	males	females	sex_reversed
 medaka	oryzias_latipes	PRJNA253959	ASM223467v1 (Ensembl 110)	1	literature	31	30	M1,M4
 cod	gadus_morhua	PRJNA548074	gadMor3.0 (Ensembl 110)	11	literature	34	32	.
 tench	tinca_tinca	PRJNA548074	GCA_986639505.1	.	none	28	15	.

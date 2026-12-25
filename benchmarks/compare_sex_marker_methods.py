@@ -10,11 +10,13 @@ The number of hits does not say which method is right. Three things do:
   (`shuffled`), also when a library goes with the sex (`library`) and when one sex was
   sequenced to a fifth of the depth (`shallow`);
 - markers with known carriers that are planted into the table with the shuffled sexes
-  (`planted`), which also says whether this table would have shown markers of the sex.
+  (`planted`), which also says whether this table would have shown markers of the sex. They
+  have the reads of tags that nearly every fish shows, so they are the easiest to find.
 
     compare_sex_marker_methods.py all --rsx rsx --radsex radsex       all species in WORKDIR
     compare_sex_marker_methods.py run --species cod --design shuffled one part, for a job array
     compare_sex_marker_methods.py summary                             the table of all parts
+    compare_sex_marker_methods.py p-values --rsx rsx --radsex radsex  the p-values of both
 
 WORKDIR/DATASET holds `markers_table.tsv`, `popmap.tsv` and, where the place counts,
 `genome.fa`. `run_literature_benchmarks.py` makes the first two from the public reads.
@@ -24,6 +26,7 @@ WORKDIR/DATASET holds `markers_table.tsv`, `popmap.tsv` and, where the place cou
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import subprocess
 import sys
@@ -41,11 +44,14 @@ sys.path.insert(0, str(HERE))
 from simulate_ground_truth import (  # noqa: E402
     COMMANDS,
     calls,
+    p_values,
     read_csv,
     read_result,
     rsx,
+    signif_p,
     write_csv,
     write_lines,
+    write_shown,
 )
 
 DESIGNS = ("recorded", "shuffled", "library", "shallow", "planted")
@@ -58,7 +64,7 @@ SHALLOW = 0.2
 PLANTED = 100
 SHARES = {"all": 1.0, "p80": 0.8, "p60": 0.6}
 RUN = ["species", "design", "round", "tool", "command", "rule", "min_depth"]
-COUNTS = ["hits", "placed", "on_place", "top_contig", "on_top"]
+COUNTS = ["tested", "hits", "placed", "on_place", "top_contig", "on_top"]
 COUNTS += [f"found_{name}" for name in SHARES] + ["false", "axes_explain", "excess"]
 
 
@@ -119,15 +125,14 @@ def write_sexes(
     write_lines(work / "strata.tsv", [f"{name}\t{own}" for name, _, own in rows])
 
 
-def radsex(program: str, work: Path, d: int, groups: str) -> np.ndarray:
-    """The markers that `radsex signif` reports, with its Bonferroni correction."""
-    out = work / "radsex.tsv"
+def radsex(program: str, work: Path, out: str, d: int, groups: str, *more: str) -> Path:
+    """Run `radsex signif`, with its Bonferroni correction unless `more` turns it off."""
     args = ["-t", str(work / "markers.tsv"), "-p", str(work / "popmap.tsv")]
-    args += ["-d", str(d), "-G", groups, "-o", str(out)]
+    args += ["-d", str(d), "-G", groups, "-o", str(work / out), *more]
     done = subprocess.run([program, "signif", *args], capture_output=True, text=True)
     if done.returncode:
         raise RuntimeError(f"radsex signif: {(done.stderr + done.stdout)[-800:]}")
-    return np.array(read_result(out)[1]["id"], int)
+    return work / out
 
 
 def every_method(
@@ -137,7 +142,8 @@ def every_method(
     groups = ",".join(table.groups)
     out = {}
     for d in MIN_DEPTHS:
-        own = radsex(args.radsex, work, d, groups)
+        path = radsex(args.radsex, work, "radsex.tsv", d, groups)
+        own = read_result(path, id=int)[1]["id"]
         out["RADSex", "signif", "bonferroni", d] = ({}, own)
         # The model of carriage takes the reads themselves, so one least depth is enough
         commands = COMMANDS if d == MIN_DEPTHS[-1] else COMMANDS[:-1]
@@ -168,15 +174,18 @@ def places(
     options = ["-t", str(work / "markers.tsv"), "-p", str(work / "popmap.tsv")]
     options += ["-g", str(genome), "-o", str(work / "map.tsv"), "-Q", "0"]
     rsx(args.rsx, args.threads, "map", *options)
-    columns = read_result(work / "map.tsv")[1]
-    return dict(zip(map(int, columns["Marker_id"]), columns["Contig"]))
+    columns = read_result(work / "map.tsv", Marker_id=int, Contig=str)[1]
+    return dict(
+        zip(columns["Marker_id"].astype(int).tolist(), columns["Contig"].tolist())
+    )
 
 
 def plant(table: Table, male: np.ndarray, rng: np.random.Generator) -> Table:
     """The table with markers that only males have.
 
     Each has the reads of a tag that nearly every fish shows, thinned to one copy of two. So
-    it has the depth, the libraries and the unevenness of the real reads.
+    it has the depth, the libraries and the unevenness of the real reads. A tag that a library
+    loses or that has few reads is never chosen, so the power is the one for the best tags.
     """
     common = np.flatnonzero((table.reads > 0).mean(1) >= 0.9)
     chosen = rng.choice(common, PLANTED * len(SHARES), replace=False)
@@ -225,9 +234,8 @@ def one_round(
         work = Path(folder)
         write_input(changed, reads, male, strata, work)
         for key, (settings, hits) in every_method(args, table, work).items():
-            row = dict(zip(RUN, (args.species, design, number, *key))) | {
-                "hits": len(hits)
-            }
+            row = dict(zip(RUN, (args.species, design, number, *key)))
+            row |= {"tested": tested(settings), "hits": len(hits)}
             row["false"] = int((hits < first).sum())
             if design == "planted":
                 which, counts = np.unique(
@@ -241,14 +249,21 @@ def one_round(
     return rows
 
 
+def tested(settings: dict[str, str]) -> str:
+    """The number of markers that a result of rsx says it has tested."""
+    return settings.get("n_tested", settings.get("n_markers", ""))
+
+
 def recorded(
     args: argparse.Namespace, table: Table, folder: Path, known: dict
 ) -> list[dict]:
-    """The recorded sexes, and once more without the fish that are known to be wrong."""
-    wrong = [name for name in known["wrong_sex"].split(",") if name in table.fish]
+    """The recorded sexes, and once more without the fish whose chromosomes differ from them."""
+    reversed_ = [
+        name for name in known["sex_reversed"].split(",") if name in table.fish
+    ]
     use = {"recorded": np.ones(len(table.fish), bool)}
-    if wrong:
-        use["corrected"] = ~np.isin(table.fish, wrong)
+    if reversed_:
+        use["agreeing"] = ~np.isin(table.fish, reversed_)
     rows, results = [], {}
     with tempfile.TemporaryDirectory(prefix="rsx-methods-") as name:
         work = Path(name)
@@ -266,7 +281,8 @@ def recorded(
         contig = places(args, folder, table, hits, work)
     for design, found in results.items():
         for key, (settings, own) in found.items():
-            row = dict(zip(RUN, (args.species, design, 0, *key))) | {"hits": len(own)}
+            row = dict(zip(RUN, (args.species, design, 0, *key)))
+            row |= {"tested": tested(settings), "hits": len(own)}
             if contig or (folder / "genome.fa").exists():
                 at = Counter(contig[int(i)] for i in own if int(i) in contig)
                 row["placed"] = at.total()
@@ -307,8 +323,8 @@ def run(args: argparse.Namespace, known: dict) -> None:
 # --- Summary ------------------------------------------------------------------------------
 
 SUMMARY = ["species", "males", "females", "tool", "command", "rule", "min_depth"]
-SUMMARY += ["hits", "placed", "on_place", "top_contig", "on_top"]
-SUMMARY += ["corrected_hits", "corrected_placed", "corrected_on_place"]
+SUMMARY += ["tested", "hits", "placed", "on_place", "top_contig", "on_top"]
+SUMMARY += ["agreeing_hits", "agreeing_placed", "agreeing_on_place"]
 SUMMARY += ["rounds", *(f"{design}_with_false" for design in DESIGNS[1:4])]
 SUMMARY += [f"{design}_false" for design in DESIGNS[1:4]]
 SUMMARY += [f"power_{name}" for name in SHARES] + ["axes_explain", "excess"]
@@ -336,10 +352,10 @@ def summary(args: argparse.Namespace, every: dict[str, dict]) -> None:
         line = {"species": species, **dict(zip(SUMMARY[3:7], method))}
         line |= {name: every[species][name] for name in ("males", "females")}
         for row in designs["recorded"]:
-            line |= {name: row[name] for name in SUMMARY[7:12]}
+            line |= {name: row[name] for name in COUNTS[:6]}
             line |= {name: row[name] for name in ("axes_explain", "excess")}
-        for row in designs["corrected"]:
-            line |= {f"corrected_{k}": row[k] for k in ("hits", "placed", "on_place")}
+        for row in designs["agreeing"]:
+            line |= {f"agreeing_{k}": row[k] for k in ("hits", "placed", "on_place")}
         for design in DESIGNS[1:4]:
             false = [int(row["false"]) for row in designs[design]]
             if false:
@@ -355,6 +371,41 @@ def summary(args: argparse.Namespace, every: dict[str, dict]) -> None:
     print(f"{len(runs)} runs of {len(lines)} species and methods in {args.results}")
 
 
+P_VALUES = ["males", "females", "with_males", "with_females", "exact", "rsx", "radsex"]
+
+
+def yates_p(males: int, females: int, m: int, f: int) -> float:
+    """The chi-squared test with the correction of Yates, by its formula.
+
+    With one degree of freedom the tail of the distribution is a complementary error function.
+    """
+    n, shown = males + females, m + f
+    if shown in (0, n):
+        return 1.0
+    apart = max(abs(m * (females - f) - f * (males - m)) - n / 2, 0)
+    x = n * apart**2 / (shown * (n - shown) * males * females)
+    return math.erfc(math.sqrt(x / 2))
+
+
+def compare_p_values(args: argparse.Namespace, every: dict[str, dict]) -> None:
+    """Markers of one sex alone, for the group sizes of each species, in both programs."""
+    rows = []
+    sizes = dict.fromkeys((int(r["males"]), int(r["females"])) for r in every.values())
+    for males, females in sizes:
+        shown = [(m, 0) for m in range(1, males + 1)]
+        exact = [yates_p(males, females, *pair) for pair in shown]
+        own = signif_p(args.rsx, (males, females), shown, "chisq")
+        with tempfile.TemporaryDirectory(prefix="rsx-methods-") as folder:
+            work = Path(folder)
+            write_shown(work, (males, females), shown)
+            radsex(args.radsex, work, "radsex.fa", 1, "M,F", "-a", "-C", "-S", "1")
+            other = p_values(work, len(shown), "radsex.fa")
+        for pair, *p in zip(shown, exact, own, other):
+            values = (males, females, *pair, *(f"{value:.6g}" for value in p))
+            rows.append(dict(zip(P_VALUES, values)))
+    write_csv(args.results / "radsex_p_values.csv", rows, P_VALUES)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -362,7 +413,7 @@ def main() -> None:
     every = {
         row["species"]: row for row in read_known(HERE / "known_sex_chromosomes.tsv")
     }
-    parser.add_argument("command", choices=["all", "run", "summary"])
+    parser.add_argument("command", choices=["all", "run", "summary", "p-values"])
     parser.add_argument("--species", choices=list(every))
     parser.add_argument("--design", choices=DESIGNS)
     parser.add_argument("--workdir", type=Path, default=HERE / "literature-workdir")
@@ -387,6 +438,8 @@ def main() -> None:
                 run(args, known)
     if args.command in ("all", "summary"):
         summary(args, every)
+    if args.command in ("all", "p-values"):
+        compare_p_values(args, every)
 
 
 def read_known(path: Path) -> list[dict[str, str]]:
