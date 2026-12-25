@@ -65,6 +65,30 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
                 .into(),
         );
     }
+    #[cfg(feature = "parallel")]
+    let done = on_threads(params.n_threads, || build_table(params))?;
+    #[cfg(not(feature = "parallel"))]
+    let done = build_table(params);
+    done.map_err(|error| -> Box<dyn std::error::Error> { error })
+}
+
+/// Run `work` on a pool of its own with this number of threads.
+///
+/// The shared pool of a program keeps the size that the first command gave it, and
+/// `process` would run at that size.
+#[cfg(feature = "parallel")]
+fn on_threads<R: Send>(
+    threads: u32,
+    work: impl FnOnce() -> R + Send,
+) -> Result<R, rayon::ThreadPoolBuildError> {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads as usize)
+        .build()?;
+    Ok(pool.install(work))
+}
+
+/// Count the reads of all files and write the table.
+fn build_table(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     log::info!("RADSex process started");
     let start = std::time::Instant::now();
 
@@ -89,11 +113,6 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "parallel")]
     let mut retained: Vec<(PackedDnaKey, Vec<u16>)> = {
         use rayon::prelude::*;
-
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(params.n_threads as usize)
-            .build_global()
-            .ok();
 
         let per_file: Vec<ahash::AHashMap<PackedDnaKey, u16>> = input_files
             .par_iter()
@@ -483,6 +502,16 @@ fn push_u64(buf: &mut Vec<u8>, mut value: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn process_gets_its_number_of_threads_after_the_shared_pool_has_started() {
+        let shared = rayon::current_num_threads();
+        let asked = shared as u32 + 3;
+        let given = on_threads(asked, rayon::current_num_threads).unwrap();
+        assert_eq!(given, shared + 3);
+        assert_eq!(rayon::current_num_threads(), shared);
+    }
 
     #[cfg(feature = "parallel")]
     #[test]

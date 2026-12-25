@@ -25,6 +25,8 @@ All notable changes to rsx-rs are documented here.
   had equally many reads. It keeps the first of them in the order of the table.
 - An empty last column of a row counted as absent at `--min-depth 0`, while an empty column
   before it counted as present. Every column that the row has counts at that depth.
+- `process` runs with the number of threads that it is given. In a program that ran another
+  command first, such as a Python session, it used the threads of that command.
 - `rsx process` ended without an error when the last bytes of the table could not be written.
 
 ## [0.5.0] - 2026-12-25
