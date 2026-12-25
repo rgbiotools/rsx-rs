@@ -408,3 +408,63 @@ bibtex = """@article{Liu2020acat,
   doi     = {10.1080/01621459.2018.1554485},
   url     = {https://doi.org/10.1080/01621459.2018.1554485}
 }"""
+
+[[entries]]
+key = "barnes_cnv"
+label = "Association test over an unobserved copy number"
+doi = "10.1038/ng.206"
+citation = "Barnes C et al. (2008), Nat. Genet. 40(10):1245-1252"
+own = false
+always = false
+trigger = "carriage"
+bibtex = """@article{Barnes2008cnv,
+  title   = {A robust statistical method for case-control association testing with copy number variation},
+  author  = {Barnes, Chris and Plagnol, Vincent and Fitzgerald, Tomas and Redon, Richard and Marchini, Jonathan and Clayton, David and Hurles, Matthew E.},
+  journal = {Nature Genetics},
+  volume  = {40},
+  number  = {10},
+  pages   = {1245--1252},
+  year    = {2008},
+  doi     = {10.1038/ng.206},
+  url     = {https://doi.org/10.1038/ng.206}
+}"""
+
+[[entries]]
+key = "babadi_gcnv"
+label = "Negative binomial read depth with learned library factors"
+doi = "10.1038/s41588-023-01449-0"
+citation = "Babadi M et al. (2023), Nat. Genet. 55(9):1589-1597"
+own = false
+always = false
+trigger = "carriage"
+bibtex = """@article{Babadi2023gcnv,
+  title   = {{GATK-gCNV} enables the discovery of rare copy number variants from exome sequencing data},
+  author  = {Babadi, Mehrtash and Fu, Jack M. and Lee, Samuel K. and Smirnov, Andrey N. and Gauthier, Laura D. and Walker, Mark and Benjamin, David I. and Zhao, Xuefang and Karczewski, Konrad J. and Wong, Isaac and Collins, Ryan L. and Sanchis-Juan, Alba and Brand, Harrison and Banks, Eric and Talkowski, Michael E.},
+  journal = {Nature Genetics},
+  volume  = {55},
+  number  = {9},
+  pages   = {1589--1597},
+  year    = {2023},
+  doi     = {10.1038/s41588-023-01449-0},
+  url     = {https://doi.org/10.1038/s41588-023-01449-0}
+}"""
+
+[[entries]]
+key = "risso_ruv"
+label = "Library factors from control markers (RUV)"
+doi = "10.1038/nbt.2931"
+citation = "Risso D et al. (2014), Nat. Biotechnol. 32(9):896-902"
+own = false
+always = false
+trigger = "carriage"
+bibtex = """@article{Risso2014ruv,
+  title   = {Normalization of {RNA-seq} data using factor analysis of control genes or samples},
+  author  = {Risso, Davide and Ngai, John and Speed, Terence P. and Dudoit, Sandrine},
+  journal = {Nature Biotechnology},
+  volume  = {32},
+  number  = {9},
+  pages   = {896--902},
+  year    = {2014},
+  doi     = {10.1038/nbt.2931},
+  url     = {https://doi.org/10.1038/nbt.2931}
+}"""

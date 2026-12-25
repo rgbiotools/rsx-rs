@@ -23,9 +23,9 @@ use std::io::Write;
 /// Falls back to single-node rayon if MPI is not initialized or size=1.
 #[cfg(feature = "mpi")]
 pub fn run_mpi(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
-    let universe = mpi::initialize().ok_or_else(|| {
-        "process: MPI is already initialized, or the launcher did not start this process under mpiexec/mpirun. Initialize MPI only once per process"
-    })?;
+    let universe = mpi::initialize().ok_or(
+        "process: MPI is already initialized, or the launcher did not start this process under mpiexec/mpirun. Initialize MPI only once per process",
+    )?;
     let world = universe.world();
     let rank = world.rank() as usize;
     let size = world.size() as usize;
@@ -258,61 +258,41 @@ fn serialize_counts(counts: &ahash::AHashMap<PackedDnaKey, Vec<(String, u16)>>) 
 #[cfg(feature = "mpi")]
 type DeserializedCounts = Vec<(Vec<u8>, Vec<(String, u16)>)>;
 
+/// Take the next `N` bytes off the front of `data`. Shorter data stays as it is.
 #[cfg(feature = "mpi")]
-fn deserialize_counts(data: &[u8]) -> DeserializedCounts {
+fn take<const N: usize>(data: &mut &[u8]) -> Option<[u8; N]> {
+    let (head, tail) = data.split_first_chunk()?;
+    *data = tail;
+    Some(*head)
+}
+
+/// Take a length and as many bytes as it says off the front of `data`.
+#[cfg(feature = "mpi")]
+fn take_prefixed<'a>(data: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let length = u32::from_le_bytes(take(data)?) as usize;
+    let (head, tail) = data.split_at_checked(length)?;
+    *data = tail;
+    Some(head)
+}
+
+#[cfg(feature = "mpi")]
+fn deserialize_counts(mut data: &[u8]) -> DeserializedCounts {
     let mut result = Vec::new();
-    let mut pos = 0;
-    while pos + 4 <= data.len() {
-        let seq_len = u32::from_le_bytes(
-            data[pos..pos + 4]
-                .try_into()
-                .expect("wire format: seq_len u32"),
-        ) as usize;
-        pos += 4;
-        if pos + seq_len > data.len() {
+    while let Some(seq) = take_prefixed(&mut data) {
+        let Some(n_entries) = take(&mut data).map(u32::from_le_bytes) else {
             break;
-        }
-        let seq = data[pos..pos + seq_len].to_vec();
-        pos += seq_len;
-
-        if pos + 4 > data.len() {
-            break;
-        }
-        let n_entries = u32::from_le_bytes(
-            data[pos..pos + 4]
-                .try_into()
-                .expect("wire format: n_entries u32"),
-        ) as usize;
-        pos += 4;
-
-        let mut entries = Vec::with_capacity(n_entries);
+        };
+        let mut entries = Vec::with_capacity(n_entries as usize);
         for _ in 0..n_entries {
-            if pos + 4 > data.len() {
+            let Some(name) = take_prefixed(&mut data) else {
                 break;
-            }
-            let name_len = u32::from_le_bytes(
-                data[pos..pos + 4]
-                    .try_into()
-                    .expect("wire format: name_len u32"),
-            ) as usize;
-            pos += 4;
-            if pos + name_len > data.len() {
+            };
+            let Some(count) = take(&mut data).map(u16::from_le_bytes) else {
                 break;
-            }
-            let name = String::from_utf8_lossy(&data[pos..pos + name_len]).into_owned();
-            pos += name_len;
-            if pos + 2 > data.len() {
-                break;
-            }
-            let count = u16::from_le_bytes(
-                data[pos..pos + 2]
-                    .try_into()
-                    .expect("wire format: count u16"),
-            );
-            pos += 2;
-            entries.push((name, count));
+            };
+            entries.push((String::from_utf8_lossy(name).into_owned(), count));
         }
-        result.push((seq, entries));
+        result.push((seq.to_vec(), entries));
     }
     result
 }

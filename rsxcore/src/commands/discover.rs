@@ -238,12 +238,11 @@ pub fn run_with_source<S: MarkerStream>(
     let mut marker_signs: Vec<(usize, i8, f64)> = Vec::new();
     let mut mean_abs_phi = 0.0_f64;
 
-    if best_comp.len() >= params.min_cluster_size {
-        let hub = *best_comp
+    if best_comp.len() >= params.min_cluster_size
+        && let Some(&hub) = best_comp
             .iter()
             .max_by_key(|&&u| (adj[u].len(), std::cmp::Reverse(u)))
-            .expect("best_comp non-empty");
-
+    {
         let mut sign_map = vec![0i8; m];
         sign_map[hub] = 1;
         let mut bfs = VecDeque::new();

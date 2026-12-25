@@ -434,6 +434,66 @@ pub const LIU_XIE_ACAT_PAPER: CitationEntry = CitationEntry {
 }",
 };
 
+/// Likelihood-ratio association test that sums over an unobserved copy number (Barnes et al., 2008).
+pub const BARNES_CNV_PAPER: CitationEntry = CitationEntry {
+    key: "Barnes2008cnv",
+    method: "Association test over an unobserved copy number",
+    short: "Barnes C et al. (2008), Nat. Genet. 40(10):1245-1252",
+    doi: "10.1038/ng.206",
+    bibtex: "\
+@article{Barnes2008cnv,
+  title   = {A robust statistical method for case-control association testing with copy number variation},
+  author  = {Barnes, Chris and Plagnol, Vincent and Fitzgerald, Tomas and Redon, Richard and Marchini, Jonathan and Clayton, David and Hurles, Matthew E.},
+  journal = {Nature Genetics},
+  volume  = {40},
+  number  = {10},
+  pages   = {1245--1252},
+  year    = {2008},
+  doi     = {10.1038/ng.206},
+  url     = {https://doi.org/10.1038/ng.206}
+}",
+};
+
+/// Negative binomial model of read depth with learned library factors (Babadi et al., 2023).
+pub const BABADI_GCNV_PAPER: CitationEntry = CitationEntry {
+    key: "Babadi2023gcnv",
+    method: "Negative binomial read depth with learned library factors",
+    short: "Babadi M et al. (2023), Nat. Genet. 55(9):1589-1597",
+    doi: "10.1038/s41588-023-01449-0",
+    bibtex: "\
+@article{Babadi2023gcnv,
+  title   = {{GATK-gCNV} enables the discovery of rare copy number variants from exome sequencing data},
+  author  = {Babadi, Mehrtash and Fu, Jack M. and Lee, Samuel K. and Smirnov, Andrey N. and Gauthier, Laura D. and Walker, Mark and Benjamin, David I. and Zhao, Xuefang and Karczewski, Konrad J. and Wong, Isaac and Collins, Ryan L. and Sanchis-Juan, Alba and Brand, Harrison and Banks, Eric and Talkowski, Michael E.},
+  journal = {Nature Genetics},
+  volume  = {55},
+  number  = {9},
+  pages   = {1589--1597},
+  year    = {2023},
+  doi     = {10.1038/s41588-023-01449-0},
+  url     = {https://doi.org/10.1038/s41588-023-01449-0}
+}",
+};
+
+/// Library factors learned from control features (Risso et al., 2014).
+pub const RISSO_RUV_PAPER: CitationEntry = CitationEntry {
+    key: "Risso2014ruv",
+    method: "Library factors from control markers (RUV)",
+    short: "Risso D et al. (2014), Nat. Biotechnol. 32(9):896-902",
+    doi: "10.1038/nbt.2931",
+    bibtex: "\
+@article{Risso2014ruv,
+  title   = {Normalization of {RNA-seq} data using factor analysis of control genes or samples},
+  author  = {Risso, Davide and Ngai, John and Speed, Terence P. and Dudoit, Sandrine},
+  journal = {Nature Biotechnology},
+  volume  = {32},
+  number  = {9},
+  pages   = {896--902},
+  year    = {2014},
+  doi     = {10.1038/nbt.2931},
+  url     = {https://doi.org/10.1038/nbt.2931}
+}",
+};
+
 /// All peer-reviewed references known to the `rsx` citation registry.
 pub const ALL_CITATIONS: &[&CitationEntry] = &[
     &RSX_PAPER,
@@ -456,6 +516,9 @@ pub const ALL_CITATIONS: &[&CitationEntry] = &[
     &PRICE_PCA_GWAS_PAPER,
     &DEMPSTER_EM_PAPER,
     &LIU_XIE_ACAT_PAPER,
+    &BARNES_CNV_PAPER,
+    &BABADI_GCNV_PAPER,
+    &RISSO_RUV_PAPER,
 ];
 
 /// Return `true` when universal Meerkat / `rsx` opt-out environment variables
@@ -607,6 +670,9 @@ pub fn for_methods(
             push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
         }
         "carriage" => {
+            push_unique(&mut entries, &BARNES_CNV_PAPER);
+            push_unique(&mut entries, &BABADI_GCNV_PAPER);
+            push_unique(&mut entries, &RISSO_RUV_PAPER);
             push_unique(&mut entries, &DEMPSTER_EM_PAPER);
             push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
         }
@@ -882,6 +948,9 @@ mod tests {
 
         let carriage = for_methods("carriage", None, None, false);
         let carriage_keys: Vec<&str> = carriage.entries.iter().map(|e| e.key).collect();
+        assert!(carriage_keys.contains(&BARNES_CNV_PAPER.key));
+        assert!(carriage_keys.contains(&BABADI_GCNV_PAPER.key));
+        assert!(carriage_keys.contains(&RISSO_RUV_PAPER.key));
         assert!(carriage_keys.contains(&DEMPSTER_EM_PAPER.key));
         assert!(carriage_keys.contains(&BENJAMINI_HOCHBERG_PAPER.key));
 

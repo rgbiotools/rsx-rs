@@ -367,6 +367,29 @@ between the groups, but they show what a library does to a marker. So leave
 individuals without a known group in the table, and give them a stratum when
 the others have one. =--tested-only= leaves them out.
 
+The model knows libraries that lose markers. Three things it does not know, and each
+can give false hits:
+
+- A tag on fragments of two lengths, by the alleles of the second cut site. A library
+  that loses long fragments shows it in some carriers only.
+- A library with additional tags that the others do not have.
+- A group with a family in it, whose private alleles then go with the group.
+
+Two numbers in the first line of the result tell about them, and the command warns when
+one is high. =axes_explain= is the share of the difference between the groups that the
+axes explain, an adjusted \(R^2\). Above 0.8 the library nearly tells the group, and only
+individuals of neither group from the same libraries can tell a lost marker from a
+missing one. =excess= is the number of markers with a p-value below 0.001 that are no
+hits, over the number that chance gives. Above 6, hits need a check of where they lie in
+a genome.
+
+The parts of this model are known. Barnes et al. (2008) test association with a copy
+number that is not observed, and show that errors which differ between the groups give
+false associations. GATK-gCNV (Babadi et al. 2023) models read depth with a negative
+binomial distribution and learned factors of the libraries, and RUV (Risso et al. 2014)
+learns such factors from control features. =carriage= puts them together for tables of
+RAD markers.
+
 | Column | Meaning |
 |--------+---------|
 | ={G}_Present= | Individuals of the group with at least =--min-depth= reads |
@@ -391,6 +414,26 @@ the effect. Four of their libraries keep few fragments of 350 bases and more.
 The last row is not perfect. Among markers that are polymorphic and lost as well,
 about ten times as many p-values lie below \(10^{-4}\) as chance would give, so keep
 libraries and groups apart when you plan the sequencing.
+
+The trout served to build the method. These six species, from the reads of Feron et al.
+(2021) and Wilson et al. (2014), did not. The columns give the hits after Bonferroni
+correction and, of those with a place in a genome, how many lie on the known sex
+chromosome. For carp and ayu this is the scaffold with most of the hits of =signif -d 5=.
+
+| Species | =signif -d 5= | on the known place | =carriage= | on the known place | =axes_explain= | =excess= |
+|---------+---------------+--------------------+------------+--------------------+----------------+----------|
+| Medaka | 207 | 142 of 150 | 278 | 207 of 215 | 0.93 | 4.1 |
+| Atlantic cod | 3 | 3 of 3 | 19 | 16 of 16 | 0.06 | 1.5 |
+| Tench | 6 | none placed | 8 | none placed | 0.16 | 0.9 |
+| Marbled rockcod, no known sex locus | 0 | | 0 | | 0.00 | 0.2 |
+| Common carp | 11 | 4 of 6 | 52 | 5 of 39 | 0.32 | 27.6 |
+| Ayu | 47 | 37 of 39 | 516 | 42 of 449 | 0.71 | 52.9 |
+
+In carp and ayu most hits of =carriage= are probably wrong. By the reads, those in ayu
+follow a library with additional tags, and those in carp 17 males that share private
+alleles, as a family would. The command warns in both.
+Take its hits for candidates until a genome puts them in one place or other individuals
+confirm them.
 
 A marker that is polymorphic for other reasons than the library is tested like
 in any other test: differences in ancestry between the groups need =--strata=.
@@ -528,7 +571,7 @@ rsx cite --command windows --format bibtex
 | =--test= | command default | Association test (=chisq=, =fisher=, =gtest=) |
 | =--correction= | command default | Multiple-testing correction (=bonferroni=, =fdr=, =none=) |
 | =--bayes= | false | Include Bayes-factor citation |
-| =--all= | false | Print every reference in the ~rsx~ citation registry (20 verified entries) |
+| =--all= | false | Print every reference in the ~rsx~ citation registry (23 verified entries) |
 | =-f=, =--format= | =text= | Output format: =text= or =bibtex= |
 
 Every successful analysis command also prints a compact citation notice to

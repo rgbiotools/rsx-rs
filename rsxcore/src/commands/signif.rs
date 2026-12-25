@@ -434,10 +434,7 @@ fn run_cuda<S: MarkerStream>(
             marker.p = p;
             marker.p_corrected = p_corrected;
             marker.write_as_fasta_bitset(&mut output, params.min_depth as u32, fasta_groups)
-        } else if params.output_bayes {
-            let (factors, posteriors) = bayes_evidence
-                .as_ref()
-                .expect("bayes evidence is batched whenever bayes output is requested");
+        } else if let Some((factors, posteriors)) = &bayes_evidence {
             write_marker_bayes_row(
                 &mut output,
                 marker,

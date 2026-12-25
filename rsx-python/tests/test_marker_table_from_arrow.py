@@ -282,3 +282,21 @@ def test_arrow_popmap_path_preserves_first_individual(tmp_path):
     multi_comment.write_text("# line 1\n# line 2\nid\tsequence\ta\n0\tACGT\t5\n", encoding="utf-8")
     assert _core_tsv_skip_rows(multi_comment) == 2
 
+
+@pytest.mark.parametrize("dtype", ["int32", "int64", "uint32", "uint64", "str"])
+def test_popmap_groups_may_be_numbers(fixture_frames, dtype):
+    """A group column of integers gives the same result as the names as text."""
+    numbers = {"M": 1, "F": 2}
+    popmap = fixture_frames["popmap_df"]
+    popmap = popmap.assign(group=popmap["group"].map(numbers).astype(dtype))
+    table = MarkerTable.from_dataframe(fixture_frames["markers_df"])
+    options = {"min_depth": 1, "test": "fisher", "correction": "none"}
+    numbered = _to_pandas(
+        table.distrib(popmap=popmap, group1="1", group2="2", **options)
+    )
+    named = _to_pandas(
+        table.distrib(
+            popmap=fixture_frames["popmap_df"], group1="M", group2="F", **options
+        )
+    )
+    assert numbered.to_numpy().tolist() == named.to_numpy().tolist()

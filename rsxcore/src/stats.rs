@@ -579,15 +579,15 @@ fn validate_probability(prefix: &str, probability: f64) -> Result<(), BayesianMo
 /// Bayes Factor for association in a 2x2 contingency table.
 /// BF > 1: evidence for association. BF > 10: strong evidence.
 /// Uses the version-1 uniform Beta prior compatibility profile.
+///
+/// Returns NaN if a count exceeds its group total, because no table has such counts.
+/// [`bayes_factor_2x2_with_model`] names the count in an error instead.
 pub fn bayes_factor_2x2(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
-    bayes_factor_2x2_with_model(
-        n_g1,
-        n_g2,
-        total_g1,
-        total_g2,
-        &BayesFactorModel::uniform_v1(),
-    )
-    .expect("the version-1 uniform Bayes-factor profile is valid")
+    if n_g1 > total_g1 || n_g2 > total_g2 {
+        return f64::NAN;
+    }
+    let model = BayesFactorModel::uniform_v1();
+    bayes_factor_2x2_with_validated_model(n_g1, n_g2, total_g1, total_g2, &model)
 }
 
 /// Bayes Factor with independently configurable Beta priors.
@@ -2240,6 +2240,12 @@ mod tests {
     fn test_bayes_factor_strong_association() {
         let bf = bayes_factor_2x2(10, 0, 10, 10);
         assert!(bf > 10.0, "all-male marker BF should be > 10: BF={bf}");
+    }
+
+    #[test]
+    fn test_bayes_factor_of_an_impossible_table_is_nan() {
+        assert!(bayes_factor_2x2(11, 0, 10, 10).is_nan());
+        assert!(bayes_factor_2x2(0, 11, 10, 10).is_nan());
     }
 
     #[test]

@@ -143,5 +143,8 @@ Molecular Ecology Resources, or IEEE formats.
 | =cmh= (Breslow–Day / Tarone homogeneity test) | Tarone (1985), *Biometrika* | [[https://doi.org/10.1093/biomet/72.1.91][10.1093/biomet/72.1.91]] |
 | =assoc= (efficient score test) | Rao (1948), *Math. Proc. Camb. Philos. Soc.* | [[https://doi.org/10.1017/S0305004100023987][10.1017/S0305004100023987]] |
 | =assoc= (PCA stratification correction) | Price et al. (2006), *Nature Genetics* | [[https://doi.org/10.1038/ng1847][10.1038/ng1847]] |
-| =sexcheck= (3-component Empirical Bayes EM) / =carriage= (latent carriage) | Dempster, Laird & Rubin (1977), *J. R. Stat. Soc. Ser. B* | [[https://doi.org/10.1111/j.2517-6161.1977.tb01600.x][10.1111/j.2517-6161.1977.tb01600.x]] |
+| =sexcheck= (3-component Empirical Bayes EM) / =carriage= (mixture prior of the loads) | Dempster, Laird & Rubin (1977), *J. R. Stat. Soc. Ser. B* | [[https://doi.org/10.1111/j.2517-6161.1977.tb01600.x][10.1111/j.2517-6161.1977.tb01600.x]] |
 | =windows= (Cauchy Combination Test / ACAT) | Liu & Xie (2020), *JASA* | [[https://doi.org/10.1080/01621459.2018.1554485][10.1080/01621459.2018.1554485]] |
+| =carriage= (association over an unobserved copy number) | Barnes et al. (2008), *Nature Genetics* | [[https://doi.org/10.1038/ng.206][10.1038/ng.206]] |
+| =carriage= (negative binomial depth with learned library factors) | Babadi et al. (2023), *Nature Genetics* | [[https://doi.org/10.1038/s41588-023-01449-0][10.1038/s41588-023-01449-0]] |
+| =carriage= (library factors from control markers) | Risso et al. (2014), *Nature Biotechnology* | [[https://doi.org/10.1038/nbt.2931][10.1038/nbt.2931]] |

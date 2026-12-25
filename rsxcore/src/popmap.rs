@@ -116,16 +116,13 @@ impl Popmap {
             ));
         }
 
-        if n_groups == 2 && (config.group1.is_empty() || config.group2.is_empty()) {
-            let mut iter = self.group_counts.keys();
-            config.group1 = iter
-                .next()
-                .expect("n_groups==2 guarantees two keys")
-                .clone();
-            config.group2 = iter
-                .next()
-                .expect("n_groups==2 guarantees two keys")
-                .clone();
+        // Without names there are exactly two groups here, and the popmap gives their order
+        let mut names = self.group_counts.keys();
+        if (config.group1.is_empty() || config.group2.is_empty())
+            && let (Some(group1), Some(group2)) = (names.next(), names.next())
+        {
+            config.group1.clone_from(group1);
+            config.group2.clone_from(group2);
         }
 
         if !config.group1.is_empty()

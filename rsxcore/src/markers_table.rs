@@ -430,15 +430,6 @@ impl MarkersTableStream {
         Ok(self.collect()?.into_iter())
     }
 
-    /// Convenience iterator over a successful collect. Panics on I/O error so
-    /// failures are never turned into a silent empty success (the old
-    /// `unwrap_or_default` behavior). Prefer [`Self::try_iter`] or
-    /// [`Self::for_each`] in production code.
-    pub fn iter(&self) -> impl Iterator<Item = Marker> {
-        self.try_iter()
-            .expect("MarkersTableStream::iter: I/O error reading markers table")
-    }
-
     /// Returns line-aligned chunks of the data for parallel processing.
     /// Target chunk size ~1 MiB for good granularity on large tables.
     #[cfg(feature = "parallel")]
