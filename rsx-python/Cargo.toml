@@ -19,6 +19,6 @@ pyo3 = { version = "0.23", features = ["extension-module", "abi3-py39"] }
 # run_to_arrow and hand them to Python as a pyarrow.Table with a hidden
 # temp file that is deleted before the call returns. No pyo3 version
 # conflict and no visible temp files for the high-level API.
-parquet = { version = "55", features = ["arrow"] }
-arrow = { version = "55", features = ["ipc"] }
+parquet = { version = "60.2", features = ["arrow"] }
+arrow = { version = "60.2", features = ["ipc"] }
 tempfile = "3"

@@ -49,7 +49,7 @@ pub fn write_parquet(
     let file = std::fs::File::create(path)?;
     let props = WriterProperties::builder()
         .set_compression(Compression::ZSTD(Default::default()))
-        .set_max_row_group_size(1_000_000)
+        .set_max_row_group_row_count(Some(1_000_000))
         .build();
     let mut writer = ArrowWriter::try_new(file, schema.clone(), Some(props))?;
 
