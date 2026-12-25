@@ -528,7 +528,7 @@ rsx cite --command windows --format bibtex
 | =--test= | command default | Association test (=chisq=, =fisher=, =gtest=) |
 | =--correction= | command default | Multiple-testing correction (=bonferroni=, =fdr=, =none=) |
 | =--bayes= | false | Include Bayes-factor citation |
-| =--all= | false | Print every reference in the ~rsx~ citation registry (20 verified entries) |
+| =--all= | false | Print every reference in the ~rsx~ citation registry (23 verified entries) |
 | =-f=, =--format= | =text= | Output format: =text= or =bibtex= |
 
 Every successful analysis command also prints a compact citation notice to
