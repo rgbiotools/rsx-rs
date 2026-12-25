@@ -7,7 +7,7 @@
 //! measured prototype: hypergeometric weights for Fisher's exact test, rising
 //! factorials for integer Beta priors, and a correctly rounded rational for
 //! the Yates chi-squared statistic. None of them replaces the device kernels,
-//! which still evaluate `lgamma`.
+//! which work in binary64.
 
 use crate::ln_reduced::{self, LN2_BITS};
 

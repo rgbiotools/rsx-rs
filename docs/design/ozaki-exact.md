@@ -20,11 +20,11 @@ Scheme I (Ozaki, Ogita, Oishi, and Rump 2012) splits a floating-point matrix so 
 
 ## Where a ratio of integers is being approximated
 
-Fisher's exact test for a \(2 \times 2\) table (Fisher 1922, 1935) sums hypergeometric probabilities of every table at least as unlikely as the observed one. The implementation evaluates each probability as a sum of `lgamma` calls and keeps a table when its log probability sits within \(10^{-9}\) of the observed value, then clamps the result to \([10^{-16}, 1]\).
+Fisher's exact test for a \(2 \times 2\) table (Fisher 1922, 1935) sums hypergeometric probabilities of every table at least as unlikely as the observed one. The implementation evaluates the observed probability from its deviance from the expected table and the Stirling corrections of the factorials, and walks outwards from there with the exact ratio of two neighbouring tables. It keeps a table when its probability is at most \(1 + 10^{-9}\) times the observed one, then clamps the result to \([10^{-16}, 1]\).
 
 The Bayes factor with a Beta prior is a ratio of beta functions, again through `lgamma`. For the uniform prior \(\mathrm{Beta}(1,1)\) the marginal does not include the binomial coefficient of the likelihood, so the factor still depends on the counts. The Yates chi-squared statistic (Yates 1934) is a short floating-point expression, and its p-value is an `erfc`. Benjamini–Hochberg adjustment (Benjamini and Hochberg 1995) is a rank scaling of whatever p-values it is given. Sharded table merges add integer counts.
 
-The \(10^{-9}\) band and the `lgamma` evaluation are the accuracy question. The Gram is not.
+The \(10^{-9}\) band and the binary64 evaluation are the accuracy question. The Gram is not.
 
 ## Slices and residues, without a matrix
 
@@ -60,19 +60,19 @@ the scaled quotient \(q = \lfloor \mathrm{num}\cdot 2^{k} / \mathrm{den}\rfloor\
 
 Invalid margins return 1. The value reported as a p-value is then clamped to \([10^{-16}, 1]\), which is the range the association commands already use. The unclamped probability is available separately.
 
-On every \(2 \times 2\) table whose two group sizes run from 1 through 40 (23 820 tables), the clamped integer p-value and the `lgamma` p-value differ in their bits for 22 318 tables, and the worst relative gap is \(1.5 \times 10^{-13}\). At these sizes the \(10^{-9}\) admission band does not move a probability by a visible amount. The integer value is the correctly rounded rational; the `lgamma` value is already very close to it.
+On every \(2 \times 2\) table whose two group sizes run from 1 through 40 (23 820 tables), the clamped integer p-value and the binary64 p-value differ in their bits for 21 392 tables, and the worst relative gap is \(9.6 \times 10^{-15}\). At these sizes the \(10^{-9}\) admission band does not move a probability by a visible amount. The integer value is the correctly rounded rational; the binary64 value is already very close to it.
 
-It is also slower. Both groups of size \(n\), with \(n/2\) and \(n/5\) individuals carrying the marker, release build, this host:
+It is also slower. Both groups of size \(n\), with \(n/2\) and \(n/5\) individuals carrying the marker, release build, one core at 3 GHz:
 
-| \(n\) | `lgamma` Fisher | integer Fisher | ratio |
+| \(n\) | binary64 Fisher | integer Fisher | ratio |
 | ---: | ---: | ---: | ---: |
-| 10 | 0.49 µs | 0.63 µs | 1.3 |
-| 20 | 0.73 µs | 1.38 µs | 1.9 |
-| 40 | 1.28 µs | 6.35 µs | 5.0 |
-| 80 | 2.40 µs | 13.4 µs | 5.6 |
-| 200 | 5.69 µs | 46.2 µs | 8.1 |
+| 10 | 0.45 µs | 1.59 µs | 3.5 |
+| 20 | 0.36 µs | 3.18 µs | 8.8 |
+| 40 | 0.39 µs | 15.8 µs | 41 |
+| 80 | 0.46 µs | 32.5 µs | 70 |
+| 200 | 0.58 µs | 120 µs | 208 |
 
-The integer kernel is the one to call when the p-value has to be that rounded rational. It is not a faster Fisher test, and the command path still calls `lgamma`, so the CPU and the device keep a single definition.
+The integer kernel is the one to call when the p-value has to be that rounded rational. It is not a faster Fisher test, and the command path stays on binary64, so the CPU and the device keep a single definition.
 
 ## Integer priors for the Bayes factor
 
@@ -126,7 +126,7 @@ Sollya 8.0 emits the 288 panel coefficients and the absolute-error endpoint. A c
 
 ## What remains open
 
-There is no tensor-core timing in this work. The device kernels are unchanged. Non-integer priors stay on `lgamma`. The correctly rounded division is tested, including the ties at \(2^{53}+1\) and at \(2^{-1075}\) and the minimum subnormal, and it is not proved in Lean. The logarithm's certificate is a polynomial bound plus a measured Horner gap. The TLC model is one finite instance. None of the integer kernels replaces the command-path implementation.
+There is no tensor-core timing in this work. The device kernels work in binary64. Non-integer priors stay on `lgamma`. The correctly rounded division is tested, including the ties at \(2^{53}+1\) and at \(2^{-1075}\) and the minimum subnormal, and it is not proved in Lean. The logarithm's certificate is a polynomial bound plus a measured Horner gap. The TLC model is one finite instance. None of the integer kernels replaces the command-path implementation.
 
 ## References
 

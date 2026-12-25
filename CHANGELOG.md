@@ -4,6 +4,30 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- **P-values of the chi-squared distribution with many degrees of freedom** (`chi2_sf`): the
+  calculation stopped after 400 steps, so the result was wrong by 3e-5 at 20 000 degrees of
+  freedom and 0.536 in place of 0.499 at 100 000. The largest relative error found is now
+  2e-13 for any number of degrees, and the time does not grow with it. An infinite statistic gives 0,
+  not 1. The combination of p-values with Fisher's method uses this function.
+- **Bayes factors and posteriors with strong priors**: with Beta parameters of 1e12 a marginal
+  likelihood was wrong by 0.5%, and from 1e16 on it had no correct digit. The CUDA kernel had
+  the same error.
+- **Student's t with many degrees of freedom**: the p-value was wrong by 1e-4 of its value at
+  1e10 degrees and by more than its value at 1e15. An infinite statistic gives the smallest
+  p-value, not 1.
+- **Fisher's exact test in very large groups**: with a million individuals in each group the
+  p-value could miss a table that is as likely as the observed one, which was 0.6% of it.
+
+### Changed
+- Fisher's exact test starts at the observed table and stops where the rest is below the
+  rounding. In groups of 200 it takes about a third of the time, in groups of a million
+  25 microseconds in place of 80 milliseconds. In groups of 10 to 20 it takes up to 0.3
+  microseconds longer. For groups of up to 40 the p-values agree with the ones before to
+  1.5e-13.
+- `scripts/mpmath/special_functions.py` calculates the reference values that the tests of
+  these functions read.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
