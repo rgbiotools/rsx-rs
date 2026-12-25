@@ -366,7 +366,7 @@ Cite the BMC Bioinformatics paper.
 > sex determination. BMC Bioinformatics (2026).
 > https://doi.org/10.1186/s12859-026-06628-4
 
-`CITATION.cff` is the machine-readable record (journal DOI, arXiv preprint, RADSex, and the Zenodo software DOI). GitHub's "Cite this repository" button reads it.
+`CITATION.cff` is the machine-readable record (the paper, its reproducibility package on Zenodo, and RADSex). GitHub's "Cite this repository" button reads it.
 
 RADSex: Feron et al., Molecular Ecology Resources 2021. https://doi.org/10.1111/1755-0998.13360
 
@@ -390,7 +390,7 @@ Version cited in the paper: https://doi.org/10.5281/zenodo.20531539
 }
 ```
 
-For the software archive (v0.5.0) use `CITATION.cff` or the Zenodo record. Method-level citations for every command (23 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility archive has its own Zenodo BibTeX.
+For the software itself (v0.5.0) cite the paper and name the [release tag](https://github.com/rgbiotools/rsx-rs/releases). Method-level citations for every command (23 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility package (data and workflow) has its own DOI on Zenodo.
 
 ## Contributing
 

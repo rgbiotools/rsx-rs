@@ -37,8 +37,8 @@ repository" button with formatted BibTeX and APA. The published artifacts are:
 The BMC Availability section names version 0.2.8 and the version-independent
 Zenodo deposit [[https://doi.org/10.5281/zenodo.20531538][doi:10.5281/zenodo.20531538]]
 (this snapshot: [[https://doi.org/10.5281/zenodo.20531539][10.5281/zenodo.20531539]]).
-That deposit is the software-and-reproducibility package used for the paper
-figures and numbers.
+That deposit is a dataset: the reproducibility package (data and workflow)
+behind the paper figures and numbers.
 
 * Reproducibility archive
 
@@ -88,8 +88,10 @@ BibTeX/APA.
          }
 #+end_export
 
-For the software, use the Zenodo concept DOI (https://doi.org/10.5281/zenodo.20531538)
-or GitHub's Cite button / =CITATION.cff= (it can generate BibTeX, APA, etc.).
+For the software, cite the paper and name the [[https://github.com/rgbiotools/rsx-rs/releases][release tag]]
+you ran (=rsx --version= prints it). GitHub's Cite button reads =CITATION.cff= and
+generates BibTeX, APA, etc. For the data and workflow of the paper, cite the
+reproducibility package (https://doi.org/10.5281/zenodo.20531538).
 
 * Method-Specific Run Citations (CLI, BibTeX, Meerkat & OokCite)
 

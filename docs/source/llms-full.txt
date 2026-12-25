@@ -73,5 +73,5 @@ rsx mcp      # start stdio JSON-RPC 2.0 Model Context Protocol server
 - Live adoption & usage stats: https://rsx.rgoswami.me/stats.html (JSON: https://rsx.rgoswami.me/_static/stats.json)
 - Source code: https://github.com/rgbiotools/rsx-rs
 - Publication: https://doi.org/10.1186/s12859-026-06628-4
-- Zenodo software archive: https://doi.org/10.5281/zenodo.20531538
-- Zenodo reproducibility archive: https://doi.org/10.5281/zenodo.20531539
+- Reproducibility package (data and workflow), latest version: https://doi.org/10.5281/zenodo.20531538
+- Reproducibility package, version cited in the paper: https://doi.org/10.5281/zenodo.20531539

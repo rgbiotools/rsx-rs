@@ -302,12 +302,11 @@ All notable changes to rsx-rs are documented here.
 
 Correctness and robustness patch (process table metadata and error handling,
 `signif` thresholds/FDR streaming, C FFI UTF-8 validation, write-error
-propagation, `distrib` flag parity) plus full-suite nextest in CI. Software
-Zenodo concept DOI unchanged (`10.5281/zenodo.20531538`); deposit a new
-**version** of that record for 0.2.6. Whether the reproducibility archive
-(`10.5281/zenodo.20531539`) needs a new version depends on which workflows
-you re-run (see Fixed below — process/`min_depth` and FDR paths can change
-outputs).
+propagation, `distrib` flag parity) plus full-suite nextest in CI. The
+reproducibility package of the paper (data and workflow) keeps its DOI,
+`10.5281/zenodo.20531538`. Its first version (`10.5281/zenodo.20531539`) was
+made with 0.2.3, and the fixes of `process`/`min_depth` and FDR below can
+change its outputs.
 
 ### Fixed
 - **process**: `#Number of markers` header matches rows retained after
@@ -390,8 +389,8 @@ from it while `rsx-cli` `0.2.4` still depended on `rsxcore` `^0.2.3`.
 - Accompanying preprint: Goswami R, Goswami R. rsx: A high-performance
   streaming toolkit for RAD-seq sex determination. arXiv:2606.06434 (2026).
   https://arxiv.org/abs/2606.06434 (submitted to BMC Bioinformatics).
-  Software Zenodo: https://doi.org/10.5281/zenodo.20531538 .
-  Reproducibility archive: https://doi.org/10.5281/zenodo.20531539 .
+  Reproducibility package (data and workflow): https://doi.org/10.5281/zenodo.20531538 ,
+  first version https://doi.org/10.5281/zenodo.20531539 .
 
 ### Fixed
 - Prior-sensitivity heatmap now picks the cell annotation colour by value

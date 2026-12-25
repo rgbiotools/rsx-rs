@@ -14,10 +14,6 @@ url: "https://rsx.rgoswami.me"
 license: GPL-3.0-or-later
 version: "0.5.0"
 date-released: 2026-12-25
-identifiers:
-  - type: doi
-    value: "10.5281/zenodo.20531538"
-    description: "Zenodo software archive for rsx (concept DOI; version DOIs on deposit page)"
 
 references:
   - type: article
@@ -33,6 +29,18 @@ references:
     url: "https://doi.org/10.1186/s12859-026-06628-4"
     doi: "10.1186/s12859-026-06628-4"
     notes: "Early access 2026-09-12; arXiv:2606.06434"
+  - type: data
+    title: "Reproducibility package for rsx: a high-performance streaming toolkit for RAD-seq sex determination"
+    authors:
+      - family-names: "Goswami"
+        given-names: "Rohit"
+      - family-names: "Goswami"
+        given-names: "Ruhila"
+    year: 2026
+    publisher:
+      name: "Zenodo"
+    doi: "10.5281/zenodo.20531538"
+    notes: "Data and workflow of the paper, not the software. This DOI opens the latest version."
   - type: article
     title: "RADSex: a computational workflow to study sex determination using restriction site-associated DNA sequencing data"
     authors:
