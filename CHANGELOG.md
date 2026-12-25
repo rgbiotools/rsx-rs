@@ -32,6 +32,9 @@ All notable changes to rsx-rs are documented here.
   columns, so `df.set_index("id")` is the same table as `df`. The same holds for a pyarrow table
   or a polars DataFrame made from one.
 - **`pyrsx`:** other Python threads run while a DataFrame is read, and during `triage` and `pca`.
+- **`pyrsx`:** a DataFrame is read in batches of 65536 rows, and the memory of a batch is freed
+  when its depths are converted. For 1,000,000 markers of 60 individuals with `float64` depths the
+  reader needs about 280 MB next to the data that it is given, where it needed about 1070 MB.
 - **`pyrsx`:** columns of some types in a DataFrame were read as empty text or as depths of 0
   without an error.
   - Categories of pandas and polars and string-view columns gave empty ids, sequences,
