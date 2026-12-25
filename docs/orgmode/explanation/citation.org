@@ -28,8 +28,8 @@ Resources, 2021. doi:10.1111/1755-0998.13360
 
 * Software
 
-The repository includes a =CITATION.cff=, so GitHub renders a "Cite this"
-repository" button with formatted BibTeX and APA. The published artifacts are:
+The repository includes a =CITATION.cff=, so GitHub shows a "Cite this repository"
+button that gives the paper as BibTeX and APA. The published artifacts are:
 
 - =rsxcore= and =rsx-cli= (the =rsx= binary) on [[https://crates.io/crates/rsx-cli][crates.io]]
 - =pyrsx= (Python bindings) on [[https://pypi.org/project/pyrsx/][PyPI]]
@@ -51,8 +51,8 @@ streaming toolkit for RAD-seq sex determination./ Zenodo.
 * BibTeX / BibLaTeX entries
 
 Copy-paste ready entries (compatible with both classic BibTeX and BibLaTeX/biber).
-The GitHub "Cite this repository" button (from =CITATION.cff=) can also emit
-BibTeX/APA.
+The GitHub "Cite this repository" button (from =CITATION.cff=) also gives the paper as
+BibTeX and APA.
 
 #+begin_export rst
 .. tabs::
@@ -88,10 +88,11 @@ BibTeX/APA.
          }
 #+end_export
 
-For the software, cite the paper and name the [[https://github.com/rgbiotools/rsx-rs/releases][release tag]]
-you ran (=rsx --version= prints it). GitHub's Cite button reads =CITATION.cff= and
-generates BibTeX, APA, etc. For the data and workflow of the paper, cite the
-reproducibility package (https://doi.org/10.5281/zenodo.20531538).
+For the software, cite the paper and name the version you ran, which =rsx --version=
+prints. Builds of the tags v0.2.7, v0.2.8 (the version that the paper names) and
+v0.2.9 print 0.2.6, so take the version from the tag there. GitHub's Cite button reads
+=CITATION.cff= and gives the paper as BibTeX and APA. For the data and workflow of
+the paper, cite the reproducibility package (https://doi.org/10.5281/zenodo.20531538).
 
 * Method-Specific Run Citations (CLI, BibTeX, Meerkat & OokCite)
 

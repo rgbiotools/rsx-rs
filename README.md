@@ -366,11 +366,11 @@ Cite the BMC Bioinformatics paper.
 > sex determination. BMC Bioinformatics (2026).
 > https://doi.org/10.1186/s12859-026-06628-4
 
-`CITATION.cff` is the machine-readable record (the paper, its reproducibility package on Zenodo, and RADSex). GitHub's "Cite this repository" button reads it.
+`CITATION.cff` is the machine-readable record (the paper, its reproducibility package on Zenodo, and RADSex). GitHub's "Cite this repository" button reads it and gives the paper.
 
 RADSex: Feron et al., Molecular Ecology Resources 2021. https://doi.org/10.1111/1755-0998.13360
 
-Version cited in the paper: https://doi.org/10.5281/zenodo.20531539
+Reproducibility package (data and workflow, not the software), version cited in the paper: https://doi.org/10.5281/zenodo.20531539
 
 ### BibTeX
 
