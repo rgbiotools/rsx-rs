@@ -4,6 +4,8 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 - **`rsx carriage`** (`rsxcore/src/commands/carriage.rs`, `rsxcore/src/exposure.rs`):
   tests whether two groups differ in who carries a marker when libraries differ

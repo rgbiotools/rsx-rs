@@ -6,6 +6,20 @@ Release highlights, HPC distribution milestones, publications, and ecosystem
 updates for ~rsx~. Subscribe via the [[https://rsx.rgoswami.me/feed.xml][Atom feed]]
 or watch releases on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub]].
 
+* December 2026 — v0.5.0: =rsx carriage=, a test for libraries that lose fragments
+
+- *Association with who carries a marker* :: The other tests take a marker without reads
+  for a missing marker. In shallow individuals and in libraries that lose fragments this
+  is wrong. =rsx carriage= learns from common markers how many reads a carrier should
+  show, and compares who carries the marker. In 169 brown trout from Iceland it finds 260
+  sex-linked markers against 113, and 221 of the 223 with a place lie on the sex
+  chromosome.
+- *Tested on six other species* :: In medaka and Atlantic cod the hits lie on the known sex
+  chromosome, and a species without a known sex locus gives none. In common carp and ayu
+  most hits are probably wrong. The command warns in both, and the reference shows the
+  numbers.
+- *P-values below 1e-308* :: These came out as =infe-316= in every command that writes them.
+
 * December 2026 — v0.4.2: Full codebase correctness audit, compensated =Sum2=/=Dot2= & cancellation-free =1 - P= numerics, Windows CLI fix
 
 - *Windows stack overflow fixed* :: =rsx-cli= now requests an 8 MB stack on

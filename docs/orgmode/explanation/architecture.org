@@ -46,7 +46,7 @@ rsx-rs/
         alleles.rs    Exact Hamming-1 pigeonhole half-key 2-bit DNA gametolog SNP clustering
         discover.rs   Unsupervised popmap-free parallel bitset LD sex-cluster discovery
       exposure.rs     Expected reads of a carrier: size factors + axes from common markers
-      citations.rs    Method-aware citation registry (20 OokCite-verified references; synced with citations.toml)
+      citations.rs    Method-aware citation registry (23 OokCite-verified references; synced with citations.toml)
       c_api/
         types.rs      Opaque handles, constructors, destructors
         commands.rs   extern "C" wrappers for each command

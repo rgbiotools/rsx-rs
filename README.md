@@ -27,7 +27,7 @@ The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), http
 
 ## Install
 
-Rust 1.88 or newer (edition 2024). The published binary is 0.4.2.
+Rust 1.88 or newer (edition 2024). The published binary is 0.5.0.
 
 ### HPC (EESSI 2026.06 & EasyBuild)
 
@@ -300,7 +300,7 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `windows` | TSV | `O(M)` sliding-window genomic SDR scanner over `map.tsv`: `ACAT_P`, `Fisher_P`, `CorrectedP`, `Kadane_Score`, `Signif`, and contig Kadane SDR peak spans. |
 | `alleles` | TSV | Exact Hamming-1 pigeonhole gametolog SNP clustering (`Shared_Seq`, `Alt_Seq`, `SNP_Pos`, `Ref_Base`, `Alt_Base`, `Hemi_Group`, `Allele_Class`). |
 | `discover` | TSV | Unsupervised popmap-free parallel bitset LD sex-cluster discovery (`Individual`, `PC1_Score`, `Cluster_Call`, `Cluster_Confidence`, optional `--markers-out`). |
-| `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (20 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
+| `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (23 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
 | `mcp` | stdio | Zero-dependency JSON-RPC 2.0 Model Context Protocol server exposing 18 tools, 4 docs resources, and 2 guided workflow prompts. |
 
 Tests: `chisq` (aliases `chi-squared`, `chi2`; default), `fisher` (`fisher-exact`), `gtest` (`g-test`, `g`). Corrections: `bonferroni` (`bonf`; default), `fdr` (`bh`, `benjamini-hochberg`), `none` (`disabled`). Backend: `cpu` (default) or `cuda` (`gpu`).
@@ -384,7 +384,7 @@ Version cited in the paper: https://doi.org/10.5281/zenodo.20531539
 }
 ```
 
-For the software archive (v0.4.2) use `CITATION.cff` or the Zenodo record. Method-level citations for every command (20 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility archive has its own Zenodo BibTeX.
+For the software archive (v0.5.0) use `CITATION.cff` or the Zenodo record. Method-level citations for every command (23 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility archive has its own Zenodo BibTeX.
 
 ## Contributing
 

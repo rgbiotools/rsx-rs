@@ -5,11 +5,19 @@
   <link href="https://rsx.rgoswami.me/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://rsx.rgoswami.me/news.html" rel="alternate" type="text/html"/>
   <id>https://rsx.rgoswami.me/feed.xml</id>
-  <updated>2026-12-14T22:00:00Z</updated>
+  <updated>2026-12-25T15:00:00Z</updated>
   <author>
     <name>Rohit Goswami and Ruhila Goswami</name>
     <uri>https://github.com/rgbiotools/rsx-rs</uri>
   </author>
+
+  <entry>
+    <title>rsx v0.5.0: rsx carriage, a test of association for libraries that lose fragments</title>
+    <link href="https://rsx.rgoswami.me/news.html"/>
+    <id>urn:rsx-rs:news:2026-12-25-v0.5.0</id>
+    <updated>2026-12-25T15:00:00Z</updated>
+    <summary>Adds rsx carriage, which tests who carries a marker under a learned expected depth, reports what the libraries explain, and warns when the groups differ in more than one trait. Shows the results on six other species, with those where it fails. Fixes p-values below 1e-308.</summary>
+  </entry>
 
   <entry>
     <title>rsx v0.4.2: Full audit — Windows stack fix, compensated Sum2/Dot2 &amp; cancellation-free 1-P numerics, MPI/Python/FFI fixes</title>
