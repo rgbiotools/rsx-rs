@@ -70,6 +70,7 @@ import zlib
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -92,7 +93,9 @@ F_ST = 0.1
 MOLECULES = 1.5
 AMPLIFICATION = 5.0
 STRAY = 0.002
-MEDIAN_OF_GAMMA_4 = 3.672
+# Spread of the reads between fish (of the logarithm) and between loci (shape of a gamma)
+FISH_SPREAD = 0.35
+LOCUS_SHAPE = 4.0
 
 # Share of the fish in libraries that lose long fragments: of the sex with two kinds of sex
 # chromosomes, and of the other. None stands for one library, which loses nothing.
@@ -132,7 +135,8 @@ class Design:
     """The settings of one table.
 
     fish          individuals of each recorded sex
-    depth         reads of a tag that both chromosomes carry, median over tags and fish
+    depth         reads of a tag that both chromosomes carry, median over tags and fish of a
+                  library that loses no fragments
     library       a key of LIBRARIES
     system        XY, ZW or none
     y_types       frequencies of the types of the Y (W)
@@ -346,7 +350,7 @@ def draw_fish(design: Design, rng: np.random.Generator) -> Fish:
     elif design.families == "one":
         family[groups[0]] = 0
 
-    size = np.exp(rng.normal(0, 0.35, total))
+    size = np.exp(rng.normal(0, FISH_SPREAD, total))
     if design.library == "shallow":
         size[groups[0]] *= SHALLOW
     # Sons have the Y of their father
@@ -472,6 +476,27 @@ def draw_chromosomes(
     return out
 
 
+@lru_cache
+def mean_depth(median: float) -> float:
+    """The mean reads of a locus for which the median over loci and fish is `median`.
+
+    Loci, fish, molecules and amplification all skew the reads, so the mean is above the median.
+    The search halves an interval on draws of its own, so a table does not depend on it.
+    """
+    low, high = median / 2, 4 * median
+    for _ in range(20):
+        middle = (low + high) / 2
+        rng = np.random.default_rng(0)
+        n = 200_000
+        mean = middle * rng.gamma(LOCUS_SHAPE, 1 / LOCUS_SHAPE, n)
+        mean *= np.exp(rng.normal(0, FISH_SPREAD, n))
+        noise = rng.gamma(AMPLIFICATION, 1 / AMPLIFICATION, n)
+        reads = rng.poisson(rng.poisson(mean * MOLECULES) / MOLECULES * noise)
+        below = (reads < median).mean() + (reads == median).mean() / 2
+        low, high = (middle, high) if below > 0.5 else (low, middle)
+    return middle
+
+
 def draw_reads(
     design: Design,
     fish: Fish,
@@ -488,7 +513,7 @@ def draw_reads(
         cut, steep = HALF_KEPT[fish.library], STEEP[fish.library]
         kept = 1 / (1 + np.exp((loci.length[:, None] - cut) / steep))
         other = 1 / (1 + np.exp((loci.other_length[:, None] - cut) / steep))
-    depth = rng.gamma(4.0, design.depth / MEDIAN_OF_GAMMA_4, n)
+    depth = rng.gamma(LOCUS_SHAPE, mean_depth(design.depth) / LOCUS_SHAPE, n)
     scale = depth[:, None] / 2 * wobble * fish.size
 
     copies, mean = first.copy(), scale * first * kept
