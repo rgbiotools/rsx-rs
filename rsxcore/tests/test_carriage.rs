@@ -45,7 +45,7 @@ impl Random {
     }
 
     fn poisson(&mut self, mean: f64) -> u32 {
-        let limit = (-mean).exp();
+        let limit = rgsafemath_core::exp_certified(-mean);
         let (mut product, mut count) = (self.uniform(), 0);
         while product > limit {
             product *= self.uniform();

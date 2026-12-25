@@ -2,11 +2,15 @@
 // Copyright 2024--present rsx-rs developers
 
 //! `signif` command: extract markers significantly associated with a group.
+//!
+//! The comment line states how many markers were tested. A table that `signif` or `subset` wrote
+//! states how many were tested before, and the correction and the comment line keep that number.
 
 use crate::bitset::GroupMask;
 use crate::compute_backend::{AssociationCounts, PValueBackend};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
+use crate::smallest_p::Comparison;
 use crate::source::MarkerStream;
 use crate::stats;
 use crate::test_method::{CorrectionMethod, TestMethod};
@@ -132,16 +136,6 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
         mask_g2.count(),
     )?;
 
-    let test_name = match params.test_method {
-        TestMethod::ChiSquared => "chisq",
-        TestMethod::Fisher => "fisher",
-        TestMethod::GTest => "gtest",
-    };
-    let corr_name = match params.correction {
-        CorrectionMethod::Bonferroni => "bonferroni",
-        CorrectionMethod::Fdr => "fdr",
-        CorrectionMethod::None => "none",
-    };
     let threshold = params.signif_threshold as f64;
 
     let fasta_groups = vec![
@@ -159,8 +153,6 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
             total_g1,
             total_g2,
             threshold,
-            corr_name,
-            test_name,
             &fasta_groups,
         );
     }
@@ -178,8 +170,11 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
 
     // Bonferroni / none: count then single filter/write pass.
     log::info!("signif pass 1: counting markers");
-    let n_markers = source.count_markers()?;
-    log::info!("signif pass 1: {} markers", n_markers);
+    let n_rows = source.count_markers()?;
+    let n_markers = source.n_tests(n_rows);
+    log::info!("signif pass 1: {n_rows} markers in the table, {n_markers} tested");
+    let names = [groups.group1.as_str(), groups.group2.as_str()];
+    let comparison = compare(params, names, [total_g1, total_g2], n_markers);
 
     let corrected_threshold = match params.correction {
         CorrectionMethod::Bonferroni => {
@@ -205,21 +200,7 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
     );
 
     if !params.output_fasta {
-        writeln!(
-            output,
-            "#source:rsx-signif;min_depth:{};signif_threshold:{};correction:{};test:{};n_markers:{}",
-            params.min_depth, params.signif_threshold, corr_name, test_name, n_markers
-        )?;
-
-        if params.output_bayes {
-            writeln!(
-                output,
-                "{}\tBayes_Factor\tPosterior_SexLinked",
-                header_columns.join("\t")
-            )?;
-        } else {
-            writeln!(output, "{}", header_columns.join("\t"))?;
-        }
+        write_header(&mut output, params, &header_columns, &comparison)?;
     }
 
     #[cfg(feature = "parallel")]
@@ -338,8 +319,6 @@ fn run_cuda<S: MarkerStream>(
     total_g1: u32,
     total_g2: u32,
     threshold: f64,
-    corr_name: &str,
-    test_name: &str,
     fasta_groups: &[(String, &GroupMask)],
 ) -> Result<(), Box<dyn std::error::Error>> {
     log::info!("signif CUDA pass 1: collecting marker counts");
@@ -352,7 +331,9 @@ fn run_cuda<S: MarkerStream>(
             });
         }
     })?;
-    let n_markers = counts.len() as u64;
+    let n_markers = source.n_tests(counts.len() as u64);
+    let names = [fasta_groups[0].0.as_str(), fasta_groups[1].0.as_str()];
+    let comparison = compare(params, names, [total_g1, total_g2], n_markers);
     let cuda_result = crate::compute_backend::compute_p_batch_with_metrics(
         PValueBackend::Cuda,
         params.test_method,
@@ -377,7 +358,7 @@ fn run_cuda<S: MarkerStream>(
     };
 
     let corrected: Option<Vec<f64>> = match params.correction {
-        CorrectionMethod::Fdr => Some(stats::benjamini_hochberg(p_values)),
+        CorrectionMethod::Fdr => Some(stats::benjamini_hochberg_among(p_values, n_markers)),
         CorrectionMethod::Bonferroni | CorrectionMethod::None => None,
     };
     let corrected_threshold = match params.correction {
@@ -393,20 +374,7 @@ fn run_cuda<S: MarkerStream>(
     log::info!("signif CUDA pass 2: filtering and writing");
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
     if !params.output_fasta {
-        writeln!(
-            output,
-            "#source:rsx-signif;min_depth:{};signif_threshold:{};correction:{};test:{};n_markers:{}",
-            params.min_depth, params.signif_threshold, corr_name, test_name, n_markers
-        )?;
-        if params.output_bayes {
-            writeln!(
-                output,
-                "{}\tBayes_Factor\tPosterior_SexLinked",
-                header_columns.join("\t")
-            )?;
-        } else {
-            writeln!(output, "{}", header_columns.join("\t"))?;
-        }
+        write_header(&mut output, params, header_columns, &comparison)?;
     }
 
     let mut index = 0usize;
@@ -452,6 +420,58 @@ fn run_cuda<S: MarkerStream>(
         return Err(error.into());
     }
     Ok(())
+}
+
+/// Collect what the first line of the result tells, and warn when no marker can pass.
+fn compare<'a>(
+    params: &SignifParams,
+    groups: [&'a str; 2],
+    totals: [u32; 2],
+    n_markers: u64,
+) -> Comparison<'a> {
+    let comparison = Comparison {
+        groups,
+        totals,
+        method: params.test_method,
+        correction: params.correction,
+        level: f64::from(params.signif_threshold),
+        n_markers,
+    };
+    comparison.warn("signif");
+    comparison
+}
+
+/// Write the line with the settings and the line with the column names.
+fn write_header<W: Write>(
+    output: &mut W,
+    params: &SignifParams,
+    columns: &[String],
+    comparison: &Comparison,
+) -> std::io::Result<()> {
+    let correction = match params.correction {
+        CorrectionMethod::Bonferroni => "bonferroni",
+        CorrectionMethod::Fdr => "fdr",
+        CorrectionMethod::None => "none",
+    };
+    let test = match params.test_method {
+        TestMethod::ChiSquared => "chisq",
+        TestMethod::Fisher => "fisher",
+        TestMethod::GTest => "gtest",
+    };
+    writeln!(
+        output,
+        "#source:rsx-signif;min_depth:{};signif_threshold:{};correction:{correction};test:{test};n_markers:{};smallest_p:{}",
+        params.min_depth,
+        params.signif_threshold,
+        comparison.n_markers,
+        comparison.smallest_p()
+    )?;
+    let bayes = if params.output_bayes {
+        "\tBayes_Factor\tPosterior_SexLinked"
+    } else {
+        ""
+    };
+    writeln!(output, "{}{bayes}", columns.join("\t"))
 }
 
 /// Write one row with evidence the caller already evaluated.
@@ -514,11 +534,6 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
         mask_g2.count(),
     )?;
 
-    let test_name = match params.test_method {
-        TestMethod::ChiSquared => "chisq",
-        TestMethod::Fisher => "fisher",
-        TestMethod::GTest => "gtest",
-    };
     let threshold = params.signif_threshold as f64;
     let lattice =
         crate::test_method::AssociationLattice::build(params.test_method, total_g1, total_g2);
@@ -569,8 +584,11 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
             counts
         };
 
-        let n_markers: u64 = cell_counts.iter().sum();
-        log::info!("signif FDR pass 1: {} markers", n_markers);
+        let n_rows: u64 = cell_counts.iter().sum();
+        let n_markers = pass1_source.n_tests(n_rows);
+        log::info!("signif FDR pass 1: {n_rows} markers in the table, {n_markers} tested");
+        let names = [groups.group1.as_str(), groups.group2.as_str()];
+        let comparison = compare(params, names, [total_g1, total_g2], n_markers);
 
         let weighted: Vec<(f64, u64)> = lattice
             .values()
@@ -578,27 +596,14 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
             .zip(cell_counts.iter())
             .map(|(&p, &w)| (p, w))
             .collect();
-        let q_lattice = stats::benjamini_hochberg_weighted(&weighted);
+        let q_lattice = stats::benjamini_hochberg_weighted_among(&weighted, n_markers);
 
         log::info!("signif FDR pass 2: filtering and writing");
         let mut output = std::io::BufWriter::with_capacity(
             1 << 20,
             std::fs::File::create(&params.output_file_path)?,
         );
-        writeln!(
-            output,
-            "#source:rsx-signif;min_depth:{};signif_threshold:{};correction:fdr;test:{};n_markers:{}",
-            params.min_depth, params.signif_threshold, test_name, n_markers
-        )?;
-        if params.output_bayes {
-            writeln!(
-                output,
-                "{}\tBayes_Factor\tPosterior_SexLinked",
-                header_columns.join("\t")
-            )?;
-        } else {
-            writeln!(output, "{}", header_columns.join("\t"))?;
-        }
+        write_header(&mut output, params, &header_columns, &comparison)?;
 
         #[cfg(feature = "parallel")]
         let hits = pass2_source.par_filter_map_presence(
@@ -716,27 +721,17 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
         })?;
         p_values
     };
-    let n_markers = p_values.len() as u64;
-    log::info!("signif FDR pass 1: {} markers", n_markers);
+    let n_rows = p_values.len();
+    let n_markers = pass1_source.n_tests(n_rows as u64);
+    log::info!("signif FDR pass 1: {n_rows} markers in the table, {n_markers} tested");
+    let names = [groups.group1.as_str(), groups.group2.as_str()];
+    let comparison = compare(params, names, [total_g1, total_g2], n_markers);
 
-    let q_values = stats::benjamini_hochberg(&p_values);
+    let q_values = stats::benjamini_hochberg_among(&p_values, n_markers);
 
     log::info!("signif FDR pass 2: filtering and writing");
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
-    writeln!(
-        output,
-        "#source:rsx-signif;min_depth:{};signif_threshold:{};correction:fdr;test:{};n_markers:{}",
-        params.min_depth, params.signif_threshold, test_name, n_markers
-    )?;
-    if params.output_bayes {
-        writeln!(
-            output,
-            "{}\tBayes_Factor\tPosterior_SexLinked",
-            header_columns.join("\t")
-        )?;
-    } else {
-        writeln!(output, "{}", header_columns.join("\t"))?;
-    }
+    write_header(&mut output, params, &header_columns, &comparison)?;
 
     let mut idx = 0usize;
     let mut write_err: Option<std::io::Error> = None;

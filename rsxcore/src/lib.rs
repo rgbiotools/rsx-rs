@@ -4,6 +4,8 @@
 // Allow unwrap/expect in tests and internal trusted code (e.g. wire format deserializers,
 // test fixtures). Production paths should prefer ? or explicit error mapping.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+// The unit tests take reference values from the standard library.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 #![warn(missing_docs)]
 
 //! Core library for RADSex: sex-determination analysis from RAD-Sequencing data.
@@ -28,8 +30,12 @@ pub mod c_api;
 pub mod citations;
 pub mod commands;
 pub mod compute_backend;
+pub mod copy_model;
+/// Default of every setting, one constant for each.
+///
+/// cbindgen:ignore
+pub mod defaults;
 pub mod eft;
-mod erfc_panels;
 pub mod exposure;
 pub mod io;
 pub mod kmer;
@@ -39,8 +45,13 @@ pub mod markers_table;
 pub mod ozaki_exact;
 pub mod ozaki_ii;
 pub mod popmap;
+#[cfg(test)]
+mod random;
+mod read_model;
 pub mod run_profile;
+pub mod smallest_p;
 pub mod source;
 pub mod stats;
 pub mod status;
 pub mod test_method;
+pub mod versions;

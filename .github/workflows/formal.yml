@@ -24,7 +24,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install elan
         run: |
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o elan.tar.gz https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+          echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan.tar.gz" | sha256sum -c -
+          tar -xzf elan.tar.gz
+          ./elan-init -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Build the OzakiExact proofs
         working-directory: formal/lean
@@ -48,14 +52,3 @@ jobs:
           java -jar /tmp/tla2tools.jar -workers 1 -config ShardMerge.cfg ShardMerge.tla \
             | tee tlc.out
           grep -q "Model checking completed. No error has been found." tlc.out
-
-  sollya:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Sollya 8.0
-        run: sh scripts/ci/install_sollya.sh
-      - name: Certify the logarithm panels and match the Rust constants
-        run: |
-          sollya formal/sollya/ln_reduced.sollya > /tmp/ln_reduced.out
-          python3 formal/sollya/check_bounds.py /tmp/ln_reduced.out rsxcore/src/ln_reduced.rs

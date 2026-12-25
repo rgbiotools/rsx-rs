@@ -60,6 +60,12 @@ pub trait MarkerStream {
     fn groups(&self) -> &[String];
     /// Number of markers present in at least one individual.
     fn count_markers(&self) -> std::io::Result<u64>;
+    /// Number of tests that a correction has to allow for when `n_rows` markers of the source are
+    /// tested for a difference between two groups. It is larger than `n_rows` when the rows were
+    /// chosen from more markers for such a difference.
+    fn n_tests(&self, n_rows: u64) -> u64 {
+        n_rows
+    }
 
     /// Call `f` once per marker, in table order.
     fn for_each<F>(&self, f: F) -> std::io::Result<()>
@@ -134,6 +140,26 @@ pub trait MarkerStream {
     }
 }
 
+/// Fold over all markers, in parallel when possible.
+pub(crate) fn fold_markers<S: MarkerStream, A: Send + Sync + Clone>(
+    source: &S,
+    init: A,
+    fold: impl Fn(&mut A, &Marker) + Send + Sync + Clone,
+    merge: impl Fn(A, A) -> A + Send + Sync,
+) -> std::io::Result<A> {
+    #[cfg(feature = "parallel")]
+    {
+        source.par_fold_reduce(init, fold, merge)
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        let _ = merge;
+        let mut all = init;
+        source.for_each(|marker| fold(&mut all, marker))?;
+        Ok(all)
+    }
+}
+
 impl MarkerStream for crate::markers_table::MarkersTableStream {
     fn header(&self) -> &TableHeader {
         &self.header
@@ -147,6 +173,10 @@ impl MarkerStream for crate::markers_table::MarkersTableStream {
 
     fn count_markers(&self) -> std::io::Result<u64> {
         self.count_markers()
+    }
+
+    fn n_tests(&self, n_rows: u64) -> u64 {
+        self.n_tests(n_rows)
     }
 
     fn for_each<F>(&self, f: F) -> std::io::Result<()>

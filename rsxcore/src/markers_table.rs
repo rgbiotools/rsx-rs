@@ -67,6 +67,22 @@ pub struct MarkersTableStream {
     mmap: Mmap,
     data_start: usize,
     n_individuals: u16,
+    /// Markers that were tested before the rows of this table were chosen.
+    tested_before: Option<u64>,
+}
+
+/// Number of markers that were tested before `signif` or `subset` chose the rows of a table,
+/// which both state in the comment line of their table.
+fn tested_before(comment: &[u8]) -> Option<u64> {
+    let comment = std::str::from_utf8(comment).ok()?;
+    let mut fields = comment.trim_end().split(';');
+    if !matches!(fields.next()?, "#source:rsx-signif" | "#source:rsx-subset") {
+        return None;
+    }
+    fields
+        .find_map(|field| field.strip_prefix("n_markers:"))?
+        .parse()
+        .ok()
 }
 
 impl MarkersTableStream {
@@ -98,11 +114,14 @@ impl MarkersTableStream {
         let _ = mmap.advise(memmap2::Advice::Sequential);
 
         let mut data_start = 0;
+        let mut tested = None;
         // Skip arbitrary leading `#` comment lines.
         while data_start < mmap.len() && mmap[data_start] == b'#' {
-            data_start = memchr::memchr(b'\n', &mmap[data_start..])
+            let end = memchr::memchr(b'\n', &mmap[data_start..])
                 .map(|p| data_start + p + 1)
                 .unwrap_or(mmap.len());
+            tested = tested.or_else(|| tested_before(&mmap[data_start..end]));
+            data_start = end;
         }
         // Skip the single `id\tsequence\t...` header row (never skip a data row
         // whose marker id happens to be `"id"`).
@@ -121,7 +140,27 @@ impl MarkersTableStream {
             mmap,
             data_start,
             n_individuals,
+            tested_before: tested,
         })
+    }
+
+    /// Number of tests that a correction has to allow for when `n_rows` markers of this table are
+    /// tested for a difference between two groups.
+    ///
+    /// The rows of a table from `signif` or `subset` were chosen for their p-values or counts, so
+    /// all markers that were tested before count. For any other table this is `n_rows`.
+    pub fn n_tests(&self, n_rows: u64) -> u64 {
+        let Some(tested) = self.tested_before else {
+            return n_rows;
+        };
+        if tested < n_rows {
+            log::warn!(
+                "The comment line of the table states {tested} tested markers, but the table has \
+                 {n_rows}. `subset` without a correction wrote 1 there up to version 0.5.0. The \
+                 correction counts the rows, so make the table again."
+            );
+        }
+        tested.max(n_rows)
     }
 
     /// Count markers with n_individuals > 0 (for Bonferroni correction).
@@ -929,4 +968,48 @@ fn find_first_two_tabs(line: &[u8]) -> Option<(usize, usize)> {
     let t1 = it.next()?;
     let t2 = it.next()?;
     Some((t1, t2))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tested_before_reads_the_comment_of_signif_and_subset_only() {
+        for (comment, expected) in [
+            ("", None),
+            ("#Number of markers : 7\n", None),
+            ("#source:rsx-triage;min_depth:5;n_markers:7\n", None),
+            (
+                "#source:rsx-signif;min_depth:5;signif_threshold:0.05;correction:bonferroni;test:chisq;n_markers:421169\n",
+                Some(421_169),
+            ),
+            (
+                "#source:rsx-subset;min_depth:5;filters:M=[1,9],F=[0,4],individuals=[1,9];signif_threshold:0.05;bonferroni:true;n_markers:300\r\n",
+                Some(300),
+            ),
+            ("#source:rsx-signif;min_depth:5;n_markers:none\n", None),
+        ] {
+            assert_eq!(tested_before(comment.as_bytes()), expected, "{comment}");
+        }
+    }
+
+    #[test]
+    fn n_tests_is_never_smaller_than_the_number_of_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("markers.tsv");
+        for (comment, expected) in [
+            ("", 3),
+            ("#Number of markers : 7\n", 3),
+            ("#source:rsx-signif;n_markers:900\n", 900),
+            ("#source:rsx-subset;n_markers:1\n", 3),
+            ("#a note\n#source:rsx-subset;n_markers:12\n", 12),
+        ] {
+            let table = format!("{comment}id\tsequence\tm1\tf1\n0\tACGT\t5\t0\n");
+            std::fs::write(&path, table).unwrap();
+            let stream = MarkersTableStream::open(&path, None, ParserConfig::default()).unwrap();
+            assert_eq!(stream.n_tests(3), expected, "{comment}");
+            assert_eq!(stream.count_markers().unwrap(), 1, "{comment}");
+        }
+    }
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 import sys
 from pathlib import Path
 
@@ -38,21 +39,32 @@ RADSEX_PANEL_DATASETS = {
 }
 
 
-def load_rows(path: Path) -> list[dict[str, str]]:
+# run_literature_benchmarks.py searches for the runs of a BioProject
+BIOPROJECT = re.compile(r"PRJ(NA|EB|DB)[0-9]+")
+
+# Key of the values that a line has after the last column
+SURPLUS = "after the last column"
+
+
+def read_rows(path: Path) -> list[dict[str, str]]:
+    """Read every line of the manifest, also the ones that start with #."""
     if not path.exists():
         raise ValueError(f"{path} does not exist")
     with path.open(newline="") as handle:
-        reader = csv.DictReader(handle, delimiter="\t")
+        reader = csv.DictReader(handle, delimiter="\t", restkey=SURPLUS)
         missing = REQUIRED_COLUMNS.difference(reader.fieldnames or [])
         if missing:
             raise ValueError(f"{path} is missing columns: {', '.join(sorted(missing))}")
         rows: list[dict[str, str]] = []
         for row in reader:
-            dataset = (row.get("dataset") or "").strip()
-            if not dataset or dataset.startswith("#"):
-                continue
-            rows.append({key: (value or "").strip() for key, value in row.items()})
+            row[SURPLUS] = "\t".join(row.get(SURPLUS, []))
+            if (row.get("dataset") or "").strip():
+                rows.append({key: (value or "").strip() for key, value in row.items()})
         return rows
+
+
+def load_rows(path: Path) -> list[dict[str, str]]:
+    return [row for row in read_rows(path) if not row["dataset"].startswith("#")]
 
 
 def validate(path: Path) -> list[str]:
@@ -78,6 +90,16 @@ def validate(path: Path) -> list[str]:
         if row and row["accession"] != "PRJNA548074":
             errors.append(f"{dataset} accession must be PRJNA548074")
 
+    for row in read_rows(path):
+        # A comment with only one column is a sentence. One with more is a dataset that waits,
+        # and its accession has to exist too.
+        name = row["dataset"].lstrip("# ")
+        sentence = name != row["dataset"] and not any(row[key] for key in row if key != "dataset")
+        if not sentence and not BIOPROJECT.fullmatch(row["accession"]):
+            errors.append(f"{name} accession is not a BioProject: {row['accession']!r}")
+        elif any("[INSERT" in value for value in row.values()):
+            errors.append(f"placeholder in the line of {name}")
+
     for row in rows:
         commands = {command.strip() for command in row["commands"].split(",") if command.strip()}
         required = {"process", "distrib", "signif", "freq", "depth"}
@@ -86,6 +108,8 @@ def validate(path: Path) -> list[str]:
             errors.append(f"{row['dataset']} missing commands: {', '.join(missing)}")
         if not row["source"] or not row["benchmark_role"] or not row["notes"]:
             errors.append(f"{row['dataset']} has incomplete benchmark metadata")
+        if row[SURPLUS]:
+            errors.append(f"{row['dataset']} has more columns than the header")
 
     return errors
 

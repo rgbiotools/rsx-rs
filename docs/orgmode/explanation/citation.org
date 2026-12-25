@@ -28,8 +28,8 @@ Resources, 2021. doi:10.1111/1755-0998.13360
 
 * Software
 
-The repository includes a =CITATION.cff=, so GitHub renders a "Cite this"
-repository" button with formatted BibTeX and APA. The published artifacts are:
+The repository includes a =CITATION.cff=, so GitHub shows a "Cite this repository"
+button that gives the paper as BibTeX and APA. The published artifacts are:
 
 - =rsxcore= and =rsx-cli= (the =rsx= binary) on [[https://crates.io/crates/rsx-cli][crates.io]]
 - =pyrsx= (Python bindings) on [[https://pypi.org/project/pyrsx/][PyPI]]
@@ -37,8 +37,8 @@ repository" button with formatted BibTeX and APA. The published artifacts are:
 The BMC Availability section names version 0.2.8 and the version-independent
 Zenodo deposit [[https://doi.org/10.5281/zenodo.20531538][doi:10.5281/zenodo.20531538]]
 (this snapshot: [[https://doi.org/10.5281/zenodo.20531539][10.5281/zenodo.20531539]]).
-That deposit is the software-and-reproducibility package used for the paper
-figures and numbers.
+That deposit is a dataset: the reproducibility package (data and workflow)
+behind the paper figures and numbers.
 
 * Reproducibility archive
 
@@ -51,8 +51,8 @@ streaming toolkit for RAD-seq sex determination./ Zenodo.
 * BibTeX / BibLaTeX entries
 
 Copy-paste ready entries (compatible with both classic BibTeX and BibLaTeX/biber).
-The GitHub "Cite this repository" button (from =CITATION.cff=) can also emit
-BibTeX/APA.
+The GitHub "Cite this repository" button (from =CITATION.cff=) also gives the paper as
+BibTeX and APA.
 
 #+begin_export rst
 .. tabs::
@@ -88,8 +88,11 @@ BibTeX/APA.
          }
 #+end_export
 
-For the software, use the Zenodo concept DOI (https://doi.org/10.5281/zenodo.20531538)
-or GitHub's Cite button / =CITATION.cff= (it can generate BibTeX, APA, etc.).
+For the software, cite the paper and name the version you ran, which =rsx --version=
+prints. Builds of the tags v0.2.7, v0.2.8 (the version that the paper names) and
+v0.2.9 print 0.2.6, so take the version from the tag there. GitHub's Cite button reads
+=CITATION.cff= and gives the paper as BibTeX and APA. For the data and workflow of
+the paper, cite the reproducibility package (https://doi.org/10.5281/zenodo.20531538).
 
 * Method-Specific Run Citations (CLI, BibTeX, Meerkat & OokCite)
 
@@ -126,7 +129,7 @@ Molecular Ecology Resources, or IEEE formats.
 | Method / Command | Reference | DOI |
 |------------------+-----------+-----|
 | All ~rsx~ runs | Goswami & Goswami (2026), *BMC Bioinformatics* | [[https://doi.org/10.1186/s12859-026-06628-4][10.1186/s12859-026-06628-4]] |
-| RADSex workflow (=process=, =distrib=, =signif=, =triage=, =freq=, =depth=, =map=, =subset=, =discover=) | Feron et al. (2021), *Mol. Ecol. Resour.* | [[https://doi.org/10.1111/1755-0998.13360][10.1111/1755-0998.13360]] |
+| RADSex workflow (=process=, =distrib=, =signif=, =triage=, =freq=, =depth=, =map=, =subset=, =classify=, =discover=) | Feron et al. (2021), *Mol. Ecol. Resour.* | [[https://doi.org/10.1111/1755-0998.13360][10.1111/1755-0998.13360]] |
 | =--test chisq= (Yates-corrected 2×2 \(\chi^2\)) | Yates (1934), *J. R. Stat. Soc. Ser. B* | [[https://doi.org/10.2307/2983604][10.2307/2983604]] |
 | =--test fisher= / =alleles= (two-sided Fisher's exact test) | Fisher (1922), *J. R. Stat. Soc.* | [[https://doi.org/10.2307/2340521][10.2307/2340521]] |
 | =--test gtest= (log-likelihood ratio G-test) | Woolf (1957), *Ann. Hum. Genet.* | [[https://doi.org/10.1111/j.1469-1809.1972.tb00293.x][10.1111/j.1469-1809.1972.tb00293.x]] |
@@ -144,6 +147,7 @@ Molecular Ecology Resources, or IEEE formats.
 | =assoc= (efficient score test) | Rao (1948), *Math. Proc. Camb. Philos. Soc.* | [[https://doi.org/10.1017/S0305004100023987][10.1017/S0305004100023987]] |
 | =assoc= (PCA stratification correction) | Price et al. (2006), *Nature Genetics* | [[https://doi.org/10.1038/ng1847][10.1038/ng1847]] |
 | =sexcheck= (3-component Empirical Bayes EM) / =carriage= (mixture prior of the loads) | Dempster, Laird & Rubin (1977), *J. R. Stat. Soc. Ser. B* | [[https://doi.org/10.1111/j.2517-6161.1977.tb01600.x][10.1111/j.2517-6161.1977.tb01600.x]] |
+| =classify= (segregation types of sex-linked sequences) | Käfer et al. (2021), *Genetics* | [[https://doi.org/10.1093/genetics/iyab053][10.1093/genetics/iyab053]] |
 | =windows= (Cauchy Combination Test / ACAT) | Liu & Xie (2020), *JASA* | [[https://doi.org/10.1080/01621459.2018.1554485][10.1080/01621459.2018.1554485]] |
 | =carriage= (association over an unobserved copy number) | Barnes et al. (2008), *Nature Genetics* | [[https://doi.org/10.1038/ng.206][10.1038/ng.206]] |
 | =carriage= (negative binomial depth with learned library factors) | Babadi et al. (2023), *Nature Genetics* | [[https://doi.org/10.1038/s41588-023-01449-0][10.1038/s41588-023-01449-0]] |

@@ -15,10 +15,12 @@ use std::path::Path;
 
 use rsx_core::commands;
 use rsx_core::compute_backend::PValueBackend;
+use rsx_core::defaults;
 use rsx_core::popmap::{GroupConfig, Popmap};
 use rsx_core::run_profile::RunProfile;
 use rsx_core::stats::DirectionalModel;
 use rsx_core::test_method::{CorrectionMethod, TestMethod};
+use rsx_core::versions::VersionLimits;
 use serde_json::{Value, json};
 
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
@@ -179,11 +181,20 @@ fn handle_initialize(id: Value, params: &Value) -> Value {
                 "version": env!("CARGO_PKG_VERSION"),
                 "websiteUrl": "https://rsx.rgoswami.me/"
             },
-            "instructions": "Use rsx tools to inspect RAD-seq popmaps and marker depth tables, validate TOML run profiles, and run bounded-memory frequency, depth, distribution, significance, Bayesian triage, streaming PCA, X/Z dosage, stratified CMH, PC-adjusted Rao association, sex-system/swap detection (sexcheck), genomic SDR sliding-window scanning (windows), Hamming-1 gametolog SNP clustering (alleles), and popmap-free LD sex-cluster discovery (discover). Always specify groups explicitly (e.g. [\"M\", \"F\"]) for byte-compatible RADSex comparisons. Pair emitted BibTeX citations with OokCite MCP for DOI auditing and manuscript bibliography formatting."
+            "instructions": "Use rsx tools to inspect RAD-seq popmaps and marker depth tables, validate TOML run profiles, and run bounded-memory frequency, depth, distribution, significance, Bayesian triage, streaming PCA, X/Z dosage, stratified CMH, PC-adjusted Rao association, sex-system/swap detection (sexcheck), genomic SDR sliding-window scanning (windows), Hamming-1 gametolog SNP clustering (alleles), the kind of each sex-linked marker from the reads of its other versions (classify), and popmap-free LD sex-cluster discovery (discover). Always specify groups explicitly (e.g. [\"M\", \"F\"]) for byte-compatible RADSex comparisons. Pair emitted BibTeX citations with OokCite MCP for DOI auditing and manuscript bibliography formatting."
         }),
     )
 }
 
+/// A setting as JSON. A number that people write as 0.1 stays 0.1 and does not become the nearest
+/// `f32`, 0.10000000149011612.
+fn decimal(value: f32) -> Value {
+    let shortest = value.to_string().parse::<f64>();
+    Value::from(shortest.unwrap_or_else(|_| f64::from(value)))
+}
+
+/// The tools and their parameters. A `default` in a schema is also what a call without the
+/// parameter gets, see [`with_defaults`].
 fn tool_definitions() -> Value {
     json!([
         {
@@ -253,7 +264,7 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "markers_table": { "type": "string", "description": "Input marker depth table TSV" },
                     "output_file": { "type": "string", "description": "Output frequency TSV path" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1, "description": "Minimum depth threshold (default: 1)" }
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH, "description": "Minimum depth threshold" }
                 },
                 "required": ["markers_table", "output_file"]
             }
@@ -268,7 +279,7 @@ fn tool_definitions() -> Value {
                     "markers_table": { "type": "string", "description": "Input marker depth table TSV" },
                     "popmap": { "type": "string", "description": "Population map TSV" },
                     "output_file": { "type": "string", "description": "Output depth summary TSV path" },
-                    "min_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.75, "description": "Minimum fraction of individuals carrying a marker (default: 0.75)" }
+                    "min_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": decimal(defaults::depth::MIN_FREQUENCY), "description": "Minimum fraction of individuals carrying a marker" }
                 },
                 "required": ["markers_table", "popmap", "output_file"]
             }
@@ -283,7 +294,7 @@ fn tool_definitions() -> Value {
                     "markers_table": { "type": "string", "description": "Input marker depth table TSV" },
                     "popmap": { "type": "string", "description": "Population map TSV" },
                     "output_file": { "type": "string", "description": "Output distribution TSV path" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
                     "groups": {
                         "type": "array",
                         "items": { "type": "string" },
@@ -291,9 +302,9 @@ fn tool_definitions() -> Value {
                         "maxItems": 2,
                         "description": "Optional two-element group pair, e.g. [\"M\", \"F\"]"
                     },
-                    "signif_threshold": { "type": "number", "default": 0.05 },
-                    "correction": { "type": "string", "enum": ["bonferroni", "fdr", "none"], "default": "bonferroni" },
-                    "test": { "type": "string", "enum": ["chisq", "fisher", "gtest"], "default": "chisq" },
+                    "signif_threshold": { "type": "number", "default": decimal(defaults::SIGNIF_THRESHOLD) },
+                    "correction": { "type": "string", "enum": ["bonferroni", "fdr", "none"], "default": defaults::CORRECTION.as_str() },
+                    "test": { "type": "string", "enum": ["chisq", "fisher", "gtest"], "default": defaults::TEST_METHOD.as_str() },
                     "bayes": { "type": "boolean", "default": false }
                 },
                 "required": ["markers_table", "popmap", "output_file"]
@@ -309,16 +320,16 @@ fn tool_definitions() -> Value {
                     "markers_table": { "type": "string", "description": "Input marker depth table TSV" },
                     "popmap": { "type": "string", "description": "Population map TSV" },
                     "output_file": { "type": "string", "description": "Output TSV or FASTA path" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
                     "groups": {
                         "type": "array",
                         "items": { "type": "string" },
                         "minItems": 2,
                         "maxItems": 2
                     },
-                    "signif_threshold": { "type": "number", "default": 0.05 },
-                    "correction": { "type": "string", "enum": ["bonferroni", "fdr", "none"], "default": "bonferroni" },
-                    "test": { "type": "string", "enum": ["chisq", "fisher", "gtest"], "default": "chisq" },
+                    "signif_threshold": { "type": "number", "default": decimal(defaults::SIGNIF_THRESHOLD) },
+                    "correction": { "type": "string", "enum": ["bonferroni", "fdr", "none"], "default": defaults::CORRECTION.as_str() },
+                    "test": { "type": "string", "enum": ["chisq", "fisher", "gtest"], "default": defaults::TEST_METHOD.as_str() },
                     "output_fasta": { "type": "boolean", "default": false },
                     "bayes": { "type": "boolean", "default": false }
                 },
@@ -335,16 +346,16 @@ fn tool_definitions() -> Value {
                     "markers_table": { "type": "string", "description": "Input marker depth table TSV" },
                     "popmap": { "type": "string", "description": "Population map TSV" },
                     "output_file": { "type": "string", "description": "Output triage TSV path" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
                     "groups": {
                         "type": "array",
                         "items": { "type": "string" },
                         "minItems": 2,
                         "maxItems": 2
                     },
-                    "signif_threshold": { "type": "number", "default": 0.05 },
-                    "posterior_threshold": { "type": "number", "default": 0.9 },
-                    "bayes_factor_threshold": { "type": "number", "default": 10.0 }
+                    "signif_threshold": { "type": "number", "default": decimal(defaults::SIGNIF_THRESHOLD) },
+                    "posterior_threshold": { "type": "number", "default": defaults::POSTERIOR_THRESHOLD },
+                    "bayes_factor_threshold": { "type": "number", "default": defaults::triage::BAYES_FACTOR_THRESHOLD }
                 },
                 "required": ["markers_table", "popmap", "output_file"]
             }
@@ -358,7 +369,7 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "markers_table": { "type": "string", "description": "Input marker depth table TSV" },
                     "output_dir": { "type": "string", "description": "Output directory for eigenvalues.tsv, loadings.tsv, sample_scores.tsv, summary.txt" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
                     "components": { "type": "integer", "minimum": 1, "description": "Optional number of leading PCs to write" }
                 },
                 "required": ["markers_table", "output_dir"]
@@ -374,10 +385,10 @@ fn tool_definitions() -> Value {
                     "markers_table": { "type": "string" },
                     "popmap": { "type": "string" },
                     "output_file": { "type": "string" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
-                    "min_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.5 },
-                    "q_threshold": { "type": "number", "default": 0.05 },
-                    "min_abs_log2fc": { "type": "number", "default": 0.5 },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
+                    "min_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": decimal(defaults::dosage::MIN_FREQUENCY) },
+                    "q_threshold": { "type": "number", "default": defaults::Q_THRESHOLD },
+                    "min_abs_log2fc": { "type": "number", "default": defaults::dosage::MIN_ABS_LOG2FC },
                     "emit_all": { "type": "boolean", "default": false },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
                 },
@@ -395,9 +406,10 @@ fn tool_definitions() -> Value {
                     "popmap": { "type": "string" },
                     "strata": { "type": "string", "description": "Optional two-column individual<TAB>stratum TSV" },
                     "output_file": { "type": "string" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
-                    "q_threshold": { "type": "number", "default": 0.05 },
-                    "heterogeneity_threshold": { "type": "number", "default": 0.05 },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
+                    "q_threshold": { "type": "number", "default": defaults::Q_THRESHOLD },
+                    "heterogeneity_threshold": { "type": "number", "default": defaults::cmh::HETEROGENEITY_THRESHOLD },
+                    "no_continuity": { "type": "boolean", "default": false, "description": "Leave out the Yates continuity correction" },
                     "emit_all": { "type": "boolean", "default": false },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
                 },
@@ -416,10 +428,12 @@ fn tool_definitions() -> Value {
                     "strata": { "type": "string", "description": "Optional two-column individual<TAB>stratum TSV" },
                     "output_file": { "type": "string" },
                     "carriers_file": { "type": "string", "description": "Optional TSV with the probability of carriage of each individual" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
-                    "threshold": { "type": "number", "default": 0.05 },
-                    "screen": { "type": "number", "default": 0.1 },
-                    "max_axes": { "type": "integer", "minimum": 0, "default": 10 },
+                    "exposure_file": { "type": "string", "description": "Optional TSV with the size factor and the axes of each individual" },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
+                    "threshold": { "type": "number", "default": defaults::carriage::THRESHOLD },
+                    "screen": { "type": "number", "default": defaults::carriage::SCREEN },
+                    "max_axes": { "type": "integer", "minimum": 0, "default": defaults::carriage::MAX_AXES },
+                    "panel_size": { "type": "integer", "minimum": 0, "default": defaults::carriage::PANEL_SIZE, "description": "Most markers from which the exposure is learned" },
                     "tested_only": { "type": "boolean", "default": false, "description": "Leave out the individuals of neither group, who help to tell a lost marker from a missing one" },
                     "emit_all": { "type": "boolean", "default": false },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
@@ -438,10 +452,10 @@ fn tool_definitions() -> Value {
                     "popmap": { "type": "string" },
                     "output_file": { "type": "string" },
                     "covariates": { "type": "string", "description": "Optional external covariates TSV" },
-                    "n_pcs": { "type": "integer", "minimum": 0, "default": 3 },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
+                    "n_pcs": { "type": "integer", "minimum": 0, "default": defaults::assoc::N_PCS },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
                     "use_depth": { "type": "boolean", "default": false },
-                    "q_threshold": { "type": "number", "default": 0.05 },
+                    "q_threshold": { "type": "number", "default": defaults::Q_THRESHOLD },
                     "emit_all": { "type": "boolean", "default": false },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
                 },
@@ -450,16 +464,18 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "rsx_run_sexcheck",
-            "title": "Infer XY/ZW/ESD System & Flag Sex-Reversed Samples",
-            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer XY/ZW/undifferentiated sex determination and flag mislabelled or sex-reversed individuals.",
+            "title": "Infer XY/ZW System & Flag Sex-Reversed Samples",
+            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer an XY or ZW system, or undifferentiated when too few markers follow the groups, and flag mislabelled or sex-reversed individuals. Individuals with too few reads for a decision come out as ambiguous (One_Copy_Rate).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "markers_table": { "type": "string" },
                     "popmap": { "type": "string" },
                     "output_file": { "type": "string" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
-                    "posterior_threshold": { "type": "number", "default": 0.9 },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
+                    "posterior_threshold": { "type": "number", "default": defaults::POSTERIOR_THRESHOLD },
+                    "linked_probability": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 1.0, "default": defaults::sexcheck::LINKED_PREVALENCE, "description": "Expected prevalence of sex-linked markers in the heterogametic group" },
+                    "min_informative": { "type": "integer", "minimum": 0, "default": defaults::sexcheck::MIN_INFORMATIVE_MARKERS, "description": "Minimum informative markers required for sex assignment calls" },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
                 },
                 "required": ["markers_table", "popmap", "output_file"]
@@ -474,10 +490,11 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "mapped_table": { "type": "string", "description": "Input TSV from `rsx map`" },
                     "output_file": { "type": "string" },
-                    "window_size": { "type": "integer", "minimum": 1, "default": 100000 },
-                    "step_size": { "type": "integer", "minimum": 1, "default": 25000 },
-                    "min_markers": { "type": "integer", "minimum": 1, "default": 3 },
-                    "q_threshold": { "type": "number", "default": 0.05 }
+                    "window_size": { "type": "integer", "minimum": 1, "default": defaults::windows::WINDOW_SIZE },
+                    "step_size": { "type": "integer", "minimum": 1, "default": defaults::windows::STEP_SIZE },
+                    "min_markers": { "type": "integer", "minimum": 1, "default": defaults::windows::MIN_MARKERS },
+                    "kadane_baseline": { "type": "number", "default": defaults::windows::KADANE_BASELINE, "description": "Baseline -log10(p) subtracted per marker during Kadane peak SDR detection" },
+                    "q_threshold": { "type": "number", "default": defaults::Q_THRESHOLD }
                 },
                 "required": ["mapped_table", "output_file"]
             }
@@ -492,11 +509,41 @@ fn tool_definitions() -> Value {
                     "markers_table": { "type": "string" },
                     "popmap": { "type": "string" },
                     "output_file": { "type": "string" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
-                    "min_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.1 },
-                    "q_threshold": { "type": "number", "default": 0.05 },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
+                    "min_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": decimal(defaults::alleles::MIN_FREQUENCY) },
+                    "q_threshold": { "type": "number", "default": defaults::Q_THRESHOLD },
+                    "max_bucket_size": { "type": "integer", "minimum": 0, "default": defaults::alleles::MAX_BUCKET_SIZE, "description": "Maximum half-key bucket size (guards against low-complexity repeats)" },
                     "emit_all": { "type": "boolean", "default": false },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
+                },
+                "required": ["markers_table", "popmap", "output_file"]
+            }
+        },
+        {
+            "name": "rsx_run_classify",
+            "title": "Tell the Kind of Each Sex-Linked Marker",
+            "description": "Run `rsx classify` to tell what kind of marker each sex-linked tag is: a tag of Y or W at whose place X or Z gives no reads (YW-only), the Y or W version of a sequence that X or Z has too (YW-version), such a version with further copies elsewhere (YW-repeat), or a version that some X or Z carry as well (XZ-shared). Compares the reads of the tag with those of its other versions in the depth table, without a genome, and writes a posterior probability for every kind.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "markers_table": { "type": "string", "description": "Marker depth table TSV with all tags, as `rsx process` writes it" },
+                    "popmap": { "type": "string", "description": "Population map TSV, with the stratum in an optional third column" },
+                    "output_file": { "type": "string" },
+                    "markers": { "type": "string", "description": "Optional table with the ids of the markers to classify, e.g. from `rsx signif`; without it the association test chooses them" },
+                    "strata": { "type": "string", "description": "Two-column individual<TAB>stratum TSV. Give strata (here or in the third column of the popmap) when individuals come from several populations; without them the probabilities are too high" },
+                    "sexcheck": { "type": "string", "description": "Optional output of `rsx sexcheck`; its posterior replaces the reported group of each individual" },
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH, "description": "Minimum depth in the association test; the classification uses every read" },
+                    "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
+                    "heterogametic": { "type": "string", "description": "Group with two different sex chromosomes (M for XY, F for ZW); default: the group in which most markers are more common" },
+                    "signif_threshold": { "type": "number", "default": decimal(defaults::SIGNIF_THRESHOLD) },
+                    "correction": { "type": "string", "enum": ["bonferroni", "none"], "default": defaults::CORRECTION.as_str() },
+                    "test": { "type": "string", "enum": ["chisq", "fisher", "gtest"], "default": defaults::TEST_METHOD.as_str() },
+                    "max_differences": { "type": "integer", "minimum": 0, "maximum": 20, "default": defaults::classify::MAX_DIFFERENCES, "description": "Most substitutions between two versions of a sequence" },
+                    "max_gap": { "type": "integer", "minimum": 0, "maximum": 100, "default": defaults::classify::MAX_GAP, "description": "Longest gap between two versions in bases" },
+                    "label_error": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 0.5, "default": defaults::classify::LABEL_ERROR, "description": "Probability that a reported group is wrong; it must not be smaller than the true share" },
+                    "sexcheck_error": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 0.5, "default": defaults::classify::SEXCHECK_ERROR, "description": "Probability that the group of an individual in the `sexcheck` table is wrong; replaces label_error for these individuals" },
+                    "prior_probability": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 1.0, "default": defaults::classify::LINKAGE_PRIOR, "description": "Prior probability that a marker is sex-linked" },
+                    "min_posterior": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": defaults::classify::MIN_POSTERIOR, "description": "Posterior probability at which a kind is named" }
                 },
                 "required": ["markers_table", "popmap", "output_file"]
             }
@@ -511,9 +558,12 @@ fn tool_definitions() -> Value {
                     "markers_table": { "type": "string" },
                     "output_file": { "type": "string" },
                     "markers_out": { "type": "string", "description": "Optional output TSV for discovered cluster markers" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": 1 },
-                    "min_phi": { "type": "number", "default": 0.6 },
-                    "min_cluster_size": { "type": "integer", "minimum": 2, "default": 5 }
+                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
+                    "min_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": decimal(defaults::discover::MIN_FREQUENCY), "description": "Minimum individual presence fraction for candidate markers" },
+                    "max_frequency": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": decimal(defaults::discover::MAX_FREQUENCY), "description": "Maximum individual presence fraction for candidate markers" },
+                    "min_phi": { "type": "number", "default": defaults::discover::MIN_PHI },
+                    "min_cluster_size": { "type": "integer", "minimum": 2, "default": defaults::discover::MIN_CLUSTER_SIZE },
+                    "max_candidates": { "type": "integer", "minimum": 0, "default": defaults::discover::MAX_CANDIDATES, "description": "Maximum intermediate-frequency candidates evaluated for pairwise LD" }
                 },
                 "required": ["markers_table", "output_file"]
             }
@@ -521,39 +571,73 @@ fn tool_definitions() -> Value {
     ])
 }
 
-fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+/// The arguments of a call, and for each one that is missing or null the default that the schema of
+/// the tool announces. So a tool cannot run with other values than it states.
+fn with_defaults(tool: &str, args: Option<&Value>) -> Value {
+    let mut filled = args.and_then(Value::as_object).cloned().unwrap_or_default();
+    let definitions = tool_definitions();
+    let properties = definitions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|definition| definition["name"] == tool)
+        .and_then(|definition| definition["inputSchema"]["properties"].as_object());
+    for (key, property) in properties.into_iter().flatten() {
+        if let Some(default) = property.get("default")
+            && filled.get(key).is_none_or(Value::is_null)
+        {
+            filled.insert(key.clone(), default.clone());
+        }
+    }
+    Value::Object(filled)
+}
+
+fn arg_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| format!("missing or empty required string argument '{key}'"))
 }
 
-fn opt_u16(args: &Value, key: &str, default: u16) -> Result<u16, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => v
-            .as_u64()
-            .and_then(|n| u16::try_from(n).ok())
-            .ok_or_else(|| format!("'{key}' must be an integer in 0..=65535")),
-    }
+fn arg_u16(args: &Value, key: &str) -> Result<u16, String> {
+    args.get(key)
+        .and_then(Value::as_u64)
+        .and_then(|n| u16::try_from(n).ok())
+        .ok_or_else(|| format!("'{key}' must be an integer in 0..=65535"))
 }
 
-fn opt_f64(args: &Value, key: &str, default: f64) -> Result<f64, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => v
-            .as_f64()
-            .ok_or_else(|| format!("'{key}' must be a finite number")),
-    }
+fn arg_u64(args: &Value, key: &str) -> Result<u64, String> {
+    args.get(key)
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("'{key}' must be a non-negative integer"))
 }
 
-fn opt_bool(args: &Value, key: &str, default: bool) -> Result<bool, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => v
-            .as_bool()
-            .ok_or_else(|| format!("'{key}' must be a boolean")),
-    }
+fn arg_usize(args: &Value, key: &str) -> Result<usize, String> {
+    usize::try_from(arg_u64(args, key)?).map_err(|_| format!("'{key}' is too large"))
+}
+
+fn arg_f64(args: &Value, key: &str) -> Result<f64, String> {
+    args.get(key)
+        .and_then(Value::as_f64)
+        .ok_or_else(|| format!("'{key}' must be a finite number"))
+}
+
+fn arg_f32(args: &Value, key: &str) -> Result<f32, String> {
+    Ok(arg_f64(args, key)? as f32)
+}
+
+fn arg_bool(args: &Value, key: &str) -> Result<bool, String> {
+    args.get(key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| format!("'{key}' must be a boolean"))
+}
+
+fn arg_correction(args: &Value) -> Result<CorrectionMethod, String> {
+    CorrectionMethod::parse_str(arg_str(args, "correction")?)
+}
+
+fn arg_test(args: &Value) -> Result<TestMethod, String> {
+    TestMethod::parse_str(arg_str(args, "test")?)
 }
 
 fn opt_groups(args: &Value) -> Result<(String, String), String> {
@@ -593,10 +677,7 @@ fn handle_tool_call(id: Value, params: &Value) -> Value {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return jsonrpc_error(id, JSONRPC_INVALID_PARAMS, "missing tool 'name'");
     };
-    let args = params
-        .get("arguments")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+    let args = with_defaults(name, params.get("arguments"));
 
     let outcome: Result<String, String> = match name {
         "rsx_version" => call_version(),
@@ -616,6 +697,7 @@ fn handle_tool_call(id: Value, params: &Value) -> Value {
         "rsx_run_sexcheck" => call_run_sexcheck(&args),
         "rsx_run_windows" => call_run_windows(&args),
         "rsx_run_alleles" => call_run_alleles(&args),
+        "rsx_run_classify" => call_run_classify(&args),
         "rsx_run_discover" => call_run_discover(&args),
         unknown => {
             return jsonrpc_error(
@@ -652,7 +734,7 @@ fn call_version() -> Result<String, String> {
 }
 
 fn call_inspect_popmap(args: &Value) -> Result<String, String> {
-    let path = req_str(args, "popmap")?;
+    let path = arg_str(args, "popmap")?;
     let popmap = Popmap::from_file(Path::new(path)).map_err(|e| e.to_string())?;
     let group_counts: BTreeMap<String, u32> = popmap
         .group_counts
@@ -675,7 +757,7 @@ fn call_inspect_popmap(args: &Value) -> Result<String, String> {
 }
 
 fn call_inspect_markers_header(args: &Value) -> Result<String, String> {
-    let path = req_str(args, "markers_table")?;
+    let path = arg_str(args, "markers_table")?;
     let metadata = fs::metadata(path).map_err(|e| format!("cannot stat {path}: {e}"))?;
     let file = File::open(path).map_err(|e| format!("cannot open {path}: {e}"))?;
     let mut reader = BufReader::new(file);
@@ -755,9 +837,9 @@ fn call_validate_profile(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_freq(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
-    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let min_depth = arg_u16(args, "min_depth")?;
 
     commands::freq::run(&commands::freq::FreqParams {
         markers_table_path: markers_table,
@@ -774,10 +856,10 @@ fn call_run_freq(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_depth(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let popmap = req_str(args, "popmap")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
-    let min_frequency = opt_f64(args, "min_frequency", 0.75)? as f32;
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let popmap = arg_str(args, "popmap")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let min_frequency = arg_f32(args, "min_frequency")?;
 
     commands::depth::run(&commands::depth::DepthParams {
         markers_table_path: markers_table,
@@ -796,21 +878,15 @@ fn call_run_depth(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_distrib(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let popmap = req_str(args, "popmap")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
-    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let popmap = arg_str(args, "popmap")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let min_depth = arg_u16(args, "min_depth")?;
     let (group1, group2) = opt_groups(args)?;
-    let signif_threshold = opt_f64(args, "signif_threshold", 0.05)? as f32;
-    let corr_str = args
-        .get("correction")
-        .and_then(Value::as_str)
-        .unwrap_or("bonferroni");
-    let test_str = args.get("test").and_then(Value::as_str).unwrap_or("chisq");
-    let output_bayes = opt_bool(args, "bayes", false)?;
-
-    let correction = CorrectionMethod::parse_str(corr_str).map_err(|e| e.to_string())?;
-    let test_method = TestMethod::parse_str(test_str).map_err(|e| e.to_string())?;
+    let signif_threshold = arg_f32(args, "signif_threshold")?;
+    let correction = arg_correction(args)?;
+    let test_method = arg_test(args)?;
+    let output_bayes = arg_bool(args, "bayes")?;
 
     commands::distrib::run(&commands::distrib::DistribParams {
         markers_table_path: markers_table,
@@ -841,22 +917,16 @@ fn call_run_distrib(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_signif(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let popmap = req_str(args, "popmap")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
-    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let popmap = arg_str(args, "popmap")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let min_depth = arg_u16(args, "min_depth")?;
     let (group1, group2) = opt_groups(args)?;
-    let signif_threshold = opt_f64(args, "signif_threshold", 0.05)? as f32;
-    let corr_str = args
-        .get("correction")
-        .and_then(Value::as_str)
-        .unwrap_or("bonferroni");
-    let test_str = args.get("test").and_then(Value::as_str).unwrap_or("chisq");
-    let output_fasta = opt_bool(args, "output_fasta", false)?;
-    let output_bayes = opt_bool(args, "bayes", false)?;
-
-    let correction = CorrectionMethod::parse_str(corr_str).map_err(|e| e.to_string())?;
-    let test_method = TestMethod::parse_str(test_str).map_err(|e| e.to_string())?;
+    let signif_threshold = arg_f32(args, "signif_threshold")?;
+    let correction = arg_correction(args)?;
+    let test_method = arg_test(args)?;
+    let output_fasta = arg_bool(args, "output_fasta")?;
+    let output_bayes = arg_bool(args, "bayes")?;
 
     commands::signif::run_with_backend(
         &commands::signif::SignifParams {
@@ -891,14 +961,14 @@ fn call_run_signif(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_triage(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let popmap = req_str(args, "popmap")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
-    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let popmap = arg_str(args, "popmap")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let min_depth = arg_u16(args, "min_depth")?;
     let (group1, group2) = opt_groups(args)?;
-    let signif_threshold = opt_f64(args, "signif_threshold", 0.05)? as f32;
-    let posterior_threshold = opt_f64(args, "posterior_threshold", 0.9)?;
-    let bayes_factor_threshold = opt_f64(args, "bayes_factor_threshold", 10.0)?;
+    let signif_threshold = arg_f32(args, "signif_threshold")?;
+    let posterior_threshold = arg_f64(args, "posterior_threshold")?;
+    let bayes_factor_threshold = arg_f64(args, "bayes_factor_threshold")?;
 
     commands::triage::run(&commands::triage::TriageParams {
         markers_table_path: markers_table,
@@ -963,9 +1033,9 @@ fn call_run_triage(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_pca(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let output_dir = req_str(args, "output_dir")?.to_string();
-    let min_depth = opt_u16(args, "min_depth", 1)?;
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let output_dir = arg_str(args, "output_dir")?.to_string();
+    let min_depth = arg_u16(args, "min_depth")?;
     let n_components = match args.get("components") {
         None | Some(Value::Null) => None,
         Some(v) => Some(
@@ -994,25 +1064,6 @@ fn call_run_pca(args: &Value) -> Result<String, String> {
     ))
 }
 
-fn opt_usize(args: &Value, key: &str, default: usize) -> Result<usize, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => v
-            .as_u64()
-            .map(|n| n as usize)
-            .ok_or_else(|| format!("'{key}' must be a non-negative integer")),
-    }
-}
-
-fn opt_u64(args: &Value, key: &str, default: u64) -> Result<u64, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => v
-            .as_u64()
-            .ok_or_else(|| format!("'{key}' must be a non-negative integer")),
-    }
-}
-
 fn opt_str_option(args: &Value, key: &str) -> Option<String> {
     args.get(key)
         .and_then(Value::as_str)
@@ -1021,14 +1072,14 @@ fn opt_str_option(args: &Value, key: &str) -> Option<String> {
 }
 
 fn call_run_dosage(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let popmap = req_str(args, "popmap")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
-    let min_depth = opt_u16(args, "min_depth", 1)?;
-    let min_frequency = opt_f64(args, "min_frequency", 0.5)? as f32;
-    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
-    let min_abs_log2fc = opt_f64(args, "min_abs_log2fc", 0.5)?;
-    let emit_all = opt_bool(args, "emit_all", false)?;
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let popmap = arg_str(args, "popmap")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let min_depth = arg_u16(args, "min_depth")?;
+    let min_frequency = arg_f32(args, "min_frequency")?;
+    let q_threshold = arg_f64(args, "q_threshold")?;
+    let min_abs_log2fc = arg_f64(args, "min_abs_log2fc")?;
+    let emit_all = arg_bool(args, "emit_all")?;
     let (group1, group2) = opt_groups(args)?;
 
     commands::dosage::run(&commands::dosage::DosageParams {
@@ -1053,14 +1104,14 @@ fn call_run_dosage(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_cmh(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let popmap = req_str(args, "popmap")?.to_string();
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let popmap = arg_str(args, "popmap")?.to_string();
     let strata = opt_str_option(args, "strata");
-    let output_file = req_str(args, "output_file")?.to_string();
-    let min_depth = opt_u16(args, "min_depth", 1)?;
-    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
-    let heterogeneity_threshold = opt_f64(args, "heterogeneity_threshold", 0.05)?;
-    let emit_all = opt_bool(args, "emit_all", false)?;
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let min_depth = arg_u16(args, "min_depth")?;
+    let q_threshold = arg_f64(args, "q_threshold")?;
+    let heterogeneity_threshold = arg_f64(args, "heterogeneity_threshold")?;
+    let emit_all = arg_bool(args, "emit_all")?;
     let (group1, group2) = opt_groups(args)?;
 
     commands::cmh::run(&commands::cmh::CmhParams {
@@ -1071,7 +1122,7 @@ fn call_run_cmh(args: &Value) -> Result<String, String> {
         min_depth,
         q_threshold,
         heterogeneity_threshold,
-        continuity_correction: true,
+        continuity_correction: !arg_bool(args, "no_continuity")?,
         emit_all,
         group1,
         group2,
@@ -1086,24 +1137,24 @@ fn call_run_cmh(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_carriage(args: &Value) -> Result<String, String> {
-    let output_file = req_str(args, "output_file")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
     let (group1, group2) = opt_groups(args)?;
     commands::carriage::run(&commands::carriage::CarriageParams {
-        markers_table_path: req_str(args, "markers_table")?.to_string(),
-        popmap_file_path: req_str(args, "popmap")?.to_string(),
+        markers_table_path: arg_str(args, "markers_table")?.to_string(),
+        popmap_file_path: arg_str(args, "popmap")?.to_string(),
         strata_file_path: opt_str_option(args, "strata"),
         output_file_path: output_file.clone(),
         carriers_file_path: opt_str_option(args, "carriers_file"),
-        exposure_file_path: None,
-        min_depth: opt_u16(args, "min_depth", 1)?,
-        threshold: opt_f64(args, "threshold", 0.05)?,
-        screen: opt_f64(args, "screen", 0.1)?,
+        exposure_file_path: opt_str_option(args, "exposure_file"),
+        min_depth: arg_u16(args, "min_depth")?,
+        threshold: arg_f64(args, "threshold")?,
+        screen: arg_f64(args, "screen")?,
         exposure: rsx_core::exposure::ExposureOptions {
-            max_axes: usize::from(opt_u16(args, "max_axes", 10)?),
-            ..Default::default()
+            max_axes: arg_usize(args, "max_axes")?,
+            panel_size: arg_usize(args, "panel_size")?,
         },
-        tested_only: opt_bool(args, "tested_only", false)?,
-        emit_all: opt_bool(args, "emit_all", false)?,
+        tested_only: arg_bool(args, "tested_only")?,
+        emit_all: arg_bool(args, "emit_all")?,
         group1,
         group2,
     })
@@ -1117,15 +1168,15 @@ fn call_run_carriage(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_assoc(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let popmap = req_str(args, "popmap")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let popmap = arg_str(args, "popmap")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
     let covariates = opt_str_option(args, "covariates");
-    let n_pcs = opt_usize(args, "n_pcs", 3)?;
-    let min_depth = opt_u16(args, "min_depth", 1)?;
-    let use_depth = opt_bool(args, "use_depth", false)?;
-    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
-    let emit_all = opt_bool(args, "emit_all", false)?;
+    let n_pcs = arg_usize(args, "n_pcs")?;
+    let min_depth = arg_u16(args, "min_depth")?;
+    let use_depth = arg_bool(args, "use_depth")?;
+    let q_threshold = arg_f64(args, "q_threshold")?;
+    let emit_all = arg_bool(args, "emit_all")?;
     let (group1, group2) = opt_groups(args)?;
 
     commands::assoc::run(&commands::assoc::AssocParams {
@@ -1151,11 +1202,11 @@ fn call_run_assoc(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_sexcheck(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let popmap = req_str(args, "popmap")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
-    let min_depth = opt_u16(args, "min_depth", 1)?;
-    let posterior_threshold = opt_f64(args, "posterior_threshold", 0.9)?;
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let popmap = arg_str(args, "popmap")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let min_depth = arg_u16(args, "min_depth")?;
+    let posterior_threshold = arg_f64(args, "posterior_threshold")?;
     let (group1, group2) = opt_groups(args)?;
 
     let summary = commands::sexcheck::run(&commands::sexcheck::SexCheckParams {
@@ -1164,8 +1215,8 @@ fn call_run_sexcheck(args: &Value) -> Result<String, String> {
         output_file_path: output_file.clone(),
         min_depth,
         posterior_threshold,
-        linked_prevalence: 0.9,
-        min_informative_markers: 5,
+        linked_prevalence: arg_f64(args, "linked_probability")?,
+        min_informative_markers: arg_u64(args, "min_informative")?,
         group1,
         group2,
     })
@@ -1180,12 +1231,12 @@ fn call_run_sexcheck(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_windows(args: &Value) -> Result<String, String> {
-    let mapped_table = req_str(args, "mapped_table")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
-    let window_size = opt_u64(args, "window_size", 100_000)?;
-    let step_size = opt_u64(args, "step_size", 25_000)?;
-    let min_markers = opt_usize(args, "min_markers", 3)?;
-    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
+    let mapped_table = arg_str(args, "mapped_table")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let window_size = arg_u64(args, "window_size")?;
+    let step_size = arg_u64(args, "step_size")?;
+    let min_markers = arg_usize(args, "min_markers")?;
+    let q_threshold = arg_f64(args, "q_threshold")?;
 
     let peaks = commands::windows::run(&commands::windows::WindowsParams {
         mapped_table_path: mapped_table,
@@ -1193,7 +1244,7 @@ fn call_run_windows(args: &Value) -> Result<String, String> {
         window_size,
         step_size,
         min_markers,
-        kadane_baseline: 2.0,
+        kadane_baseline: arg_f64(args, "kadane_baseline")?,
         q_threshold,
     })
     .map_err(|e| e.to_string())?;
@@ -1215,13 +1266,13 @@ fn call_run_windows(args: &Value) -> Result<String, String> {
 }
 
 fn call_run_alleles(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let popmap = req_str(args, "popmap")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
-    let min_depth = opt_u16(args, "min_depth", 1)?;
-    let min_frequency = opt_f64(args, "min_frequency", 0.1)? as f32;
-    let q_threshold = opt_f64(args, "q_threshold", 0.05)?;
-    let emit_all = opt_bool(args, "emit_all", false)?;
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let popmap = arg_str(args, "popmap")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
+    let min_depth = arg_u16(args, "min_depth")?;
+    let min_frequency = arg_f32(args, "min_frequency")?;
+    let q_threshold = arg_f64(args, "q_threshold")?;
+    let emit_all = arg_bool(args, "emit_all")?;
     let (group1, group2) = opt_groups(args)?;
 
     commands::alleles::run(&commands::alleles::AllelesParams {
@@ -1231,7 +1282,7 @@ fn call_run_alleles(args: &Value) -> Result<String, String> {
         min_depth,
         min_frequency,
         q_threshold,
-        max_bucket_size: 64,
+        max_bucket_size: arg_usize(args, "max_bucket_size")?,
         emit_all,
         group1,
         group2,
@@ -1245,24 +1296,63 @@ fn call_run_alleles(args: &Value) -> Result<String, String> {
     ))
 }
 
+fn call_run_classify(args: &Value) -> Result<String, String> {
+    let mut params = commands::classify::ClassifyParams::new(
+        arg_str(args, "markers_table")?.to_string(),
+        arg_str(args, "popmap")?.to_string(),
+        arg_str(args, "output_file")?.to_string(),
+    );
+    params.markers_file_path = opt_str_option(args, "markers");
+    params.strata_file_path = opt_str_option(args, "strata");
+    params.sexcheck_file_path = opt_str_option(args, "sexcheck");
+    params.heterogametic = opt_str_option(args, "heterogametic").unwrap_or_default();
+    (params.group1, params.group2) = opt_groups(args)?;
+    params.min_depth = arg_u16(args, "min_depth")?;
+    params.signif_threshold = arg_f32(args, "signif_threshold")?;
+    params.correction = arg_correction(args)?;
+    params.test_method = arg_test(args)?;
+    let limit =
+        |key: &str| u32::try_from(arg_u64(args, key)?).map_err(|_| format!("'{key}' is too large"));
+    params.limits = VersionLimits::up_to(limit("max_differences")?, limit("max_gap")?);
+    params.label_error = arg_f64(args, "label_error")?;
+    params.sexcheck_error = arg_f64(args, "sexcheck_error")?;
+    params.priors.linked = arg_f64(args, "prior_probability")?;
+    params.min_posterior = arg_f64(args, "min_posterior")?;
+
+    let summary = commands::classify::run(&params).map_err(|e| e.to_string())?;
+
+    let (total, preview) = preview_file(&params.output_file_path, 25)?;
+    let cite = rsx_core::citations::for_methods(
+        "classify",
+        Some(params.test_method),
+        Some(params.correction),
+        false,
+    )
+    .format_notice();
+    Ok(format!(
+        "Wrote the kind of each marker ({total} lines) to {}.\nFound {summary}.\n\n{preview}\n\n{cite}",
+        params.output_file_path
+    ))
+}
+
 fn call_run_discover(args: &Value) -> Result<String, String> {
-    let markers_table = req_str(args, "markers_table")?.to_string();
-    let output_file = req_str(args, "output_file")?.to_string();
+    let markers_table = arg_str(args, "markers_table")?.to_string();
+    let output_file = arg_str(args, "output_file")?.to_string();
     let markers_out = opt_str_option(args, "markers_out");
-    let min_depth = opt_u16(args, "min_depth", 1)?;
-    let min_phi = opt_f64(args, "min_phi", 0.6)?;
-    let min_cluster_size = opt_usize(args, "min_cluster_size", 5)?;
+    let min_depth = arg_u16(args, "min_depth")?;
+    let min_phi = arg_f64(args, "min_phi")?;
+    let min_cluster_size = arg_usize(args, "min_cluster_size")?;
 
     let summary = commands::discover::run(&commands::discover::DiscoverParams {
         markers_table_path: markers_table,
         output_file_path: output_file.clone(),
         markers_output_path: markers_out,
         min_depth,
-        min_frequency: 0.25,
-        max_frequency: 0.75,
+        min_frequency: arg_f32(args, "min_frequency")?,
+        max_frequency: arg_f32(args, "max_frequency")?,
         min_phi,
         min_cluster_size,
-        max_candidates: 20_000,
+        max_candidates: arg_usize(args, "max_candidates")?,
     })
     .map_err(|e| e.to_string())?;
 
@@ -1321,7 +1411,7 @@ fn handle_resource_read(id: Value, params: &Value) -> Value {
             "# rsx-rs v{}\n\n\
 High-performance bounded-memory streaming Rust toolkit for RAD-seq sex determination.\n\n\
 - **RADSex-compatible commands**: `process`, `distrib`, `signif`, `freq`, `depth`, `map`, `subset`.\n\
-- **Extensions**: Bayesian candidate `triage`, external-sort `merge`, streaming exact-Gram `pca` (with broken-stick dimensionality diagnostics), X/Z 2:1 `dosage`, stratified `cmh`, exposure-aware `carriage`, PC-adjusted Rao `assoc`, EM sex-system & swap `sexcheck`, genomic SDR `windows` (ACAT/Fisher/Kadane), Hamming-1 gametolog `alleles`, popmap-free LD `discover`, strict TOML `--profile` reproducibility archives, and stdio `mcp` server.\n\
+- **Extensions**: Bayesian candidate `triage`, external-sort `merge`, streaming exact-Gram `pca` (with broken-stick dimensionality diagnostics), X/Z 2:1 `dosage`, stratified `cmh`, exposure-aware `carriage`, PC-adjusted Rao `assoc`, EM sex-system & swap `sexcheck`, genomic SDR `windows` (ACAT/Fisher/Kadane), Hamming-1 gametolog `alleles`, the kind of each sex-linked marker from its other versions with `classify`, popmap-free LD `discover`, strict TOML `--profile` reproducibility archives, and stdio `mcp` server.\n\
 - **Research Stack Integrations**: Method-aware `citations.toml` audited with **OokCite** (`ookcite-mcp`), zero-telemetry adoption metrics via **Meerkat**, and cookieless docs analytics via **Antics**.\n\
 - **Bindings**: Rust (`rsxcore`), Python (`pyrsx` on PyPI), R (`rsxr` in-process `.Call` over `rsx.h`), and C (`rsx.h`).\n\
 - **Docs**: https://rsx.rgoswami.me/\n\
@@ -1346,8 +1436,9 @@ rsx cmh      -t markers.tsv -p popmap.tsv -o cmh.tsv -G M,F -d 5\n\
 rsx carriage -t markers.tsv -p popmap.tsv -o carriage.tsv -G M,F -d 5\n\
 rsx assoc    -t markers.tsv -p popmap.tsv -o assoc.tsv -G M,F --pcs 3 -d 5\n\
 rsx sexcheck -t markers.tsv -p popmap.tsv -o sexcheck.tsv -G M,F -d 5\n\
-rsx windows  -i map.tsv -o windows.tsv -w 100000 -s 25000\n\
+rsx windows  -i map.tsv -o windows.tsv\n\
 rsx alleles  -t markers.tsv -p popmap.tsv -o alleles.tsv -G M,F -d 5\n\
+rsx classify -t markers.tsv -p popmap.tsv -o kinds.tsv -G M,F -d 5\n\
 rsx discover -t markers.tsv -o discover.tsv --markers-out cluster.tsv -d 5\n\
 rsx cite     --all --format bibtex\n\
 rsx mcp\n\
@@ -1399,7 +1490,7 @@ fn prompt_definitions() -> Value {
         {
             "name": "radsex-sex-determination-workflow",
             "title": "End-to-End RAD-seq Sex Determination Workflow",
-            "description": "Guided checklist to inspect inputs, run QC (depth, freq, pca), and discover sex-linked markers with distrib, signif, and triage.",
+            "description": "Guided checklist to inspect inputs, run QC (depth, freq, pca), discover sex-linked markers with distrib, signif, and triage, and tell their kind with classify.",
             "arguments": [
                 {
                     "name": "markers_table",
@@ -1460,7 +1551,8 @@ fn handle_prompt_get(id: Value, params: &Value) -> Value {
 2. Run `rsx_run_depth` and `rsx_run_freq` to check library-size outliers and choose a defensible `min_depth` (typically 5 or 10).\n\
 3. Run `rsx_run_pca` to inspect whether leading PCs reflect population structure or library size (check broken-stick significant PCs in `summary.txt`).\n\
 4. Run `rsx_run_distrib` with `bayes: true` and `rsx_run_triage` to separate strict Bonferroni hits from posterior-supported candidates.\n\
-5. Summarize candidate classes, group penetrance, bias direction, and next biological validation steps."
+5. Run `rsx_run_classify` to tell which markers are sequences that only Y or W has, which are the Y or W version of a sequence that X or Z has too, and which some X or Z carry as well.\n\
+6. Summarize candidate classes, kinds of markers, group penetrance, bias direction, and next biological validation steps."
             )
         }
         "bayesian-triage-interpretation" => {

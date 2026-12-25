@@ -14,10 +14,11 @@ use crate::bitset::GroupMask;
 use crate::compute_backend::{AssociationCounts, PValueBackend, compute_bayes_evidence_batch};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
+use crate::smallest_p::Comparison;
 use crate::source::MarkerStream;
 use crate::stats;
 use crate::stats::Cg;
-use crate::test_method::{TestMethod, compute_p};
+use crate::test_method::{CorrectionMethod, TestMethod, compute_p};
 use std::io::Write;
 use std::path::Path;
 
@@ -321,6 +322,23 @@ fn write_row<W: Write>(output: &mut W, row: &TriageRow) -> std::io::Result<()> {
     )
 }
 
+/// The comparison behind the strict call, which is the Yates test with Bonferroni.
+fn strict_comparison<'a>(
+    groups: &'a GroupConfig,
+    totals: [u32; 2],
+    n_markers: u64,
+    params: &TriageParams,
+) -> Comparison<'a> {
+    Comparison {
+        groups: [&groups.group1, &groups.group2],
+        totals,
+        method: TestMethod::ChiSquared,
+        correction: CorrectionMethod::Bonferroni,
+        level: f64::from(params.signif_threshold),
+        n_markers,
+    }
+}
+
 /// Run the command from the paths in `params`.
 pub fn run(params: &TriageParams) -> Result<(), Box<dyn std::error::Error>> {
     let table_path = Path::new(&params.markers_table_path);
@@ -351,7 +369,7 @@ pub fn run_with_source<S: MarkerStream>(
     let total_g1 = popmap.get_count(&groups.group1);
     let total_g2 = popmap.get_count(&groups.group2);
 
-    let n_markers = source.count_markers()?;
+    let n_markers = source.n_tests(source.count_markers()?);
     let strict_threshold = if n_markers > 0 {
         params.signif_threshold as f64 / n_markers as f64
     } else {
@@ -368,20 +386,24 @@ pub fn run_with_source<S: MarkerStream>(
         mask_g2.count(),
     )?;
 
+    let comparison = strict_comparison(&groups, [total_g1, total_g2], n_markers, params);
+    comparison.warn("triage");
+
     let mut output = std::io::BufWriter::with_capacity(
         1 << 20,
         std::fs::File::create(&params.output_file_path)?,
     );
     writeln!(
         output,
-        "#source:rsx-triage;min_depth:{};signif_threshold:{};posterior_threshold:{};bayes_factor_threshold:{};prior_probability:{};linked_probability:{};n_markers:{}",
+        "#source:rsx-triage;min_depth:{};signif_threshold:{};posterior_threshold:{};bayes_factor_threshold:{};prior_probability:{};linked_probability:{};n_markers:{};smallest_p:{}",
         params.min_depth,
         params.signif_threshold,
         Cg(params.posterior_threshold),
         Cg(params.bayes_factor_threshold),
         Cg(params.bayes_model.linkage_prior),
         Cg(params.bayes_model.linked_prevalence),
-        n_markers
+        n_markers,
+        comparison.smallest_p()
     )?;
     writeln!(
         output,
@@ -660,12 +682,13 @@ pub fn run_to_arrow_with_source<S: MarkerStream>(
         mask_g2.count(),
     )?;
 
-    let n_markers = source.count_markers()?;
+    let n_markers = source.n_tests(source.count_markers()?);
     let corrected_threshold = if n_markers > 0 {
         params.signif_threshold as f64 / n_markers as f64
     } else {
         params.signif_threshold as f64
     };
+    strict_comparison(&groups, [total_g1, total_g2], n_markers, params).warn("triage");
 
     let cap = (n_markers as usize).min(1024);
     let mut id_b = StringBuilder::with_capacity(cap, cap * 16);

@@ -95,7 +95,8 @@ impl Popmap {
         Ok(popmap)
     }
 
-    /// Resolve group1/group2 from the popmap when not specified by the user.
+    /// Resolve group1/group2 from the popmap when not specified by the user. The groups come in
+    /// the order of the popmap, and one name is completed by the other group.
     /// Returns an error message if validation fails.
     pub fn resolve_groups(&self, config: &mut GroupConfig) -> Result<(), String> {
         let n_groups = self.group_counts.len();
@@ -116,13 +117,16 @@ impl Popmap {
             ));
         }
 
-        // Without names there are exactly two groups here, and the popmap gives their order
-        let mut names = self.group_counts.keys();
-        if (config.group1.is_empty() || config.group2.is_empty())
-            && let (Some(group1), Some(group2)) = (names.next(), names.next())
-        {
-            config.group1.clone_from(group1);
-            config.group2.clone_from(group2);
+        // When a name is missing there are exactly two groups here
+        let other_than = |name: &str| {
+            let mut names = self.group_counts.keys();
+            names.find(|group| *group != name).cloned()
+        };
+        if config.group1.is_empty() {
+            config.group1 = other_than(&config.group2).unwrap_or_default();
+        }
+        if config.group2.is_empty() {
+            config.group2 = other_than(&config.group1).unwrap_or_default();
         }
 
         if !config.group1.is_empty()
@@ -238,6 +242,27 @@ mod tests {
         assert!(!config.group1.is_empty());
         assert!(!config.group2.is_empty());
         assert_ne!(config.group1, config.group2);
+    }
+
+    #[test]
+    fn test_resolve_groups_completes_one_name() {
+        let f = write_temp_popmap("ind1\tM\nind2\tF\n");
+        let popmap = Popmap::from_file(f.path()).unwrap();
+        for (named, expected) in [
+            (["", ""], Some(["M", "F"])),
+            (["F", ""], Some(["F", "M"])),
+            (["M", ""], Some(["M", "F"])),
+            (["", "M"], Some(["F", "M"])),
+            (["X", ""], None),
+        ] {
+            let [group1, group2] = named.map(String::from);
+            let mut config = GroupConfig { group1, group2 };
+            let resolved = popmap.resolve_groups(&mut config);
+            assert_eq!(resolved.is_ok(), expected.is_some(), "{named:?}");
+            if let Some(expected) = expected {
+                assert_eq!([config.group1, config.group2], expected, "{named:?}");
+            }
+        }
     }
 
     #[test]

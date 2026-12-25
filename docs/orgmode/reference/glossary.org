@@ -33,6 +33,8 @@ the RADSex workflow.
 
 * Statistics and evidence
 
+The page :doc:`../explanation/statistics` explains these terms with examples.
+
 ** Sex-biased marker
 A RAD tag whose presence/absence differs between the sex groups more than
 expected by chance.

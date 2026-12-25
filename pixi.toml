@@ -5,7 +5,7 @@ channels = ["conda-forge"]
 platforms = ["linux-64", "osx-64", "osx-arm64"]
 
 [dependencies]
-rust = ">=1.88"
+rust = ">=1.89"
 
 [feature.dev.tasks]
 check = { cmd = "cargo fmt --check && cargo clippy -- -D warnings && cargo nextest run -p rsxcore -p rsx-cli --profile ci" }
@@ -154,6 +154,7 @@ build-radsex-cpp = { cmd = "bash benchmarks/build_radsex_cpp.sh", description = 
 run-benchmarks = { cmd = "bash benchmarks/run_benchmarks.sh", description = "Run the benchmark suite against benchmarks/data", depends-on = ["build-rsx"] }
 plot-benchmarks = { cmd = "python benchmarks/plot_benchmarks.py --input benchmarks/results/benchmark_results.csv --output docs/figures", description = "Generate benchmark summary and SVG plots from results CSV" }
 check-benchmark-docs = { cmd = "python benchmarks/check_benchmark_docs.py --csv benchmarks/results/benchmark_results.csv --docs docs/orgmode/reference/benchmarks.org", description = "Validate benchmark documentation against the tracked CSV" }
+test-benchmarks = { cmd = "python -m unittest discover -s benchmarks -p 'test_*.py'", description = "Test the benchmark scripts, and the numbers of the manual against the raw results" }
 check-literature-manifest = { cmd = "python benchmarks/check_literature_manifest.py --manifest benchmarks/literature_datasets.tsv", description = "Validate the literature-derived benchmark manifest" }
 literature-metadata = { cmd = "python benchmarks/run_literature_benchmarks.py --manifest benchmarks/literature_datasets.tsv --metadata-only --results benchmarks/results/literature_benchmark_results.csv --summary docs/figures/literature_benchmark_summary.tsv", description = "Query NCBI metadata for the literature benchmark datasets" }
 run-literature-benchmarks = { cmd = "python benchmarks/run_literature_benchmarks.py --manifest benchmarks/literature_datasets.tsv --results benchmarks/results/literature_benchmark_results.csv --summary docs/figures/literature_benchmark_summary.tsv", description = "Download and run the literature-derived benchmark datasets", depends-on = ["build-rsx"] }

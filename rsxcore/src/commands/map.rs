@@ -3,7 +3,9 @@
 
 //! `map` command: align markers to a reference genome and compute metrics.
 //!
-//! Pass 1: count markers for Bonferroni (fast, no alignment).
+//! Pass 1: count markers for Bonferroni (fast, no alignment). A table that
+//! `signif` or `subset` wrote states how many markers were tested before, and
+//! the correction uses that number.
 //! Pass 2: align each candidate marker, compute stats, and write in table order.
 
 use crate::bitset::GroupMask;
@@ -40,6 +42,8 @@ pub struct MapParams {
     pub test_method: crate::test_method::TestMethod,
     /// When true, append the Bayes factor and the posterior probability.
     pub output_bayes: bool,
+    /// When true, append the number of differences from the reference.
+    pub output_differences: bool,
     /// First group name. Empty means the caller has not chosen one yet.
     pub group1: String,
     /// Second group name. Empty means the caller has not chosen one yet.
@@ -71,6 +75,38 @@ fn load_contig_lengths(genome_path: &Path) -> std::io::Result<HashMap<String, u6
     Ok(lengths)
 }
 
+/// Why an aligned marker gets no row in the output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unplaced {
+    /// The reference holds no alignment.
+    NoHit,
+    /// Several alignments share the highest score.
+    Tied,
+    /// The mapping quality of the best alignment is below the limit.
+    LowQuality,
+}
+
+/// A marker with a place on the reference.
+#[derive(Debug, PartialEq, Eq)]
+struct Placed {
+    /// Line of the output.
+    row: String,
+    /// Differences from the reference at this place.
+    differences: u32,
+}
+
+/// Number of differences between a marker of `length` bases and the reference:
+/// substituted, inserted and deleted bases, and bases at the ends of the marker
+/// that the alignment leaves out.
+fn differences(mapping: &minimap2::Mapping, length: usize) -> u32 {
+    let edits = match &mapping.alignment {
+        Some(alignment) => alignment.nm,
+        None => mapping.block_len - mapping.match_len,
+    };
+    let aligned = mapping.query_end - mapping.query_start;
+    (edits.max(0) as u32) + (length as u32).saturating_sub(aligned.max(0) as u32)
+}
+
 /// Select the unique highest-scoring alignment meeting `min_quality`.
 ///
 /// Uses Smith–Waterman DP `alignment_score` (populated when `.with_cigar()` is
@@ -82,9 +118,9 @@ fn load_contig_lengths(genome_path: &Path) -> std::io::Result<HashMap<String, u6
 fn select_best_mapping(
     mappings: &[minimap2::Mapping],
     min_quality: u32,
-) -> Option<&minimap2::Mapping> {
+) -> Result<&minimap2::Mapping, Unplaced> {
     if mappings.is_empty() {
-        return None;
+        return Err(Unplaced::NoHit);
     }
 
     let mut best_idx = 0usize;
@@ -109,10 +145,13 @@ fn select_best_mapping(
     }
 
     let best = &mappings[best_idx];
-    if best_count != 1 || best.mapq < min_quality {
-        return None;
+    if best_count != 1 {
+        return Err(Unplaced::Tied);
     }
-    Some(best)
+    if best.mapq < min_quality {
+        return Err(Unplaced::LowQuality);
+    }
+    Ok(best)
 }
 
 /// Run the command from the paths in `params`.
@@ -145,8 +184,9 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
         min_depth: params.min_depth,
     };
     let stream1 = MarkersTableStream::open(table_path, Some(&popmap), config1)?;
-    let n_markers = stream1.count_markers()?;
-    log::info!("map pass 1: {} markers", n_markers);
+    let n_rows = stream1.count_markers()?;
+    let n_markers = stream1.n_tests(n_rows);
+    log::info!("map pass 1: {n_rows} markers in the table, {n_markers} tested");
 
     let effective_n_markers = if matches!(
         params.correction,
@@ -210,36 +250,16 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
         1 << 20,
         std::fs::File::create(&params.output_file_path)?,
     );
-    writeln!(
-        output,
-        "#source:rsx-map;min_depth:{};min_qual:{};min_freq:{};signif_threshold:{};bonferroni:{};n_markers:{}",
-        params.min_depth,
-        params.min_quality,
-        params.min_frequency,
-        Cg(signif_threshold),
-        !matches!(
-            params.correction,
-            crate::test_method::CorrectionMethod::None
-        ),
-        effective_n_markers
-    )?;
-    if params.output_bayes {
-        writeln!(
-            output,
-            "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif\tBayes_Factor\tPosterior_SexLinked"
-        )?;
-    } else {
-        writeln!(
-            output,
-            "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif"
-        )?;
-    }
 
     let bayes_model = stats::DirectionalModel::directional_screening_v1();
     let lattice =
         crate::test_method::AssociationLattice::build(params.test_method, total_g1, total_g2);
 
-    let align_and_format = |id: &str, sequence: &str, g1: u32, g2: u32| -> Option<String> {
+    let align_and_format = |id: &str,
+                            sequence: &str,
+                            g1: u32,
+                            g2: u32|
+     -> Result<Placed, Unplaced> {
         let mappings = aligner
             .map(sequence.as_bytes(), false, false, None, None, None)
             .unwrap_or_default();
@@ -272,8 +292,15 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             String::new()
         };
 
-        Some(format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{bayes_suffix}",
+        let differences = differences(best, sequence.len());
+        let differences_suffix = if params.output_differences {
+            format!("\t{differences}")
+        } else {
+            String::new()
+        };
+
+        let row = format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{bayes_suffix}{differences_suffix}",
             contig,
             position,
             contig_len,
@@ -282,13 +309,12 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             Cg(p),
             Cg(p_corrected),
             if signif { "True" } else { "False" }
-        ))
+        );
+        Ok(Placed { row, differences })
     };
 
-    let mut n_aligned = 0u64;
-
     #[cfg(feature = "parallel")]
-    {
+    let rows: Vec<Result<Placed, Unplaced>> = {
         use rayon::prelude::*;
         let candidates = stream2.par_filter_map_presence(
             |presence, n_ind| {
@@ -304,39 +330,65 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
             |(g1, g2), marker| (marker.id.clone(), marker.sequence.clone(), g1, g2),
         )?;
 
-        let aligned_rows: Vec<Option<String>> = candidates
+        candidates
             .par_iter()
             .map(|(id, seq, g1, g2)| align_and_format(id, seq, *g1, *g2))
-            .collect();
-
-        for row in aligned_rows.into_iter().flatten() {
-            writeln!(output, "{row}")?;
-            n_aligned += 1;
-        }
-    }
+            .collect()
+    };
 
     #[cfg(not(feature = "parallel"))]
-    {
-        let mut write_err: Option<std::io::Error> = None;
+    let rows: Vec<Result<Placed, Unplaced>> = {
+        let mut rows = Vec::new();
         stream2.for_each(|marker| {
-            if write_err.is_some() || marker.n_individuals < min_individuals {
+            if marker.n_individuals < min_individuals {
                 return;
             }
             let g1 = marker.presence.count_masked(&mask_g1);
             let g2 = marker.presence.count_masked(&mask_g2);
-            if let Some(row) = align_and_format(&marker.id, &marker.sequence, g1, g2) {
-                if let Err(e) = writeln!(output, "{row}") {
-                    write_err = Some(e);
-                } else {
-                    n_aligned += 1;
-                }
-            }
+            rows.push(align_and_format(&marker.id, &marker.sequence, g1, g2));
         })?;
-        if let Some(e) = write_err {
-            return Err(e.into());
-        }
+        rows
+    };
+
+    let left_out = |reason: Unplaced| rows.iter().filter(|row| **row == Err(reason)).count();
+    let placed = || rows.iter().flatten();
+    let n_placed = placed().count();
+    let n_identical = placed().filter(|marker| marker.differences == 0).count();
+    writeln!(
+        output,
+        "#source:rsx-map;min_depth:{};min_qual:{};min_freq:{};signif_threshold:{};bonferroni:{};n_markers:{};n_placed:{};n_identical:{};n_below_min_freq:{};n_no_hit:{};n_tied:{};n_below_min_qual:{}",
+        params.min_depth,
+        params.min_quality,
+        params.min_frequency,
+        Cg(signif_threshold),
+        !matches!(
+            params.correction,
+            crate::test_method::CorrectionMethod::None
+        ),
+        effective_n_markers,
+        n_placed,
+        n_identical,
+        n_rows.saturating_sub(rows.len() as u64),
+        left_out(Unplaced::NoHit),
+        left_out(Unplaced::Tied),
+        left_out(Unplaced::LowQuality),
+    )?;
+    let mut columns =
+        "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif".to_string();
+    if params.output_bayes {
+        columns.push_str("\tBayes_Factor\tPosterior_SexLinked");
     }
-    log::info!("Aligned {} markers to the reference genome", n_aligned);
+    if params.output_differences {
+        columns.push_str("\tDifferences");
+    }
+    writeln!(output, "{columns}")?;
+    for marker in placed() {
+        writeln!(output, "{}", marker.row)?;
+    }
+    output.flush()?;
+    log::info!(
+        "Placed {n_placed} of {n_rows} markers on the reference genome, {n_identical} of them without a difference"
+    );
     Ok(())
 }
 
@@ -382,14 +434,192 @@ mod tests {
             fake_mapping("chr1", 0, 100, Some(200)),
             fake_mapping("chr2", 0, 100, Some(200)),
         ];
-        assert!(select_best_mapping(&mappings, 0).is_none());
+        assert_eq!(
+            select_best_mapping(&mappings, 0).unwrap_err(),
+            Unplaced::Tied
+        );
     }
 
     #[test]
     fn select_best_mapping_respects_min_quality_threshold() {
         let mappings = vec![fake_mapping("LG28", 15, 100, Some(180))];
-        assert!(select_best_mapping(&mappings, 20).is_none());
-        assert!(select_best_mapping(&mappings, 15).is_some());
+        assert_eq!(
+            select_best_mapping(&mappings, 20).unwrap_err(),
+            Unplaced::LowQuality
+        );
+        assert!(select_best_mapping(&mappings, 15).is_ok());
+    }
+
+    #[test]
+    fn select_best_mapping_names_a_marker_without_a_hit() {
+        assert_eq!(select_best_mapping(&[], 0).unwrap_err(), Unplaced::NoHit);
+    }
+
+    #[test]
+    fn map_corrects_for_the_markers_tested_before_the_table_was_filtered() {
+        let sequence = "ACGTCTGAACCGTATGCGATCGTTAGGCCTAATCGATCGGCATGCTAGTCAGGCTACGTTAGCAATCGATGCGTTACGTAGCTAGCGATCGTTACGAATG";
+        let flank = "CAGTACGTAGCTAGTCGTACGATCGTAGCTGACTGATCGTAGCTGACTGATCGTAGCTAGTCGTACGATC";
+        let dir = tempfile::tempdir().unwrap();
+        let genome = dir.path().join("genome.fa");
+        let table = dir.path().join("markers.tsv");
+        let popmap = dir.path().join("popmap.tsv");
+        let output = dir.path().join("map.tsv");
+        std::fs::write(&genome, format!(">chr_sex\n{flank}{sequence}{flank}\n")).unwrap();
+
+        // Six males with the marker and six females without: P = 0.0039
+        let names: Vec<String> = ["m", "f"]
+            .iter()
+            .flat_map(|sex| (1..=6).map(move |number| format!("{sex}{number}")))
+            .collect();
+        let groups: String = names
+            .iter()
+            .map(|name| format!("{name}\t{}\n", name[..1].to_uppercase()))
+            .collect();
+        std::fs::write(&popmap, groups).unwrap();
+        let depths = [["9"; 6], ["0"; 6]].concat().join("\t");
+
+        let header = format!("id\tsequence\t{}\n", names.join("\t"));
+        let row = format!("0\t{sequence}\t{depths}\n");
+        let write = |path: &Path, comment: &str, rest: &str| {
+            std::fs::write(path, format!("{comment}\n{header}{row}{rest}")).unwrap();
+        };
+
+        // The same marker, chosen by `subset` without a correction from a table with 999 others
+        let whole = dir.path().join("whole.tsv");
+        let chosen = dir.path().join("chosen.tsv");
+        let others: String = (1..1000)
+            .map(|id| format!("{id}\tACGT\t{}\n", ["9"; 12].join("\t")))
+            .collect();
+        write(&whole, "#Number of markers : 1000", &others);
+        crate::commands::subset::run(&crate::commands::subset::SubsetParams {
+            markers_table_path: whole.to_str().unwrap().to_string(),
+            popmap_file_path: popmap.to_str().unwrap().to_string(),
+            output_file_path: chosen.to_str().unwrap().to_string(),
+            min_depth: 1,
+            signif_threshold: 0.05,
+            correction: crate::test_method::CorrectionMethod::None,
+            test_method: crate::test_method::TestMethod::ChiSquared,
+            output_bayes: false,
+            output_fasta: false,
+            group1: "M".into(),
+            group2: "F".into(),
+            min_group1: 6,
+            min_group2: 0,
+            max_group1: 6,
+            max_group2: 0,
+            min_individuals: 0,
+            max_individuals: 12,
+        })
+        .unwrap();
+
+        for (table, comment, tested, significant) in [
+            (&table, Some("#Number of markers : 1"), 1, "True"),
+            (
+                &table,
+                Some(
+                    "#source:rsx-signif;min_depth:1;signif_threshold:0.05;correction:bonferroni;test:chisq;n_markers:1000",
+                ),
+                1000,
+                "False",
+            ),
+            (&chosen, None, 1000, "False"),
+        ] {
+            if let Some(comment) = comment {
+                write(table, comment, "");
+            }
+            run(&MapParams {
+                markers_table_path: table.to_str().unwrap().to_string(),
+                popmap_file_path: popmap.to_str().unwrap().to_string(),
+                genome_file_path: genome.to_str().unwrap().to_string(),
+                output_file_path: output.to_str().unwrap().to_string(),
+                min_depth: 1,
+                min_quality: 20,
+                min_frequency: 0.1,
+                signif_threshold: 0.05,
+                correction: crate::test_method::CorrectionMethod::Bonferroni,
+                test_method: crate::test_method::TestMethod::ChiSquared,
+                output_bayes: false,
+                output_differences: false,
+                group1: "M".into(),
+                group2: "F".into(),
+            })
+            .unwrap();
+            let text = std::fs::read_to_string(&output).unwrap();
+            assert!(
+                text.contains(&format!(";n_markers:{tested};n_placed:1;n_identical:1;")),
+                "{text}"
+            );
+            let row = text.lines().last().unwrap();
+            assert!(row.starts_with("chr_sex\t"), "{text}");
+            assert!(row.ends_with(significant), "{text}");
+        }
+    }
+
+    #[test]
+    fn map_counts_the_differences_from_the_reference() {
+        let place = "ACGTCTGAACCGTATGCGATCGTTAGGCCTAATCGATCGGCATGCTAGTCAGGCTACGTTAGCAATCGATGCGTTACGTAGCTAGCGATCGTTACGAATG";
+        let flank = "CAGTACGTAGCTAGTCGTACGATCGTAGCTGACTGATCGTAGCTGACTGATCGTAGCTAGTCGTACGATC";
+        let changed = |at: usize, base: &str| [&place[..at], base, &place[at + 1..]].concat();
+        let markers = [
+            ("identical", place.to_string(), "0"),
+            ("substitution", changed(50, "T"), "1"),
+            // The alignment ends before the changed bases at the start.
+            ("start", ["TT", &place[2..]].concat(), "2"),
+            ("deletion", [&place[..40], &place[43..]].concat(), "3"),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: String| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            path.to_str().unwrap().to_string()
+        };
+        let rows = markers
+            .iter()
+            .map(|(name, sequence, _)| format!("{name}\t{sequence}\t9\t0\n"));
+        let mut params = MapParams {
+            markers_table_path: file(
+                "markers.tsv",
+                format!("id\tsequence\tm1\tf1\n{}", rows.collect::<String>()),
+            ),
+            popmap_file_path: file("popmap.tsv", "m1\tM\nf1\tF\n".to_string()),
+            genome_file_path: file("genome.fa", format!(">chr\n{flank}{place}{flank}\n")),
+            output_file_path: file("map.tsv", String::new()),
+            min_depth: 1,
+            min_quality: 0,
+            min_frequency: 0.1,
+            signif_threshold: 0.05,
+            correction: crate::test_method::CorrectionMethod::Bonferroni,
+            test_method: crate::test_method::TestMethod::ChiSquared,
+            output_bayes: true,
+            output_differences: true,
+            group1: "M".into(),
+            group2: "F".into(),
+        };
+        let run_and_read = |params: &MapParams| {
+            run(params).unwrap();
+            std::fs::read_to_string(&params.output_file_path).unwrap()
+        };
+        let text = run_and_read(&params);
+        assert!(text.contains(";n_placed:4;n_identical:1;"), "{text}");
+        assert!(
+            text.contains("\tPosterior_SexLinked\tDifferences\n"),
+            "{text}"
+        );
+        for (name, _, expected) in &markers {
+            let row = text
+                .lines()
+                .find(|row| row.contains(&format!("\t{name}\t")));
+            assert_eq!(
+                row.unwrap().rsplit('\t').next(),
+                Some(*expected),
+                "{name}: {text}"
+            );
+        }
+
+        params.output_differences = false;
+        let text = run_and_read(&params);
+        assert!(text.contains(";n_placed:4;n_identical:1;"), "{text}");
+        assert!(text.contains("\tPosterior_SexLinked\n"), "{text}");
     }
 
     #[test]
@@ -500,12 +730,20 @@ mod tests {
             correction: crate::test_method::CorrectionMethod::Bonferroni,
             test_method: crate::test_method::TestMethod::ChiSquared,
             output_bayes: false,
+            output_differences: false,
             group1: "M".into(),
             group2: "F".into(),
         })
         .unwrap();
 
         let text = std::fs::read_to_string(&output).unwrap();
+        let comment = text.lines().next().unwrap();
+        assert!(
+            comment.ends_with(
+                ";n_markers:3;n_placed:2;n_identical:2;n_below_min_freq:0;n_no_hit:0;n_tied:1;n_below_min_qual:0"
+            ),
+            "{comment}"
+        );
         let data_rows: Vec<&str> = text
             .lines()
             .filter(|l| !l.starts_with('#') && !l.starts_with("Contig\t"))

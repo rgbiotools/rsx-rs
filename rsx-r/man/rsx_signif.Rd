@@ -47,7 +47,8 @@ rsx_signif(
 
 \item{signif_threshold}{Significance threshold.}
 
-\item{group1, group2}{Group labels to contrast (e.g. "M", "F").}
+\item{group1, group2}{Group labels to contrast (e.g. "M", "F"). Without them,
+the two groups of the population map in the order in which it has them.}
 
 \item{correction}{Multiple-testing correction: "bonferroni", "fdr", "none".}
 
