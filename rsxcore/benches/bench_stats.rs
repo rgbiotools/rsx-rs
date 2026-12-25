@@ -19,9 +19,8 @@ fn bench_p_association(c: &mut Criterion) {
     });
 }
 
-/// The panelled table exists for callers without a usable platform erfc. Whether
-/// it also pays for itself against libm is a measurement, not an assumption, so
-/// both run over the same spread of chi-squared statistics a marker scan sees.
+/// `erfc_panelled` has the same bits on every platform. What that costs against
+/// `libm` is measured over the spread of chi-squared statistics a marker scan sees.
 fn bench_erfc_evaluators(c: &mut Criterion) {
     let statistics: Vec<f64> = (0..1024).map(|i| 72.0 * (i as f64) / 1023.0).collect();
 

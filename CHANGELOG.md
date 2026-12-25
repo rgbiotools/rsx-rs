@@ -33,6 +33,48 @@ All notable changes to rsx-rs are documented here.
   of the manual with the raw results. CI runs it.
 - `rsxcore::commands::pca::accumulate_gram_streaming` is public, so that a program can time or
   use the pass over the markers alone.
+- **`map` counts the markers it leaves out (`rsxcore/src/commands/map.rs`)**:
+  the comment line of the output states how many markers have a row
+  (`n_placed`) and why the others do not: too few individuals
+  (`n_below_min_freq`), no alignment (`n_no_hit`), several alignments with the
+  same highest score (`n_tied`), or a mapping quality below `--min-quality`
+  (`n_below_min_qual`).
+- **`map --differences` (`rsxcore/src/commands/map.rs`)**: appends the number of
+  bases in which marker and reference differ. A marker of the Y chromosome finds
+  a place in the genome of a female wherever the X has another version of the
+  same sequence, and the column tells such a place from one with the marker
+  itself. The comment line counts the markers without a difference
+  (`n_identical`).
+- **`classify` (`rsxcore/src/commands/classify.rs`, `copy_model.rs`,
+  `versions.rs`, `read_model.rs`)**: tells what kind of marker each sex-linked
+  marker is. `signif` shows that one sex has a marker more often. `classify`
+  finds the other versions of the same sequence in the depth table and gives the
+  posterior probability that the marker is on the Y (or W) and the X (or Z)
+  gives no reads there (`YW-only`), is the version that the Y has of a sequence
+  on the X (`YW-version`), is one version of a repeat (`YW-repeat`), is on some
+  X as well (`XZ-shared`), is linked to the X (`XZ-linked`), or is not linked to
+  sex (`unlinked`). A marker without a clear answer is `unresolved`. The model
+  takes the scatter of the reads, stray reads and sequencing errors from the
+  table, allows for wrong labels of sex (`--label-error`), takes checked ones from
+  `sexcheck` (`--sexcheck`, `--sexcheck-error`), allows for populations that
+  differ (`--strata`), and states how sure the panel can be at best
+  (`highest_yw_only`, `highest_yw_version`). It is also the MCP tool
+  `rsx_run_classify`. The page "Kinds of Sex-Linked Markers" explains the model,
+  and `scripts/classify_calibration.py` compares the stated probabilities with
+  simulated tables.
+- **`sexcheck` writes `One_Copy_Rate` (`rsxcore/src/commands/sexcheck.rs`)**: how
+  often the reads of an individual show a sequence of which it has one copy. The
+  comment line states the number of common markers behind it (`n_common_tags`).
+- **`rsxcore::defaults` (`rsxcore/src/defaults.rs`)**: one public constant for the
+  default of every setting. The command line, the MCP server and the Python module
+  read them. Tests compare the help of every command with the command reference, and
+  with the MCP tool and the functions of the R and the Python package where the
+  command has them.
+- **More parameters for the MCP tools (`rsx-cli/src/mcp.rs`)**: `linked_probability`
+  and `min_informative` of `rsx_run_sexcheck`, `max_bucket_size` of
+  `rsx_run_alleles`, `min_frequency`, `max_frequency` and `max_candidates` of
+  `rsx_run_discover`, `kadane_baseline` of `rsx_run_windows`, `no_continuity` of
+  `rsx_run_cmh`, and `panel_size` and `exposure_file` of `rsx_run_carriage`.
 
 ### Changed
 - The release workflow installs `dist` from an archive with a pinned SHA256 and
@@ -47,16 +89,101 @@ All notable changes to rsx-rs are documented here.
 - The example `benchmark_cuda_coverage` writes two times for one CPU core: `cpu_s` works out
   every marker anew, and `cpu_rsx_s` is the code of the commands. It does not write the name of
   the host.
+- **`carriage` takes its numerics from `rgsafemath-core` as well
+  (`rsxcore/src/exposure.rs`, `rsxcore/src/commands/carriage.rs`)**: logarithms,
+  log-gamma, compensated sums, the factorisation of symmetric matrices and the
+  orthogonal axes.
+- **Results of `carriage` change once (`rsxcore/src/exposure.rs`)**: the command
+  learns the exposure from other markers than 0.5.0, so carriers, odds ratios and
+  p-values differ in most rows, and not only in the last digit. The ends of each axis
+  of the exposure name these markers, and the direction of the axes was up to rounding
+  before: the last bit of a single number, or the mathematical library of another
+  system, gave other axes and another result. The axes now lie along the principal
+  directions of the loads, so that a table has one result. Hits after Bonferroni
+  correction:
+
+  | Data | Markers | 0.5.0 | Now |
+  |---|---|---|---|
+  | Brown trout, four lakes | 432,469 | 260 | 259 |
+  | Medaka | 345,711 | 278 | 282 |
+  | Atlantic cod | 124,995 | 19 | 19 |
+  | Tench | 123,714 | 8 | 8 |
+  | Marbled rockcod | 482,520 | 0 | 0 |
+  | Common carp | 115,088 | 52 | 29 |
+  | Ayu | 213,624 | 516 | 516 |
+
+  Of the hits in brown trout with a place in the genome, 221 of 223 lie on the sex
+  chromosome in both cases. The tables of the command reference have the new numbers.
+- **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
+  logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
+  beta function, Student's t, compensated sums, and the kernels of the Gram
+  matrices. `rsxcore` had its own versions of some of them and took the others from
+  the crate `libm` and from the mathematical library of the platform, whose last bits
+  differ between systems. The functions of `rgsafemath-core` give the same bits
+  everywhere. The names in `rsxcore::eft` and `rsxcore::ozaki_ii` stay. `clippy.toml`
+  refuses the functions of the platform.
+- **What this changes in the output**: on three tables with 115,088 to 476,751
+  markers `signif`, `distrib`, `triage`, `cmh`, `assoc`, `dosage`, `alleles`,
+  `discover`, `map` and `windows` write the p-values of 0.5.0, digit for digit. The
+  exception is the Breslow-Day test of `cmh`, which has the correction of Tarone. A Bayes
+  factor or an eigenvalue of `pca` can differ in its last printed digits, and a score
+  that is zero but for rounding can take another value of that size.
+- **Fisher's exact test in floating point (`rsxcore/src/stats.rs`)**: the largest
+  relative error on 23,820 tables is 5.0e-14 (1.5e-13 before). One table takes 1.4
+  to 1.8 times as long, which stays below 3 microseconds.
+- **Rust 1.89 is the oldest version that builds rsx**, because `rgsafemath-core`
+  needs it.
 
 ### Fixed
 - `benchmarks/check_literature_manifest.py` rejects an accession that is not a
   BioProject, also in a commented row, and `run_literature_benchmarks.py` skips
   commented rows.
-- The manual named columns of `sexcheck` that the command does not write, and said that the
-  CUDA backend computes the chi-squared test only. The table of outputs in the README named
-  columns that `dosage`, `cmh`, `assoc`, `windows`, `alleles` and `discover` do not write.
+- The manual said that the CUDA backend computes the chi-squared test only.
 - The help of `sexcheck` and of its MCP tool said that it infers environmental sex
   determination. The answer `undifferentiated` means that too few markers follow the groups.
+- **The MCP tools have the defaults of the command line (`rsx-cli/src/mcp.rs`)**. Six
+  tools had others, so the same analysis gave other results through `rsx mcp`. Calls
+  that leave these parameters out change:
+
+  | Tool | Parameter | Before | Now |
+  |---|---|---|---|
+  | `rsx_run_dosage` | `min_frequency` | 0.5 | 0.25 |
+  | `rsx_run_dosage` | `min_abs_log2fc` | 0.5 | 0.65 |
+  | `rsx_run_cmh` | `heterogeneity_threshold` | 0.05 | 0.01 |
+  | `rsx_run_windows` | `window_size` | 100000 | 500000 |
+  | `rsx_run_windows` | `step_size` | 25000 | 100000 |
+  | `rsx_run_discover` | `min_phi` | 0.6 | 0.7 |
+  | `rsx_run_discover` | `min_cluster_size` | 5 | 3 |
+  | `rsx_run_discover` | `max_candidates` | 20000 | 5000 |
+  | `rsx_run_sexcheck` | `min_informative` | 5 | 3 |
+  | `rsx_run_alleles` | `max_bucket_size` | 64 | 256 |
+
+- **Defaults of the R and the Python package**: `rsx_triage()` of R and
+  `TriageParams` of Python have `min_depth` 1 instead of 10, and `rsx_depth()` of R
+  has `min_frequency` 0.75 instead of 0.5, as on the command line.
+- **`map` on a table from `signif` or `subset` (`rsxcore/src/commands/map.rs`)**:
+  `CorrectedP`, `Signif`, and `signif_threshold` use the number of markers
+  tested before the rows were chosen, which both commands state in their comment
+  line. The number of rows left in the table was used instead, so 100 markers
+  chosen from 400,000 were corrected for 100 tests.
+- **Help of `map`**: the markers file is a depth table. The help also named
+  FASTA, which `map` does not read.
+- **`sexcheck` for individuals with few reads (`rsxcore/src/commands/sexcheck.rs`)**:
+  an absent marker counts as much as the reads of the individual allow. It
+  counted in full before, so a male with few reads was called female with a
+  probability near 1.
+- **`cmh --strata` with a population map of three columns
+  (`rsxcore/src/commands/cmh.rs`)**: the separate file replaces the third column.
+  Every line of the map was skipped before, and the command ended with "Found 0
+  group(s)".
+- **`Fisher_P` of `windows` for windows with many markers
+  (`rsxcore/src/stats.rs`)**: the incomplete gamma function adds up its series to
+  the end. It stopped after 400 terms, so a window with 20,000 markers could have
+  0.501 instead of 0.499, and one with 100,000 markers 0.602 instead of 0.500. Up
+  to 2,000 markers in a window the values are the same as before.
+- **Documentation of the output columns**: the tables of `dosage`, `cmh`,
+  `assoc`, `sexcheck`, `windows`, `alleles`, and `discover` in the README and in the
+  command reference name the columns that the commands write.
 
 ## [0.5.0] - 2026-12-25
 

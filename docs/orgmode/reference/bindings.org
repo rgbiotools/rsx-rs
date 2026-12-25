@@ -95,7 +95,7 @@ Same task in each user-facing language (paths are examples; inputs must exist).
          # Path-based (mirrors the CLI)
          pyrsx.triage(
              "markers.tsv", "popmap.tsv", "triage.tsv",
-             min_depth=10, groups=["M", "F"],
+             min_depth=10, group1="M", group2="F",
          )
 
          # High-level table handle

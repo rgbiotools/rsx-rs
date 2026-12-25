@@ -16,11 +16,13 @@
 use crate::bitset::GroupMask;
 use crate::commands::pca;
 use crate::compute_backend::PValueBackend;
+use crate::eft::{sum_of, sum2};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
 use crate::stats::{self, Cg, RaoScoreNullModel};
 use crate::test_method::{AssociationLattice, TestMethod};
+use rgsafemath_core::ln1p_certified;
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -38,7 +40,7 @@ pub struct AssocParams {
     /// When `None`, top `n_pcs` principal components are computed via streaming PCA.
     pub covariates_file_path: Option<String>,
     /// Number of leading principal components to adjust for when computing PCA
-    /// internally (default: `3`; `0` gives an unadjusted intercept-only score test).
+    /// internally (default: [`N_PCS`](crate::defaults::assoc::N_PCS); `0` gives an unadjusted intercept-only score test).
     pub n_pcs: usize,
     /// Depth at or above which an individual counts as carrying a marker.
     pub min_depth: u16,
@@ -252,8 +254,8 @@ pub fn run_with_covariates<S: MarkerStream>(
         }
     }
     for col in &mut cov_cols {
-        let mean = col.iter().sum::<f64>() / n_model as f64;
-        let var = col.iter().map(|&v| (v - mean) * (v - mean)).sum::<f64>() / n_model as f64;
+        let mean = sum2(col) / n_model as f64;
+        let var = sum_of(col.iter().map(|&v| (v - mean) * (v - mean))) / n_model as f64;
         let sd = var.sqrt();
         if sd > 1e-12 {
             for v in col.iter_mut() {
@@ -285,7 +287,7 @@ pub fn run_with_covariates<S: MarkerStream>(
             let mut g = Vec::with_capacity(n_model);
             for &col_idx in &model_cols {
                 let d = marker.individual_depths.get(col_idx).copied().unwrap_or(0);
-                g.push(f64::from(d).ln_1p());
+                g.push(ln1p_certified(f64::from(d)));
             }
             let (u, v, chi2, p) = null_model.score_test_dense(&g);
             let g1 = marker.presence.count_masked(&mask_g1);
@@ -416,7 +418,7 @@ pub fn run_with_covariates<S: MarkerStream>(
             continue;
         }
         let delta_log10p =
-            (-row.unadjusted_p.max(1e-16).log10()) - (-row.score_p.max(1e-16).log10());
+            libm::log10(row.score_p.max(1e-16)) - libm::log10(row.unadjusted_p.max(1e-16));
         writeln!(
             output,
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",

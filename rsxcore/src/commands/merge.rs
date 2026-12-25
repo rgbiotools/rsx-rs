@@ -17,9 +17,6 @@ use std::collections::BinaryHeap;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
-/// Default: buffer 2M entries before flushing to disk (~400MB)
-const DEFAULT_BUFFER_SIZE: usize = 2_000_000;
-
 /// Arguments for `merge`.
 pub struct MergeParams {
     /// Marker depth tables, in the order their individuals are concatenated.
@@ -74,7 +71,9 @@ impl Ord for HeapEntry {
 /// Run the command from the paths in `params`.
 pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
     let n_inputs = params.input_files.len();
-    let buffer_limit = params.buffer_size.unwrap_or(DEFAULT_BUFFER_SIZE);
+    let buffer_limit = params
+        .buffer_size
+        .unwrap_or(crate::defaults::merge::BUFFER_SIZE);
     eprintln!(
         "Merging {} marker tables (buffer: {} entries)...",
         n_inputs, buffer_limit

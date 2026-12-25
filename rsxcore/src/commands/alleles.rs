@@ -47,12 +47,12 @@ pub struct AllelesParams {
     /// Depth at or above which an individual counts as carrying an allele.
     pub min_depth: u16,
     /// Minimum fraction of individuals carrying a marker to enter allele pairing
-    /// (default: `0.1`).
+    /// (default: [`MIN_FREQUENCY`](crate::defaults::alleles::MIN_FREQUENCY)).
     pub min_frequency: f32,
-    /// BH FDR q-value threshold on the differential heterozygosity test (default: `0.05`).
+    /// BH FDR q-value threshold on the differential heterozygosity test (default: [`Q_THRESHOLD`](crate::defaults::Q_THRESHOLD)).
     pub q_threshold: f64,
     /// Maximum bucket size for a half-key hash to prevent quadratic blowup on
-    /// low-complexity homopolymer repeats (default: `256`).
+    /// low-complexity homopolymer repeats (default: [`MAX_BUCKET_SIZE`](crate::defaults::alleles::MAX_BUCKET_SIZE)).
     pub max_bucket_size: usize,
     /// When true, emit every Hamming-1 SNP pair; when false, emit only sex-linked
     /// pairs with `Het_Q < q_threshold` or strong allele-specific sex bias.

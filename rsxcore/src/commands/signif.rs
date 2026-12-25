@@ -2,6 +2,9 @@
 // Copyright 2024--present rsx-rs developers
 
 //! `signif` command: extract markers significantly associated with a group.
+//!
+//! The comment line states how many markers were tested. A table that `signif` or `subset` wrote
+//! states how many were tested before, and the correction and the comment line keep that number.
 
 use crate::bitset::GroupMask;
 use crate::compute_backend::{AssociationCounts, PValueBackend};
@@ -167,8 +170,9 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
 
     // Bonferroni / none: count then single filter/write pass.
     log::info!("signif pass 1: counting markers");
-    let n_markers = source.count_markers()?;
-    log::info!("signif pass 1: {} markers", n_markers);
+    let n_rows = source.count_markers()?;
+    let n_markers = source.n_tests(n_rows);
+    log::info!("signif pass 1: {n_rows} markers in the table, {n_markers} tested");
     let names = [groups.group1.as_str(), groups.group2.as_str()];
     let comparison = compare(params, names, [total_g1, total_g2], n_markers);
 
@@ -327,7 +331,7 @@ fn run_cuda<S: MarkerStream>(
             });
         }
     })?;
-    let n_markers = counts.len() as u64;
+    let n_markers = source.n_tests(counts.len() as u64);
     let names = [fasta_groups[0].0.as_str(), fasta_groups[1].0.as_str()];
     let comparison = compare(params, names, [total_g1, total_g2], n_markers);
     let cuda_result = crate::compute_backend::compute_p_batch_with_metrics(
@@ -354,7 +358,7 @@ fn run_cuda<S: MarkerStream>(
     };
 
     let corrected: Option<Vec<f64>> = match params.correction {
-        CorrectionMethod::Fdr => Some(stats::benjamini_hochberg(p_values)),
+        CorrectionMethod::Fdr => Some(stats::benjamini_hochberg_among(p_values, n_markers)),
         CorrectionMethod::Bonferroni | CorrectionMethod::None => None,
     };
     let corrected_threshold = match params.correction {
@@ -580,8 +584,9 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
             counts
         };
 
-        let n_markers: u64 = cell_counts.iter().sum();
-        log::info!("signif FDR pass 1: {} markers", n_markers);
+        let n_rows: u64 = cell_counts.iter().sum();
+        let n_markers = pass1_source.n_tests(n_rows);
+        log::info!("signif FDR pass 1: {n_rows} markers in the table, {n_markers} tested");
         let names = [groups.group1.as_str(), groups.group2.as_str()];
         let comparison = compare(params, names, [total_g1, total_g2], n_markers);
 
@@ -591,7 +596,7 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
             .zip(cell_counts.iter())
             .map(|(&p, &w)| (p, w))
             .collect();
-        let q_lattice = stats::benjamini_hochberg_weighted(&weighted);
+        let q_lattice = stats::benjamini_hochberg_weighted_among(&weighted, n_markers);
 
         log::info!("signif FDR pass 2: filtering and writing");
         let mut output = std::io::BufWriter::with_capacity(
@@ -716,12 +721,13 @@ fn run_fdr_cpu_with_streams<S1: MarkerStream, S2: MarkerStream>(
         })?;
         p_values
     };
-    let n_markers = p_values.len() as u64;
-    log::info!("signif FDR pass 1: {} markers", n_markers);
+    let n_rows = p_values.len();
+    let n_markers = pass1_source.n_tests(n_rows as u64);
+    log::info!("signif FDR pass 1: {n_rows} markers in the table, {n_markers} tested");
     let names = [groups.group1.as_str(), groups.group2.as_str()];
     let comparison = compare(params, names, [total_g1, total_g2], n_markers);
 
-    let q_values = stats::benjamini_hochberg(&p_values);
+    let q_values = stats::benjamini_hochberg_among(&p_values, n_markers);
 
     log::info!("signif FDR pass 2: filtering and writing");
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);

@@ -469,7 +469,10 @@ pattern, as markers of a W. Neither is a probability that the species is XY or Z
 6. Judge each individual by the counted markers. For each marker,
    \(\hat{p}_1 = (x + 1) / (m + 2)\) and \(\hat{p}_2 = (y + 1) / (f + 2)\) are the frequencies in
    the groups. A marker that the individual carries adds \(\ln (\hat{p}_1 / \hat{p}_2)\), one that
-   it lacks adds \(\ln ((1 - \hat{p}_1) / (1 - \hat{p}_2))\). The sum is the column =LogLR_M_vs_F=.
+   it lacks adds \(\ln ((1 - \hat{p}_1) / (1 - \hat{p}_2))\). A fish with few reads lacks many
+   markers that it has. The frequency in the group of the marker is therefore multiplied by the
+   =One_Copy_Rate= of the fish divided by the mean rate of this group, and the lack of a marker
+   counts only as much as its reads allow. The sum is the column =LogLR_M_vs_F=.
    With the odds before the data \(m / f\), it becomes =Posterior_M=. From 0.95 up the individual
    counts as a male, from 0.05 down as a female, and in between as =ambiguous=. The status is
    =discordant_swap= when the label says the opposite.
@@ -484,7 +487,8 @@ pattern, as markers of a W. Neither is a probability that the species is XY or Z
 - After 8 steps it stands still at \(\pi_1 = 0.1534\), and \(\pi_2\) is practically zero.
   The first kind has \(r = 0.98\).
 - So 3 markers of males and none of females are counted, and the answer is =XY=.
-- In each of the three markers \(\hat{p}_1 = 5/6\) and \(\hat{p}_2 = 1/6\). A fish with all three
+- In each of the three markers \(\hat{p}_1 = 5/6\) and \(\hat{p}_2 = 1/6\). A table of 20 markers
+  has too few common ones for a =One_Copy_Rate=, so all fish count alike. A fish with all three
   has the sum \(3 \ln 5 = 4.83\). There are as many males as females, so its odds of being a male
   are \(5^3 = 125\) to 1, a probability of 0.992.
 

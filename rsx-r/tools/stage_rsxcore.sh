@@ -56,7 +56,7 @@ else
     -e "s/^version\\.workspace = true/version = \"${WS_VERSION}\"/" \
     -e "s/^edition\\.workspace = true/edition = \"2024\"/" \
     -e "s/^license\\.workspace = true/license = \"GPL-3.0-or-later\"/" \
-    -e "s/^rust-version\\.workspace = true/rust-version = \"1.88\"/" \
+    -e "s/^rust-version\\.workspace = true/rust-version = \"1.89\"/" \
     -e "s/^repository\\.workspace = true/repository = \"https:\\/\\/github.com\\/HaoZeke\\/rsx-rs\"/" \
     "${DEST}/Cargo.toml" > "${tmp}"
   mv "${tmp}" "${DEST}/Cargo.toml"

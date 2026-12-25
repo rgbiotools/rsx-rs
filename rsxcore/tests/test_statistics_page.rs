@@ -7,6 +7,9 @@
 //! for the same number, and checks that the page shows it. The library may differ from the
 //! arithmetic by a part in 1e10.
 
+// A part in 1e10 leaves room for the last digits of the platform's functions.
+#![allow(clippy::disallowed_methods)]
+
 use rsx_core::commands::sexcheck::{self, SexCheckParams};
 use rsx_core::stats::{self, BetaPrior, DirectionalModel, PrevalencePrior};
 use std::fmt::Write as _;
