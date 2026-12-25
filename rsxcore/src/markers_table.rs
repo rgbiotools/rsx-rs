@@ -584,22 +584,22 @@ const ABSENT: u64 = u64::from_le_bytes(*b"0\t0\t0\t0\t");
 
 /// Move `pos` over columns that hold a single `0`, and return how many there are.
 ///
-/// `pos` is at the start of a field. Eight bytes are compared at once, and the first
-/// byte that differs shows how many whole columns are equal. The last few bytes of a
-/// row are left to the caller.
+/// `pos` is at the start of a field. Eight bytes are compared at once. As long as they
+/// are equal the step is fixed, so the processor can read ahead of the comparison. The
+/// first byte that differs shows how many whole columns are left. The last few bytes of
+/// a row are left to the caller.
 #[inline(always)]
 fn skip_absent(bytes: &[u8], pos: &mut usize) -> usize {
-    let mut columns = 0;
+    let start = *pos;
     while let Some(word) = bytes[*pos..].first_chunk::<8>() {
         let differs = u64::from_le_bytes(*word) ^ ABSENT;
-        let same = (differs.trailing_zeros() / 16) as usize;
-        *pos += 2 * same;
-        columns += same;
-        if same < 4 {
+        if differs != 0 {
+            *pos += 2 * (differs.trailing_zeros() / 16) as usize;
             break;
         }
+        *pos += 8;
     }
-    columns
+    (*pos - start) / 2
 }
 
 /// Call `visit` with column and depth of each individual above depth 0, from left
@@ -616,8 +616,13 @@ where
     let mut pos = 0usize;
     let mut col = 0usize;
     while pos < bytes.len() {
-        col += skip_absent(bytes, &mut pos);
-        if col >= n_ind || pos >= bytes.len() {
+        if bytes[pos] == b'0' {
+            col += skip_absent(bytes, &mut pos);
+            if pos >= bytes.len() {
+                return;
+            }
+        }
+        if col >= n_ind {
             return;
         }
         let depth = parse_depth_inline(bytes, &mut pos);
