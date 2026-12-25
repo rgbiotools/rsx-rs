@@ -1355,6 +1355,84 @@ mod tests {
         }
     }
 
+    /// Logarithm of the likelihood of a marker with its loads integrated out on a grid, from the
+    /// formulas of the module page. `shares` are the probabilities of carriage.
+    fn integrated(
+        data: &Simulated,
+        depth: &[f64],
+        (size, spread): (f64, f64),
+        log_depth: f64,
+        shares: &[f64],
+    ) -> f64 {
+        let ln_prob = |y: f64, mean: f64| {
+            libm::lgamma(y + size) - libm::lgamma(size) - libm::lgamma(y + 1.0)
+                + size * (size / (size + mean)).ln()
+                + y * (mean / (size + mean)).ln()
+        };
+        let step = 0.04;
+        let sums = (-150..=150).map(|k| {
+            let load = step * f64::from(k);
+            let of_reads: f64 = depth
+                .iter()
+                .zip(shares)
+                .enumerate()
+                .map(|(i, (&y, share))| {
+                    let mean = (log_depth + load * data.design.x[2 * i + 1]).exp();
+                    let of_carrier = ln_prob(y, mean).exp();
+                    let stray = STRAY_SHARE * mean + STRAY_FLOOR;
+                    let of_stray = (y * stray.ln() - stray - libm::lgamma(y + 1.0)).exp();
+                    (share * of_carrier + (1.0 - share) * of_stray).ln()
+                })
+                .sum();
+            let of_load = -0.5 * (load / spread).powi(2)
+                - (spread * (2.0 * std::f64::consts::PI).sqrt()).ln();
+            of_reads + of_load + step.ln()
+        });
+        ln_sum(sums.collect::<Vec<_>>().into_iter())
+    }
+
+    /// Laplace's method gives nearly the same statistic as a sum over a grid of loads.
+    #[test]
+    fn statistic_is_that_of_integrated_loads() {
+        let mut both = [0, 20].map(Simulated::new);
+        let (mut largest, mut compared) = (0.0f64, 0);
+        for round in 0..24 {
+            let data = &mut both[round % 2];
+            let depth = data.marker();
+            let (design, exposure) = (&data.design, &data.exposure);
+            if depth.iter().filter(|&&y| y > 0.0).count() < LEAST_CARRIERS {
+                continue;
+            }
+            let (mut null, mut free) = (Vec::new(), Vec::new());
+            for_each_part(design, &depth, exposure, |reads, prior| {
+                let peaks = design.solve(reads, prior, &[Vec::new(), Vec::new()]);
+                let weight = prior.share.ln();
+                for ((model, own), peaks) in [(Model::Null, &mut null), (Model::Free, &mut free)]
+                    .into_iter()
+                    .zip(&peaks)
+                {
+                    let state = &highest(peaks).1;
+                    let shares: Vec<f64> = design
+                        .cell
+                        .iter()
+                        .map(|&cell| 1.0 / (1.0 + (-design.logit(cell, state, model)).exp()))
+                        .collect();
+                    let spread = prior.precision[0].powf(-0.5);
+                    let form = (reads.size, spread);
+                    own.push(weight + integrated(data, &depth, form, state.theta[0], &shares));
+                }
+            });
+            let top = |parts: &[f64]| ln_sum(parts.iter().copied());
+            let summed = 2.0 * (top(&free) - top(&null));
+            let laplace = design.test(&depth, exposure).statistic;
+            println!("{round} laplace {laplace:.3} grid {summed:.3}");
+            largest = largest.max((laplace - summed).abs());
+            compared += 1;
+        }
+        assert!(compared > 15);
+        assert!(largest < 0.5, "{largest}");
+    }
+
     #[test]
     fn no_random_start_leads_to_a_higher_peak() {
         let mut both = [0, 20].map(Simulated::new);
