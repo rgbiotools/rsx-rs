@@ -661,6 +661,18 @@ fn scan_presence_d1(bytes: &[u8], n_ind: usize, presence: &mut crate::bitset::Bi
     count
 }
 
+/// Mark every column that the row has. At a threshold of 0 each field counts,
+/// whatever it holds, and only columns missing at the end of a short row do not.
+#[cold]
+fn mark_all_columns(bytes: &[u8], n_ind: usize, presence: &mut crate::bitset::BitsetRow) -> u32 {
+    let fields = memchr::memchr_iter(b'\t', bytes).count() + 1;
+    let columns = fields.min(n_ind);
+    for col in 0..columns {
+        presence.set(col);
+    }
+    columns as u32
+}
+
 /// Single-pass direct byte scanner for presence bits at arbitrary `min_depth`.
 #[inline]
 fn scan_presence_min_depth(
@@ -669,14 +681,17 @@ fn scan_presence_min_depth(
     min_depth: u16,
     presence: &mut crate::bitset::BitsetRow,
 ) -> u32 {
+    if min_depth == 0 {
+        return mark_all_columns(bytes, n_ind, presence);
+    }
     let len = bytes.len();
     let mut pos = 0usize;
     let mut col = 0usize;
     let mut count = 0u32;
 
     while pos < len && col < n_ind {
-        // Fast path for literal "0\t" when min_depth > 0.
-        if min_depth > 0 && bytes[pos] == b'0' {
+        // Fast path for literal "0\t".
+        if bytes[pos] == b'0' {
             let next = pos + 1;
             if next == len {
                 break;
@@ -707,6 +722,10 @@ fn scan_depths_and_presence(
     depths: &mut [u16],
     presence: &mut crate::bitset::BitsetRow,
 ) -> u32 {
+    if min_depth == 0 {
+        scan_depths_only(bytes, n_ind, depths);
+        return mark_all_columns(bytes, n_ind, presence);
+    }
     let len = bytes.len();
     let mut pos = 0usize;
     let mut col = 0usize;
@@ -717,19 +736,11 @@ fn scan_depths_and_presence(
             let next = pos + 1;
             if next == len {
                 depths[col] = 0;
-                if min_depth == 0 {
-                    presence.set(col);
-                    count += 1;
-                }
                 col += 1;
                 break;
             }
             if bytes[next] == b'\t' {
                 depths[col] = 0;
-                if min_depth == 0 {
-                    presence.set(col);
-                    count += 1;
-                }
                 pos = next + 1;
                 col += 1;
                 continue;
@@ -750,7 +761,6 @@ fn scan_depths_and_presence(
 }
 
 /// Single-pass direct byte scanner storing only `u16` depths (for lazy materialization).
-#[cfg(feature = "parallel")]
 #[inline]
 fn scan_depths_only(bytes: &[u8], n_ind: usize, depths: &mut [u16]) {
     let len = bytes.len();
@@ -819,6 +829,9 @@ fn parse_depth_inline(bytes: &[u8], pos: &mut usize) -> u16 {
 /// Return true as soon as any individual column in `[0, n_individuals)` meets `min_depth`.
 #[inline]
 fn any_depth_field_present(line: &[u8], tab2: usize, n_individuals: usize, min_depth: u16) -> bool {
+    if min_depth == 0 {
+        return n_individuals > 0;
+    }
     let depth_start = tab2 + 1;
     if depth_start >= line.len() {
         return false;
@@ -869,7 +882,7 @@ fn any_depth_field_present(line: &[u8], tab2: usize, n_individuals: usize, min_d
     }
 
     while pos < len && col < n_individuals {
-        if min_depth > 0 && bytes[pos] == b'0' {
+        if bytes[pos] == b'0' {
             let next = pos + 1;
             if next == len {
                 return false;
@@ -990,12 +1003,9 @@ mod tests {
             "scan_depths_and_presence extra bits"
         );
 
-        #[cfg(feature = "parallel")]
-        {
-            let mut found = vec![4_242_u16; n_ind];
-            scan_depths_only(bytes, n_ind, &mut found);
-            prop_assert_eq!(&found, &depths, "scan_depths_only depths");
-        }
+        let mut found = vec![4_242_u16; n_ind];
+        scan_depths_only(bytes, n_ind, &mut found);
+        prop_assert_eq!(&found, &depths, "scan_depths_only depths");
 
         let mut line = b"7\tACGT\t".to_vec();
         let tab2 = line.len() - 1;
