@@ -21,10 +21,11 @@ All notable changes to rsx-rs are documented here.
   - Categories of pandas and polars and string-view columns gave empty ids, sequences,
     individuals and groups. With a categorical group column, `depth` returned a blank `Group`
     for every individual, and `distrib`, `signif` and `triage` stopped with
-    `Found 1 group(s) in popmap`. They now give the same results as plain strings, and so do
-    groups stored as 8-bit, 16-bit or floating-point whole numbers.
-  - Depths stored as `float16` or as string views counted as 0, so the markers of that individual
-    looked absent. They are now read.
+    `Found 1 group(s) in popmap`. A categorical column of individuals stopped every command that
+    takes a popmap with `duplicate individual ""`. They now give the same results as plain
+    strings, and so do groups stored as 8-bit, 16-bit or floating-point whole numbers.
+  - Depths stored as `float16` or as string views counted as 0, so the individual seemed to
+    have no markers. They are now read.
   - A column of any other type, such as a group or a depth stored as `bool`, is an error that
     names the column and its type.
 - **`pyrsx`:** in a popmap file that is used with a DataFrame, groups such as `true`, `1.5` or a
