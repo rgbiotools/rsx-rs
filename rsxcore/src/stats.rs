@@ -1117,91 +1117,19 @@ pub fn chi2_sf(x: f64, df: u32) -> f64 {
     special::gamma_q(0.5 * df as f64, 0.5 * x).clamp(0.0, 1.0)
 }
 
-/// Regularized incomplete beta function \(I_x(a, b)\) with explicit complement
-/// `one_minus_x = 1 - x` so callers with exact algebraic complements (such as
-/// `student_t_two_sided_p` where `x = df / (df + t^2)` and `1 - x = t^2 / (df + t^2)`)
-/// avoid `1 - x` catastrophic cancellation.
-fn betai_pair(x: f64, one_minus_x: f64, a: f64, b: f64) -> f64 {
-    if x <= 0.0 {
-        return 0.0;
-    }
-    if one_minus_x <= 0.0 || x >= 1.0 {
-        return 1.0;
-    }
-    let log_one_minus_x = if x < 0.5 {
-        (-x).ln_1p()
-    } else {
-        one_minus_x.ln()
-    };
-    let log_bt =
-        libm::lgamma(a + b) - libm::lgamma(a) - libm::lgamma(b) + a * x.ln() + b * log_one_minus_x;
-    let bt = log_bt.exp();
-    if x < (a + 1.0) / (a + b + 2.0) {
-        (bt * betacf(x, a, b) / a).clamp(0.0, 1.0)
-    } else {
-        (1.0 - bt * betacf(one_minus_x, b, a) / b).clamp(0.0, 1.0)
-    }
-}
-
-fn betacf(x: f64, a: f64, b: f64) -> f64 {
-    let fpmin = 1e-300_f64;
-    let qab = a + b;
-    let qap = a + 1.0;
-    let qam = a - 1.0;
-    let mut c = 1.0;
-    let mut d = 1.0 - qab * x / qap;
-    if d.abs() < fpmin {
-        d = fpmin;
-    }
-    d = 1.0 / d;
-    let mut h = d;
-    for m in 1..=200 {
-        let mf = m as f64;
-        let m2 = 2.0 * mf;
-        let aa = mf * (b - mf) * x / ((qam + m2) * (a + m2));
-        d = 1.0 + aa * d;
-        if d.abs() < fpmin {
-            d = fpmin;
-        }
-        c = 1.0 + aa / c;
-        if c.abs() < fpmin {
-            c = fpmin;
-        }
-        d = 1.0 / d;
-        h *= d * c;
-
-        let aa = -(a + mf) * (qab + mf) * x / ((a + m2) * (qap + m2));
-        d = 1.0 + aa * d;
-        if d.abs() < fpmin {
-            d = fpmin;
-        }
-        c = 1.0 + aa / c;
-        if c.abs() < fpmin {
-            c = fpmin;
-        }
-        d = 1.0 / d;
-        let del = d * c;
-        h *= del;
-        if (del - 1.0).abs() < 1e-14 {
-            break;
-        }
-    }
-    h
-}
-
-/// Two-sided Student-t p-value \(P(|T_{\text{df}}| \ge |t|)\).
+/// Two-sided Student-t p-value \(P(|T_{\text{df}}| \ge |t|)\), floored at 1e-16. The largest
+/// relative error found is 2e-14, for any `df >= 0.5`.
+///
+/// An infinite `df` gives the normal distribution, and an infinite `t` the floor. If `t` or
+/// `df` is NaN, or `df` is not positive, there is no test and the value is 1.
 pub fn student_t_two_sided_p(t: f64, df: f64) -> f64 {
-    if !t.is_finite() || !df.is_finite() || df <= 0.0 {
+    if t.is_nan() || df.is_nan() || df <= 0.0 {
         return 1.0;
     }
-    let t2 = t * t;
-    if t2 == 0.0 {
-        return 1.0;
+    if t.is_infinite() {
+        return 1e-16;
     }
-    let denom = df + t2;
-    let x = df / denom;
-    let one_minus_x = t2 / denom;
-    betai_pair(x, one_minus_x, 0.5 * df, 0.5).clamp(1e-16, 1.0)
+    special::student_t_tail(t, df).clamp(1e-16, 1.0)
 }
 
 /// Two-sample Welch's *t*-test (unequal variances) via Welford one-pass moments.
@@ -2417,6 +2345,14 @@ mod tests {
             assert_eq!(chi2_sf(f64::NAN, df), 1.0);
         }
         assert_eq!(chi2_sf(f64::INFINITY, 0), 1.0);
+
+        let normal = chi_squared_p(4.0);
+        assert!((student_t_two_sided_p(-2.0, f64::INFINITY) - normal).abs() < 1e-15);
+        assert_eq!(student_t_two_sided_p(f64::INFINITY, 5.0), 1e-16);
+        assert_eq!(student_t_two_sided_p(1e200, 5.0), 1e-16);
+        for (t, df) in [(f64::NAN, 5.0), (2.0, f64::NAN), (2.0, 0.0), (2.0, -1.0)] {
+            assert_eq!(student_t_two_sided_p(t, df), 1.0);
+        }
     }
 
     #[test]

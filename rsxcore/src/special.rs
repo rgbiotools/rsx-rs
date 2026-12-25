@@ -13,7 +13,7 @@
 //! doi:10.1145/131766.131776), and Gil, Segura and Temme (2012, doi:10.1137/120872553).
 
 use crate::eft::Sum2;
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_2_SQRT_PI, SQRT_2, TAU};
 
 /// Stirling's series for ln Γ(x) in powers of 1/x² (DLMF 5.11.1). The CUDA kernels take these
 /// numbers and [`STIRLING_FROM`] from here.
@@ -51,6 +51,13 @@ pub(crate) fn ln_rising(a: f64, k: f64) -> f64 {
     k * ((a + k).ln() - 1.0)
         + (a - 0.5) * (k / a).ln_1p()
         + (stirling_correction(a + k) - stirling_correction(a))
+}
+
+/// ln B(a, b) for a > 0 and b > 0. The largest error is 5e-14 times the larger of 1 and
+/// |ln B|, and 1e-14 times that number for arguments up to 1e12.
+pub(crate) fn ln_beta(a: f64, b: f64) -> f64 {
+    let (small, large) = if a <= b { (a, b) } else { (b, a) };
+    libm::lgamma(small) - ln_rising(large, small)
 }
 
 /// Number of terms after which [`log1p_gap`] is exact to 2e-18.
@@ -218,6 +225,141 @@ fn gamma_q_near_mean(a: f64, x: f64) -> f64 {
     0.5 * libm::erfc(exponent.sqrt().copysign(m)) + (-exponent).exp() / (TAU * a).sqrt() * s
 }
 
+/// P(|T| >= |t|) for Student's t with `df` degrees of freedom, `df` > 0 and `t` finite. The
+/// largest relative error is 2e-14 for tails above 1e-16.
+pub(crate) fn student_t_tail(t: f64, df: f64) -> f64 {
+    let square = t * t;
+    if square == 0.0 {
+        1.0
+    } else if df > 1e20 {
+        // The next term, t⁴/(4 df) relative, is below 1e-16 for every tail above 1e-16
+        libm::erfc(t.abs() / SQRT_2)
+    } else if df >= LARGE_DF && square <= df {
+        student_t_near_normal(square, df)
+    } else {
+        let denominator = df + square;
+        beta_i(df / denominator, square / denominator, 0.5 * df, 0.5)
+    }
+}
+
+/// Smallest number of degrees of freedom for [`student_t_near_normal`].
+const LARGE_DF: f64 = 40.0;
+
+/// (sinh z / z)^(-1/2) in powers of z², without the first coefficient, which is 1.
+const SINH_ROOT: [f64; 8] = [
+    -0.08333333333333333,
+    0.00625,
+    -0.0005042989417989418,
+    4.343722442680776e-05,
+    -3.896385732323232e-06,
+    3.5833354634507906e-07,
+    -3.349747072060578e-08,
+    3.1675854343161146e-09,
+];
+
+/// Tail of Student's t for many degrees of freedom and t² <= df.
+///
+/// This is the expansion of the incomplete beta function in incomplete gamma functions of
+/// Didonato and Morris (1992, section 9), with b = 1/2. The substitution x = e^(-w) in
+/// I(df/2, 1/2) leaves the integral of e^(-Tw) w^(-1/2) (sinh(w/2)/(w/2))^(-1/2) from
+/// ln(1 + t²/df) on, with T = df/2 - 1/4. The powers of w give Q(1/2 + 2n, u), where
+/// u = T ln(1 + t²/df). The same sum at t = 0 takes the place of the beta function.
+fn student_t_near_normal(square: f64, df: f64) -> f64 {
+    let scale = 0.5 * df - 0.25;
+    let u = scale * (square / df).ln_1p();
+    let mut order = 0.5;
+    // Q(1/2, u), and u^s e^(-u) / Γ(s + 1), by which Q(s + 1, u) is larger than Q(s, u)
+    let mut tail = libm::erfc(u.sqrt());
+    let mut more = FRAC_2_SQRT_PI * u.sqrt() * (-u).exp();
+    let mut weight = 1.0;
+    let (mut part, mut whole) = (tail, 1.0);
+    for coefficient in SINH_ROOT {
+        for _ in 0..2 {
+            tail += more;
+            weight *= order / (2.0 * scale);
+            order += 1.0;
+            more *= u / order;
+        }
+        part += coefficient * weight * tail;
+        whole += coefficient * weight;
+    }
+    part / whole
+}
+
+/// Regularized incomplete beta function I_x(a, b). `y` is 1 - x, which callers know better
+/// than the difference of the rounded numbers.
+fn beta_i(x: f64, y: f64, a: f64, b: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if y <= 0.0 {
+        return 1.0;
+    }
+    // The logarithm of a number near 1 has more digits in its distance from 1
+    let ln = |own: f64, other: f64| {
+        if other < 0.5 {
+            (-other).ln_1p()
+        } else {
+            own.ln()
+        }
+    };
+    let front = (a * ln(x, y) + b * ln(y, x) - ln_beta(a, b)).exp();
+    if x < (a + 1.0) / (a + b + 2.0) {
+        front * beta_fraction(x, a, b) / a
+    } else {
+        1.0 - front * beta_fraction(y, b, a) / b
+    }
+}
+
+/// Continued fraction of I_x(a, b) for x < (a + 1)/(a + b + 2) (DLMF 8.17.22), by the method
+/// of Lentz. [`student_t_tail`] needs it for b = 1/2 with a < 20 or x < 1/2, and for a = 1/2
+/// with b < 20. That takes at most 24 steps.
+fn beta_fraction(x: f64, a: f64, b: f64) -> f64 {
+    let fpmin = 1e-300_f64;
+    let qab = a + b;
+    let qap = a + 1.0;
+    let qam = a - 1.0;
+    let mut c = 1.0;
+    let mut d = 1.0 - qab * x / qap;
+    if d.abs() < fpmin {
+        d = fpmin;
+    }
+    d = 1.0 / d;
+    let mut h = d;
+    for m in 1..=200 {
+        let mf = m as f64;
+        let m2 = 2.0 * mf;
+        let aa = mf * (b - mf) * x / ((qam + m2) * (a + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < fpmin {
+            d = fpmin;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < fpmin {
+            c = fpmin;
+        }
+        d = 1.0 / d;
+        h *= d * c;
+
+        let aa = -(a + mf) * (qab + mf) * x / ((a + m2) * (qap + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < fpmin {
+            d = fpmin;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < fpmin {
+            c = fpmin;
+        }
+        d = 1.0 / d;
+        let del = d * c;
+        h *= del;
+        if (del - 1.0).abs() < 1e-14 {
+            break;
+        }
+    }
+    h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,10 +426,25 @@ mod tests {
     }
 
     #[test]
+    fn student_t_matches_the_reference_values() {
+        check("student_t", 5e-14, all, |row| {
+            stats::student_t_two_sided_p(row[0], row[1])
+        });
+    }
+
+    #[test]
     fn beta_functions_match_the_reference_values() {
+        check("log_beta", 1e-13, all, |row| ln_beta(row[0], row[1]));
         check("beta_binomial", 5e-12, all, |row| {
             ln_rising(row[2], row[0]) + ln_rising(row[3], row[1] - row[0])
                 - ln_rising(row[2] + row[3], row[1])
         });
+    }
+
+    #[test]
+    fn ln_beta_is_symmetric() {
+        for row in rows("log_beta") {
+            assert_eq!(ln_beta(row[0], row[1]), ln_beta(row[1], row[0]));
+        }
     }
 }
