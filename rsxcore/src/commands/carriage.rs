@@ -418,10 +418,13 @@ fn logit(share: f64, least: f64) -> f64 {
     (share / (1.0 - share)).ln()
 }
 
+/// Stratum of each individual, by name.
+pub type Strata = HashMap<String, String>;
+
 /// Population map, and the stratum of each individual when there is one.
 fn load_design(
     params: &CarriageParams,
-) -> Result<(Popmap, Option<HashMap<String, String>>), Box<dyn std::error::Error>> {
+) -> Result<(Popmap, Option<Strata>), Box<dyn std::error::Error>> {
     let path = Path::new(&params.popmap_file_path);
     let strata = params.strata_file_path.as_deref().map(Path::new);
     let mut three_columns = false;
@@ -464,7 +467,7 @@ struct CarriageRow {
 pub fn run_with_source<S: MarkerStream>(
     source: &S,
     popmap: &Popmap,
-    strata: Option<&HashMap<String, String>>,
+    strata: Option<&Strata>,
     params: &CarriageParams,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut groups = GroupConfig {

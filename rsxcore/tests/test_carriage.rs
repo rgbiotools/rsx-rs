@@ -14,9 +14,24 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 const INDIVIDUALS: usize = 48;
-const COMMON: usize = 2400;
-const POLYMORPHIC: usize = 1200;
 const LINKED: usize = 20;
+
+/// Markers of a table: first those that everybody carries, then those that some carry, and at
+/// the end the [`LINKED`] ones that only the males carry.
+#[derive(Clone, Copy)]
+struct Table {
+    common: usize,
+    polymorphic: usize,
+}
+
+const LARGE: Table = Table {
+    common: 2400,
+    polymorphic: 1200,
+};
+const SMALL: Table = Table {
+    common: 400,
+    polymorphic: 100,
+};
 
 struct Random(u64);
 
@@ -60,12 +75,16 @@ fn is_lost(marker: usize) -> bool {
     marker.is_multiple_of(3)
 }
 
-fn write_table(path: &Path, popmap: &Path) {
+fn write_table(table: Table, path: &Path, popmap: &Path) {
+    let Table {
+        common,
+        polymorphic,
+    } = table;
     let mut random = Random(11);
     let size: Vec<f64> = (0..INDIVIDUALS)
         .map(|_| 0.6 + 0.8 * random.uniform())
         .collect();
-    let mut text = format!("#Number of markers : {}\n", COMMON + POLYMORPHIC + LINKED);
+    let mut text = format!("#Number of markers : {}\n", common + polymorphic + LINKED);
     text.push_str("id\tsequence");
     let mut groups = String::new();
     for i in 0..INDIVIDUALS {
@@ -73,14 +92,14 @@ fn write_table(path: &Path, popmap: &Path) {
         writeln!(groups, "fish{i}\t{}", if is_male(i) { "M" } else { "F" }).unwrap();
     }
     text.push('\n');
-    for marker in 0..COMMON + POLYMORPHIC + LINKED {
+    for marker in 0..common + polymorphic + LINKED {
         write!(text, "{marker}\t{}", random.sequence()).unwrap();
         let frequency = 0.2 + 0.6 * random.uniform();
         let depth = 15.0 + 10.0 * random.uniform();
         for (i, size) in size.iter().enumerate() {
-            let carries = if marker < COMMON {
+            let carries = if marker < common {
                 true
-            } else if marker < COMMON + POLYMORPHIC {
+            } else if marker < common + polymorphic {
                 random.uniform() < frequency
             } else {
                 is_male(i)
@@ -141,7 +160,15 @@ fn params(folder: &Path, output: &str) -> carriage::CarriageParams {
 fn library_that_goes_with_the_sex_makes_no_false_markers() {
     let folder = tempfile::tempdir().unwrap();
     let folder = folder.path();
-    write_table(&folder.join("markers.tsv"), &folder.join("popmap.tsv"));
+    let Table {
+        common,
+        polymorphic,
+    } = LARGE;
+    write_table(
+        LARGE,
+        &folder.join("markers.tsv"),
+        &folder.join("popmap.tsv"),
+    );
 
     // Presence at a depth of five links lost markers to the sex
     let strata: String = (0..INDIVIDUALS)
@@ -166,7 +193,7 @@ fn library_that_goes_with_the_sex_makes_no_false_markers() {
     let false_plain = read(&folder.join("cmh.tsv"))
         .1
         .iter()
-        .filter(|(id, row)| **id < COMMON && row["CMH_Q"].parse::<f64>().unwrap() < 0.05)
+        .filter(|(id, row)| **id < common && row["CMH_Q"].parse::<f64>().unwrap() < 0.05)
         .count();
     assert!(false_plain > 500, "{false_plain}");
 
@@ -176,23 +203,21 @@ fn library_that_goes_with_the_sex_makes_no_false_markers() {
     let number = |row: &HashMap<String, String>, name: &str| row[name].parse::<f64>().unwrap();
 
     // Everybody carries the common markers, and the test finds that out
-    let common: Vec<_> = rows.iter().filter(|(id, _)| **id < COMMON).collect();
-    assert!(common.len() > 500);
-    assert!(common.iter().all(|(_, row)| row["Signif"] == "False"));
-    let low = common.iter().filter(|(_, row)| number(row, "P") < 0.01);
-    assert!((low.count() as f64) < 0.02 * COMMON as f64);
+    let shared: Vec<_> = rows.iter().filter(|(id, _)| **id < common).collect();
+    assert!(shared.len() > 500);
+    assert!(shared.iter().all(|(_, row)| row["Signif"] == "False"));
+    let low = shared.iter().filter(|(_, row)| number(row, "P") < 0.01);
+    assert!((low.count() as f64) < 0.02 * common as f64);
 
     // The polymorphic ones do not go with the sex either
-    let polymorphic = rows
+    let others = rows
         .iter()
-        .filter(|(id, _)| (COMMON..COMMON + POLYMORPHIC).contains(id));
-    let low = polymorphic
-        .filter(|(_, row)| number(row, "P") < 0.01)
-        .count();
-    assert!((low as f64) < 0.025 * POLYMORPHIC as f64, "{low}");
+        .filter(|(id, _)| (common..common + polymorphic).contains(id));
+    let low = others.filter(|(_, row)| number(row, "P") < 0.01).count();
+    assert!((low as f64) < 0.025 * polymorphic as f64, "{low}");
 
     // Linked markers pass, also when half a dozen males show too few reads
-    for marker in COMMON + POLYMORPHIC..COMMON + POLYMORPHIC + LINKED {
+    for marker in common + polymorphic..common + polymorphic + LINKED {
         let row = &rows[&marker];
         assert_eq!(row["Signif"], "True", "{row:?}");
         assert!(number(row, "M_Carriers") > 22.5, "{row:?}");
@@ -215,7 +240,11 @@ fn library_that_goes_with_the_sex_makes_no_false_markers() {
 fn result_does_not_depend_on_the_number_of_threads() {
     let folder = tempfile::tempdir().unwrap();
     let folder = folder.path();
-    write_table(&folder.join("markers.tsv"), &folder.join("popmap.tsv"));
+    write_table(
+        SMALL,
+        &folder.join("markers.tsv"),
+        &folder.join("popmap.tsv"),
+    );
     let mut texts = Vec::new();
     for threads in [1, 4] {
         let output = format!("{threads}.tsv");

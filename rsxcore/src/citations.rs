@@ -880,6 +880,11 @@ mod tests {
         assert!(cmh_keys.contains(&MANTEL_HAENSZEL_PAPER.key));
         assert!(cmh_keys.contains(&TARONE_HETEROGENEITY_PAPER.key));
 
+        let carriage = for_methods("carriage", None, None, false);
+        let carriage_keys: Vec<&str> = carriage.entries.iter().map(|e| e.key).collect();
+        assert!(carriage_keys.contains(&DEMPSTER_EM_PAPER.key));
+        assert!(carriage_keys.contains(&BENJAMINI_HOCHBERG_PAPER.key));
+
         let assoc = for_methods("assoc", None, None, false);
         let assoc_keys: Vec<&str> = assoc.entries.iter().map(|e| e.key).collect();
         assert!(assoc_keys.contains(&RAO_SCORE_PAPER.key));
