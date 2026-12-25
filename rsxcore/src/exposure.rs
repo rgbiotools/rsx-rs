@@ -608,6 +608,10 @@ impl Factors {
                 *value -= mean;
             }
         }
+        for load in u.chunks_mut(r + 1) {
+            let shift: f64 = load[1..].iter().zip(&centre).map(|(w, m)| w * m).sum();
+            load[0] += shift;
+        }
         let mut root = vec![0.0; r * r];
         for row in self.axes.chunks(r) {
             for a in 0..r {
@@ -629,8 +633,6 @@ impl Factors {
         }
         let mut old = vec![0.0; r];
         for load in u.chunks_mut(r + 1) {
-            let shift: f64 = load[1..].iter().zip(&centre).map(|(w, m)| w * m).sum();
-            load[0] += shift;
             old.copy_from_slice(&load[1..]);
             for b in 0..r {
                 load[b + 1] = (b..r).map(|a| root[a * r + b] * old[a]).sum();
