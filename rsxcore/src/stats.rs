@@ -649,14 +649,13 @@ pub(crate) fn bayes_factor_2x2_with_validated_model(
     (log_h1 - log_h0).exp()
 }
 
+/// ln B(k + alpha, n - k + beta) - ln B(alpha, beta), from three rising factorials. The two beta
+/// functions themselves share their first digits when the prior is strong. The CUDA kernel has
+/// the same terms.
 fn log_beta_binom_with_prior(k: u64, n: u64, prior: BetaPrior) -> f64 {
     debug_assert!(k <= n);
-    log_beta(k as f64 + prior.alpha, (n - k) as f64 + prior.beta)
-        - log_beta(prior.alpha, prior.beta)
-}
-
-fn log_beta(alpha: f64, beta: f64) -> f64 {
-    libm::lgamma(alpha) + libm::lgamma(beta) - libm::lgamma(alpha + beta)
+    special::ln_rising(prior.alpha, k as f64) + special::ln_rising(prior.beta, (n - k) as f64)
+        - special::ln_rising(prior.alpha + prior.beta, n as f64)
 }
 
 /// Parameters of the directional binomial-mixture model.
@@ -2418,6 +2417,22 @@ mod tests {
             assert_eq!(chi2_sf(f64::NAN, df), 1.0);
         }
         assert_eq!(chi2_sf(f64::INFINITY, 0), 1.0);
+    }
+
+    #[test]
+    fn test_bayes_factor_with_a_strong_prior() {
+        // A prior this narrow fixes the prevalence at 1/2, so both hypotheses are the same
+        let narrow = BetaPrior {
+            alpha: 1e18,
+            beta: 1e18,
+        };
+        let model = BayesFactorModel {
+            alternative_group1: narrow,
+            alternative_group2: narrow,
+            null: narrow,
+        };
+        let factor = bayes_factor_2x2_with_model(18, 3, 20, 25, &model).unwrap();
+        assert!((factor - 1.0).abs() < 1e-11, "{factor}");
     }
 
     #[test]

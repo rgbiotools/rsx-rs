@@ -13,7 +13,7 @@
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", test))]
 const CUDA_KERNEL_SOURCE: &str = r#"
     struct AssociationCounts {
         unsigned int group1;
@@ -43,21 +43,37 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         struct BetaPrior bayes_null;
     };
 
-    __device__ double rsx_log_beta(double alpha, double beta) {
-        return lgamma(alpha) + lgamma(beta) - lgamma(alpha + beta);
+    // The functions from here to rsx_log_beta_binomial follow `special.rs` term by term. Their
+    // constants are written in front of this source.
+    __device__ double rsx_stirling_correction(double x) {
+        const double terms[] = RSX_STIRLING;
+        double t = 1.0 / (x * x);
+        double sum = 0.0;
+        for (int i = (int)(sizeof(terms) / sizeof(terms[0])) - 1; i >= 0; --i) {
+            sum = sum * t + terms[i];
+        }
+        return sum / x;
+    }
+
+    __device__ double rsx_ln_rising(double a, double k) {
+        if (a < RSX_STIRLING_FROM) return lgamma(a + k) - lgamma(a);
+        return k * (log(a + k) - 1.0)
+             + (a - 0.5) * log1p(k / a)
+             + (rsx_stirling_correction(a + k) - rsx_stirling_correction(a));
     }
 
     __device__ double rsx_log_beta_binomial(
         double k, double n, double alpha, double beta
     ) {
-        return rsx_log_beta(k + alpha, (n - k) + beta) - rsx_log_beta(alpha, beta);
+        return rsx_ln_rising(alpha, k) + rsx_ln_rising(beta, n - k)
+             - rsx_ln_rising(alpha + beta, n);
     }
 
     __device__ double rsx_log_prevalence_marginal(
         double k, double n, struct PrevalencePrior prior
     ) {
         if (prior.kind == 0u) {
-            return k * log(prior.first) + (n - k) * log(1.0 - prior.first);
+            return k * log(prior.first) + (n - k) * log1p(-prior.first);
         }
         return rsx_log_beta_binomial(k, n, prior.first, prior.second);
     }
@@ -321,6 +337,18 @@ const CUDA_KERNEL_SOURCE: &str = r#"
     }
 "#;
 
+/// Constants of the kernels, as binary64 numbers that `special.rs` uses as well.
+#[cfg(any(feature = "cuda", test))]
+fn cuda_constants() -> String {
+    use crate::special::{STIRLING, STIRLING_FROM};
+
+    let stirling = STIRLING.map(|term| format!("{term:?}")).join(", ");
+    format!(
+        "#define RSX_STIRLING {{{stirling}}}\n\
+         #define RSX_STIRLING_FROM {STIRLING_FROM:?}\n"
+    )
+}
+
 #[cfg(feature = "cuda")]
 struct CachedCudaModule {
     context: std::sync::Arc<cudarc::driver::CudaContext>,
@@ -424,7 +452,7 @@ fn cuda_module() -> Result<(&'static CachedCudaModule, f64), Box<dyn std::error:
     let (major, minor) = context.compute_capability()?;
     let architecture: &'static str = Box::leak(format!("compute_{major}{minor}").into_boxed_str());
     let ptx = compile_ptx_with_opts(
-        CUDA_KERNEL_SOURCE,
+        cuda_constants() + CUDA_KERNEL_SOURCE,
         cudarc::nvrtc::CompileOptions {
             arch: Some(architecture),
             ..Default::default()
@@ -1414,5 +1442,44 @@ impl GramAccumulator {
             }
         }
         Ok((self.gram, self.mean, self.markers))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::special::{STIRLING, STIRLING_FROM};
+
+    #[test]
+    fn kernels_read_the_constants_of_the_host() {
+        let text = cuda_constants();
+        let constants: std::collections::HashMap<&str, &str> = text
+            .lines()
+            .map(|line| {
+                let (name, value) = line
+                    .strip_prefix("#define ")
+                    .unwrap()
+                    .split_once(' ')
+                    .unwrap();
+                (name, value)
+            })
+            .collect();
+        let numbers = |name: &str| -> Vec<f64> {
+            constants[name]
+                .trim_matches(['{', '}'])
+                .split(", ")
+                .map(|number| number.parse().unwrap())
+                .collect()
+        };
+        assert_eq!(numbers("RSX_STIRLING"), STIRLING);
+        assert_eq!(numbers("RSX_STIRLING_FROM"), [STIRLING_FROM]);
+
+        let mut used = std::collections::HashSet::new();
+        for word in CUDA_KERNEL_SOURCE.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+            if word.starts_with("RSX_") {
+                used.insert(word);
+            }
+        }
+        assert_eq!(used, constants.keys().copied().collect());
     }
 }

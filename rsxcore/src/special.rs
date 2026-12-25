@@ -15,8 +15,9 @@
 use crate::eft::Sum2;
 use std::f64::consts::TAU;
 
-/// Stirling's series for ln Γ(x) in powers of 1/x² (DLMF 5.11.1).
-const STIRLING: [f64; 8] = [
+/// Stirling's series for ln Γ(x) in powers of 1/x² (DLMF 5.11.1). The CUDA kernels take these
+/// numbers and [`STIRLING_FROM`] from here.
+pub(crate) const STIRLING: [f64; 8] = [
     1.0 / 12.0,
     -1.0 / 360.0,
     1.0 / 1260.0,
@@ -28,12 +29,28 @@ const STIRLING: [f64; 8] = [
 ];
 
 /// Smallest argument of [`stirling_correction`]. The first term left out is below 2e-18 there.
-const STIRLING_FROM: f64 = 10.0;
+pub(crate) const STIRLING_FROM: f64 = 10.0;
 
 /// ln Γ(x) - ((x - 1/2) ln x - x + ln(2π)/2) for x >= [`STIRLING_FROM`].
 fn stirling_correction(x: f64) -> f64 {
     let t = 1.0 / (x * x);
     STIRLING.iter().rev().fold(0.0, |sum, term| sum * t + term) / x
+}
+
+/// ln Γ(a + k) - ln Γ(a) for a > 0 and k >= 0. For a whole k this is the logarithm of
+/// a (a + 1) ... (a + k - 1).
+///
+/// Two values of ln Γ lose the digits that they share, so from [`STIRLING_FROM`] on the
+/// difference is taken term by term in Stirling's formula, as in Algorithm 708. The three
+/// calls behind the ratio of two beta functions, B(k + α, n - k + β)/B(α, β), give its
+/// logarithm L to 2e-12 times the larger of 1 and |L|.
+pub(crate) fn ln_rising(a: f64, k: f64) -> f64 {
+    if a < STIRLING_FROM {
+        return libm::lgamma(a + k) - libm::lgamma(a);
+    }
+    k * ((a + k).ln() - 1.0)
+        + (a - 0.5) * (k / a).ln_1p()
+        + (stirling_correction(a + k) - stirling_correction(a))
 }
 
 /// Number of terms after which [`log1p_gap`] is exact to 2e-18.
@@ -219,6 +236,10 @@ mod tests {
             .collect()
     }
 
+    fn all(_: &[f64]) -> bool {
+        true
+    }
+
     /// Compare `function` with the rows of the table that are `wanted`. The error of a
     /// logarithm below 1 is absolute, because its exponential is what counts.
     fn check(
@@ -259,6 +280,14 @@ mod tests {
         let whole = |row: &[f64]| (2.0 * row[0]).fract() == 0.0;
         check("gamma_q", 5e-13, whole, |row| {
             stats::chi2_sf(2.0 * row[1], (2.0 * row[0]) as u32)
+        });
+    }
+
+    #[test]
+    fn beta_functions_match_the_reference_values() {
+        check("beta_binomial", 5e-12, all, |row| {
+            ln_rising(row[2], row[0]) + ln_rising(row[3], row[1] - row[0])
+                - ln_rising(row[2] + row[3], row[1])
         });
     }
 }
