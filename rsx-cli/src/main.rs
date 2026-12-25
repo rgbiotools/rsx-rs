@@ -923,10 +923,11 @@ structure confounding without discrete stratum labels.")]
         groups: Option<Vec<String>>,
     },
 
-    /// Infer XY/ZW/ESD sex-determination system via EM and flag sex-reversed samples.
+    /// Infer an XY or ZW system via EM and flag sex-reversed samples.
     #[command(after_help = "\
 Fits a 3-component Directional Empirical Bayes EM mixture to infer the sex
-system (XY, ZW, or undifferentiated/ESD), then computes per-individual
+system (XY or ZW, or undifferentiated when too few markers follow the groups,
+which is not evidence of environmental sex determination), then computes per-individual
 log-likelihood ratios across high-posterior sex-linked markers to flag
 mislabelled or sex-reversed individuals (XX male / XY female / sample swaps).")]
     Sexcheck {
