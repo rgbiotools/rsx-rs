@@ -8,8 +8,8 @@ All notable changes to rsx-rs are documented here.
 - **P-values of the chi-squared distribution with many degrees of freedom** (`chi2_sf`): the
   calculation stopped after 400 steps, so the result was wrong by 3e-5 at 20 000 degrees of
   freedom and 0.536 in place of 0.499 at 100 000. The largest relative error found is now
-  2e-13 for any number of degrees, and the time does not grow with it. An infinite statistic gives 0,
-  not 1. The combination of p-values with Fisher's method uses this function.
+  2e-13 for any number of degrees, and the time does not grow with it. An infinite statistic
+  gives 0, not 1. The combination of p-values with Fisher's method uses this function.
 - **Bayes factors and posteriors with strong priors**: with Beta parameters of 1e12 a marginal
   likelihood was wrong by 0.5%, and from 1e16 on it had no correct digit. The CUDA kernel had
   the same error.
