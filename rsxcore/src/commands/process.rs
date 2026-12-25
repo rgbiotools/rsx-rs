@@ -584,4 +584,76 @@ mod tests {
             "must fail when an individual cannot be read, got Ok"
         );
     }
+
+    /// A tag and its reverse complement have one signature. When both have the same
+    /// number of reads, the first in the order of the bases stays, in every run.
+    #[test]
+    fn kmer_dedup_keeps_the_first_of_equal_tags() {
+        const LENGTH: usize = 24;
+        let revcomp = |tag: &str| -> String {
+            let pairs = |base| match base {
+                'A' => 'T',
+                'C' => 'G',
+                'G' => 'C',
+                _ => 'A',
+            };
+            tag.chars().rev().map(pairs).collect()
+        };
+        let mut state = 1_u64;
+        let mut pairs: Vec<(String, String)> = (0..60)
+            .map(|_| {
+                let tag: String = (0..LENGTH)
+                    .map(|_| {
+                        state = state
+                            .wrapping_mul(6_364_136_223_846_793_005)
+                            .wrapping_add(1);
+                        ['A', 'C', 'G', 'T'][(state >> 62) as usize]
+                    })
+                    .collect();
+                let other = revcomp(&tag);
+                (tag, other)
+            })
+            .collect();
+        let expected: std::collections::BTreeSet<String> = pairs
+            .iter()
+            .map(|(tag, other)| tag.min(other).clone())
+            .collect();
+        assert_eq!(expected.len(), 60);
+        // With more reads the later one stays.
+        let first = pairs[0].0.clone().max(pairs[0].1.clone());
+        pairs.push((first.clone(), first.clone()));
+
+        // Fewer than eight files are merged one after the other, more in shards.
+        for n_files in [2, 9] {
+            let dir = tempfile::tempdir().unwrap();
+            let reads = dir.path().join("reads");
+            std::fs::create_dir(&reads).unwrap();
+            for file in 0..n_files {
+                let body: String = pairs
+                    .iter()
+                    .map(|(tag, other)| format!(">a\n{tag}\n>b\n{other}\n"))
+                    .collect();
+                std::fs::write(reads.join(format!("ind{file}.fa")), body).unwrap();
+            }
+            let out = dir.path().join("markers.tsv");
+            run(&ProcessParams {
+                input_dir_path: reads.to_str().unwrap().to_string(),
+                output_file_path: out.to_str().unwrap().to_string(),
+                n_threads: 2,
+                min_depth: 1,
+                kmer_dedup: Some(LENGTH),
+            })
+            .unwrap();
+            let table = std::fs::read_to_string(&out).unwrap();
+            let kept: std::collections::BTreeSet<String> = table
+                .lines()
+                .skip(2)
+                .map(|line| line.split('\t').nth(1).unwrap().to_string())
+                .collect();
+            let mut expected = expected.clone();
+            expected.remove(&revcomp(&first));
+            expected.insert(first.clone());
+            assert_eq!(kept, expected, "{n_files} files");
+        }
+    }
 }
