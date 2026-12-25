@@ -52,6 +52,11 @@ All notable changes to rsx-rs are documented here.
   (`rsxcore/src/exposure.rs`, `rsxcore/src/commands/carriage.rs`)**: logarithms,
   log-gamma, compensated sums, the factorisation of symmetric matrices and the
   orthogonal axes.
+- **Results of `carriage` change once (`rsxcore/src/exposure.rs`)**: the axes of the
+  exposure lie along the principal directions of the loads. Their orientation was up to
+  rounding before, and it decides which markers the axes are learned from. The last bit
+  of a single number, or the mathematical library of another system, changed most
+  numbers of the result in the second or third digit.
 - **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
   logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
   beta function, Student's t, compensated sums, and the kernels of the Gram
