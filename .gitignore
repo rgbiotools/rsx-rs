@@ -70,6 +70,7 @@ benchmarks/data/*/*.sa
 benchmarks/data-regenerated/
 benchmarks/literature-workdir/
 benchmarks/ground-truth-parts/
+benchmarks/results/ground_truth_runs.csv.gz
 benchmarks/methods-parts/
 benchmarks/tools/
 repro/benchmarks/figshare_package/

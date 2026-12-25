@@ -435,6 +435,15 @@ alleles, as a family would. The command warns in both.
 Take its hits for candidates until a genome puts them in one place or other individuals
 confirm them.
 
+With many fish and reads the command can also take the half reads of X-linked tags in males
+for a library. It then finds no marker of the sex, and =axes_explain= is near 1. When all
+individuals were in one library, compare with a run at =--max-axes 0=.
+
+#+begin_export rst
+:doc:`../explanation/power` has the power and the error rate of ``signif``, ``triage``, ``cmh`` and
+``carriage`` on tables with known markers, and these six species with every command and RADSex.
+#+end_export
+
 A marker that is polymorphic for other reasons than the library is tested like
 in any other test: differences in ancestry between the groups need =--strata=.
 The exposure comes from common markers, so a library that differs only in rare

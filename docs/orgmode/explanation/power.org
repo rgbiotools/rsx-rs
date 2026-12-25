@@ -1,0 +1,469 @@
+#+TITLE: Would You Have Found the Markers?
+#+AUTHOR: [[https://rgoswami.me][Rohit Goswami]], Ruhila Goswami
+#+EMAIL: rgoswami@ieee.org
+#+OPTIONS: toc:t num:nil ^:nil author:nil
+
+With this number of fish and this read depth, would =rsx= have found the markers of the sex?
+And if it found none, does that mean anything? This page answers with tables whose true
+markers are known: simulated ones, and tables of real fish with planted markers.
+
+* In short
+
+- *Ten fish of each sex or fewer:* =signif= with the Bonferroni correction cannot report a
+  marker from a table with more than about 870 tested markers. An empty result says nothing.
+- *Fifteen fish of each sex* are enough for markers that every male carries. At 20 reads
+  =signif -d 1= finds three in four of them.
+- *Markers that only a part of the males carry* need 30 to 50 fish of each sex.
+- *A low =-d= finds more.* At 15 fish and 20 reads =signif= finds 76% of the markers of
+  every Y with =-d 1= and 18% with =-d 5=, because such a marker has only half the reads.
+- *Keep both sexes in every library, and take them from the same families.* Otherwise the
+  commands report markers that have nothing to do with the sex, and more fish make this
+  worse.
+
+* The smallest groups that can pass
+:PROPERTIES:
+:CUSTOM_ID: smallest
+:END:
+
+The Bonferroni correction multiplies each p-value by the number of markers in the table. A
+small group has a smallest possible p-value, the one of a marker in every male and no
+female. When even that one fails, =signif= cannot report anything, whatever the genome
+holds. This table gives the largest number of tested markers with which a marker can still
+pass.
+
+# table limits
+| Fish of each sex | all males, =chisq= | all males, =fisher= | 80% of males, =chisq= | 60% of males, =chisq= |
+|------------------+--------------------+---------------------+-----------------------+-----------------------|
+| 5                |                  4 |                   6 |                     0 |                     0 |
+| 8                |                100 |                 320 |                     5 |                     1 |
+| 10               |                870 |               4,600 |                    35 |                     3 |
+| 12               |              7,000 |              67,000 |                   250 |                     7 |
+| 15               |            150,000 |           3,800,000 |                 1,200 |                    34 |
+| 20               |         26,000,000 |                 any |                38,000 |                   330 |
+| 25               |                any |                 any |             1,200,000 |                 3,200 |
+| 30               |                any |                 any |            36,000,000 |                29,000 |
+| 40               |                any |                 any |                   any |             2,400,000 |
+# end limits
+
+The columns for 80% and 60% of the males show how much larger the groups have to be when
+some males lack the marker or its reads. =--test fisher= allows somewhat smaller groups. So
+does =--correction fdr= when a table holds many markers of the sex: with ten fish and 20
+reads, =signif= found none of the markers of every Y with the Bonferroni correction and 88%
+with =fdr=. The simulated species has 600 markers of the sex. One with a handful gains
+little.
+
+=rsx= writes the number of tested markers in the first line of its results. Compare it with
+the row of your groups before you read an empty result.
+
+* Group size and depth
+
+Each simulated table has about 40,000 tags, and 600 of them are markers to be found. The
+depth is the median number of reads of a tag that both chromosomes carry, in a library that
+loses nothing. A marker of the Y has one copy and so half the reads. Each number is a mean
+over 20 tables.
+
+#+begin_export rst
+.. figure:: /_static/figures/ground_truth_depth.svg
+   :alt: Share of the markers of the Y that signif, triage, cmh and carriage find, by group size, read depth and library design
+   :width: 100%
+   :align: center
+
+   Markers that every male carries and no female: the share that each command finds. The
+   rows are the commands, the columns the designs of the libraries.
+#+end_export
+
+All commands ran at =-d 1=, and =signif= also at =-d 5=. Of the two that use the Bonferroni
+correction, only =carriage= finds markers with ten fish, because it uses the number of reads
+and not only their presence. =cmh= and =triage= find more than =signif=, but their rules
+allow a share of false hits. In the first two designs every command kept its promise at each
+group size and depth.
+
+A species has more than one marker of the sex, and one is enough. The next table gives the
+chance, in percent, to report at least one of ten markers, for one library.
+
+# table any-one
+| Fish of each sex | Reads of two copies | =signif -d 1=, all males | =signif -d 5=, all males | =carriage -d 1=, all males | =signif -d 1=, 60% of males | =signif -d 5=, 60% of males | =carriage -d 1=, 60% of males |
+|------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
+| 5                |                   5 |                        0 |                        0 |                          0 |                           0 |                           0 |                             0 |
+|                  |                  10 |                        0 |                        0 |                          0 |                           0 |                           0 |                             0 |
+|                  |                  20 |                        0 |                        0 |                          0 |                           0 |                           0 |                             0 |
+|                  |                  40 |                        0 |                        0 |                          0 |                           0 |                           0 |                             0 |
+|------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
+| 10               |                   5 |                        0 |                        0 |                         85 |                           0 |                           0 |                             0 |
+|                  |                  10 |                        0 |                        0 |                        100 |                           0 |                           0 |                             3 |
+|                  |                  20 |                        0 |                        0 |                        100 |                           0 |                           0 |                             7 |
+|                  |                  40 |                        0 |                        0 |                        100 |                           0 |                           0 |                             6 |
+|------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
+| 15               |                   5 |                       75 |                        0 |                        100 |                           0 |                           0 |                            24 |
+|                  |                  10 |                       99 |                       10 |                        100 |                           0 |                           0 |                            40 |
+|                  |                  20 |                      100 |                       84 |                        100 |                           0 |                           0 |                            51 |
+|                  |                  40 |                      100 |                      100 |                        100 |                           0 |                           0 |                            61 |
+|------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
+| 20               |                   5 |                      100 |                       10 |                        100 |                           2 |                           0 |                            70 |
+|                  |                  10 |                      100 |                       88 |                        100 |                           9 |                           2 |                            95 |
+|                  |                  20 |                      100 |                      100 |                         95 |                          13 |                          12 |                            93 |
+|                  |                  40 |                      100 |                      100 |                        100 |                          14 |                          26 |                            99 |
+|------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
+| 30               |                   5 |                      100 |                       34 |                        100 |                          70 |                           0 |                           100 |
+|                  |                  10 |                      100 |                       99 |                        100 |                          94 |                          19 |                           100 |
+|                  |                  20 |                      100 |                      100 |                        100 |                          99 |                          78 |                           100 |
+|                  |                  40 |                      100 |                      100 |                        100 |                          99 |                          98 |                           100 |
+|------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
+| 50               |                   5 |                      100 |                       90 |                        100 |                         100 |                          25 |                           100 |
+|                  |                  10 |                      100 |                      100 |                        100 |                         100 |                          95 |                           100 |
+|                  |                  20 |                      100 |                      100 |                         75 |                         100 |                         100 |                            75 |
+|                  |                  40 |                      100 |                      100 |                          0 |                         100 |                         100 |                             0 |
+# end any-one
+
+The zeros of =carriage= in the last row are a failure of the command and not of the data,
+see [[#x-dosage][below]].
+
+* Markers that not every male carries
+
+#+begin_export rst
+.. figure:: /_static/figures/ground_truth_penetrance.svg
+   :alt: Share of the markers that each command finds, by group size and by the share of males that carry the marker
+   :width: 100%
+   :align: center
+
+   The same at 20 reads, for markers that a part of the males carry, and for one that is in
+   10% of the females as well.
+#+end_export
+
+With 15 fish of each sex =signif= finds 2% of the markers that 80% of the males carry, with
+30 it finds 97%. For 60% of the males the same step is from 30 fish (38%) to 50 (99%).
+Several types of the Y in one species have this effect too, because the males of one type
+lack the markers of the others.
+
+* Where the commands fail
+
+Each cell has two numbers: the markers of every Y that were found, in percent, and the false
+hits that the correction allows. For =signif= and =carriage= the second number is the share
+of tables with one false hit or more, which should be 5 or less. For =triage= and =cmh= it
+is the mean share of false hits among all hits, which should be 10 or less and 5 or less.
+Stars mark numbers that are above, beyond what 20 tables can show by chance (at a level of
+1%). =cmh= has the library as the stratum, or else the population. All designs have 20
+reads.
+
+30 fish of each sex:
+
+# table scenarios-30
+| Design                                          | =signif -d 1= | =signif -d 5= | =triage -d 1= | =cmh -d 1= | =carriage -d 1= |
+|-------------------------------------------------+---------------+---------------+---------------+------------+-----------------|
+| One library, no effect                          | 100 / 0       | 82 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
+| The same in a ZW species                        | 100 / 0       | 84 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
+| Three types of the Y                            | 100 / 0       | 82 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
+| One label in 15 is wrong                        | 99 / 0        | 65 / 0        | 99 / 0        | 100 / 0    | 90 / 0          |
+| One label in 5 is wrong                         | 0 / 0         | 1 / 0         | 72 / 0        | 98 / 0     | 10 / 5          |
+| Three families, both sexes from each            | 100 / 0       | 82 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
+| Three families of males, three other of females | 100 / *100*   | 82 / *100*    | 100 / *37*    | 100 / *77* | 3 / *100*       |
+| All males are brothers                          | 100 / *100*   | 82 / *100*    | 100 / *60*    | 100 / *88* | 0 / *100*       |
+| Two populations, both sexes alike               | 100 / 0       | 82 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
+| Two populations, 80 : 20 by sex                 | 100 / *65*    | 81 / *40*     | 100 / 1       | 100 / 0    | 0 / *100*       |
+| No sex chromosomes                              | - / 0         | - / 0         | - / 0         | - / 0      | - / 0           |
+| No sex chromosomes, libraries 80 : 20 by sex    | - / *100*     | - / *100*     | - / *100*     | - / 0      | - / 10          |
+| Libraries 80 : 20 by sex                        | 76 / *100*    | 51 / *100*    | 76 / *57*     | 99 / 0     | 96 / 10         |
+| - and tags on fragments of two lengths          | 75 / *100*    | 51 / *100*    | 76 / *55*     | 99 / 0     | 96 / *95*       |
+| - and tags that only one kind of library cuts   | 75 / *100*    | 50 / *100*    | 76 / *61*     | 99 / 0     | 96 / 5          |
+| A library for each sex                          | 74 / *100*    | 51 / *100*    | 75 / *90*     | no test    | 0 / *100*       |
+| - and 40 fish of unknown sex                    | 72 / *100*    | 50 / *100*    | 73 / *90*     | no test    | 79 / *25*       |
+| Males at a fifth of the reads                   | 76 / *100*    | 1 / *100*     | 80 / *13*     | 98 / *65*  | 96 / 10         |
+# end scenarios-30
+
+15 fish of each sex:
+
+# table scenarios-15
+| Design                                          | =signif -d 1= | =signif -d 5= | =triage -d 1= | =cmh -d 1= | =carriage -d 1= |
+|-------------------------------------------------+---------------+---------------+---------------+------------+-----------------|
+| One library, no effect                          | 76 / 0        | 18 / 0        | 100 / 0       | 100 / 0    | 99 / 10         |
+| The same in a ZW species                        | 76 / 0        | 19 / 0        | 99 / 0        | 100 / 0    | 98 / 0          |
+| Three types of the Y                            | 74 / 0        | 16 / 0        | 99 / 0        | 99 / 0     | 99 / 5          |
+| One label in 15 is wrong                        | 0 / 0         | 0 / 0         | 98 / 0        | 98 / 0     | 81 / 5          |
+| One label in 5 is wrong                         | 0 / 0         | 0 / 0         | 0 / 8         | 0 / 0      | 0 / 0           |
+| Three families, both sexes from each            | 77 / 0        | 20 / 0        | 99 / 0        | 100 / 0    | 99 / 0          |
+| Three families of males, three other of females | 75 / *80*     | 17 / *60*     | 99 / *27*     | 100 / *35* | 69 / *100*      |
+| All males are brothers                          | 76 / *100*    | 19 / *95*     | 99 / *46*     | 100 / *66* | 0 / *100*       |
+| Two populations, both sexes alike               | 77 / 0        | 19 / 0        | 100 / 0       | 100 / 0    | 99 / 0          |
+| Two populations, 80 : 20 by sex                 | 77 / 0        | 20 / 0        | 99 / 1        | 98 / 0     | 99 / *40*       |
+| No sex chromosomes                              | - / 0         | - / 0         | - / 30        | - / 0      | - / 5           |
+| No sex chromosomes, libraries 80 : 20 by sex    | - / 0         | - / 0         | - / *100*     | - / 0      | - / 0           |
+| Libraries 80 : 20 by sex                        | 48 / 0        | 10 / 0        | 72 / 13       | 46 / 0     | 72 / 5          |
+| - and tags on fragments of two lengths          | 50 / 0        | 11 / 0        | 74 / 10       | 58 / 0     | 74 / 0          |
+| - and tags that only one kind of library cuts   | 48 / 0        | 11 / 0        | 73 / *16*     | 54 / 0     | 72 / 10         |
+| A library for each sex                          | 48 / *100*    | 10 / *100*    | 70 / *90*     | no test    | 8 / *90*        |
+| - and 40 fish of unknown sex                    | 50 / *100*    | 11 / *100*    | 72 / *90*     | no test    | 72 / 0          |
+| Males at a fifth of the reads                   | 7 / 10        | 0 / *100*     | 61 / *13*     | 60 / *9*   | 61 / 5          |
+# end scenarios-15
+
+- *The library goes with the sex.* =signif= and =triage= report tags that one kind of
+  library loses. With 30 fish of each sex all tables of =signif= have false hits, and more
+  than half of the hits of =triage= are false. =cmh= with the library as the stratum keeps
+  its level, as long as each library holds both sexes. So does =carriage=, which is not told
+  the libraries.
+- *A library for each sex.* No method can tell the two apart. =cmh= says so and gives no
+  result. =carriage= warns, and reports next to nothing but wrong tags. Fish of unknown sex
+  in the same libraries help it, but at 30 fish one table in four still has a false hit.
+- *One sex has fewer reads.* The strata of =cmh= do not help, because all fish are in one
+  library. =carriage= keeps its level at 20 and 40 reads. With 30 fish and 10 reads, of
+  which the males have two, it had a false hit in 6 of 20 tables, and with 5 reads in 14.
+- *Relatives.* Brothers share their Y and long stretches of the other chromosomes. When
+  males and females come from different families no command keeps its level, and with 30
+  fish =carriage= loses nearly all markers as well. The same families for both sexes do no
+  harm.
+- *Two populations in different shares.* =cmh= with the population as the stratum is right.
+  With 30 fish =signif= has a false hit in two tables of three, and =carriage= fails: it
+  takes the difference between the populations for one between libraries.
+- *Tags on fragments of two lengths*, as an insertion makes them, give false hits in
+  =carriage= when the library goes with the sex and the groups are large.
+- *Wrong labels.* One wrong label in 15 costs =signif= everything with 15 fish of each sex
+  and almost nothing with 30. With one in five, only =cmh= and =triage= find most markers
+  with 30 fish. Run =rsx sexcheck= first.
+
+** Good data in which carriage finds nothing
+:PROPERTIES:
+:CUSTOM_ID: x-dosage
+:END:
+
+With one library, 50 fish of each sex and 40 reads, =carriage= found none of the markers in
+any of the 20 tables. The other commands found all of them. With 20 reads this happened in 5
+of 20 tables.
+
+Males have one X, so the tags of the X have half the reads in every male. With many fish and
+reads the command learns this as an axis, as if a library caused it, and then explains the
+markers of the sex with it. In one such table it found 0 of 150 markers. It found all 150
+when the 150 tags of the X were taken out of the table, and also with =--max-axes 0=:
+
+#+begin_src bash
+python benchmarks/simulate_ground_truth.py table --outdir t --fish 50 --depth 40 --seed 4
+rsx carriage -t t/markers.tsv -p t/popmap.tsv -G M,F -o learned.tsv
+rsx carriage -t t/markers.tsv -p t/popmap.tsv -G M,F --max-axes 0 -o size_only.tsv
+#+end_src
+
+The sign is an =axes_explain= above 0.8 in the first line of the result, for which the
+command warns. A library that goes with the sex gives the same sign. When all fish were in
+one library, repeat the run with =--max-axes 0=.
+
+The other warning, =excess= above 6, came in all tables with one library and 15 fish of each
+sex, where nothing was wrong. Markers of the sex that just miss the threshold cause it.
+
+* How far to trust the posterior
+
+=triage= states for each marker a probability that it is linked to the sex. Of the markers
+with a stated 0.9, nine in ten should be. Each cell has two numbers: the mean of what was
+stated, and the share of the markers that are linked, for 30 fish of each sex, all four
+depths, and =-d 1=. /Linked/ means that X and Y of the species differ in the tag.
+
+# table reliability
+| Stated posterior |  one library | short and long, both sexes in each | short and long, 80 : 20 by sex | short for males, long for females | males at a fifth of the reads |
+|------------------+--------------+------------------------------------+--------------------------------+-----------------------------------+-------------------------------|
+| 0 to 0.01        | 0.000, 0.009 |                       0.000, 0.012 |                   0.000, 0.013 |                      0.000, 0.012 |                  0.000, 0.014 |
+| 0.01 to 0.1      | 0.048, 0.983 |                       0.048, 0.986 |                   0.048, 0.048 |                      0.048, 0.065 |                  0.048, 0.070 |
+| 0.1 to 0.5       | 0.314, 0.995 |                       0.314, 0.993 |                   0.314, 0.052 |                      0.314, 0.076 |                  0.314, 0.089 |
+| 0.5 to 0.9       | 0.805, 0.996 |                       0.805, 0.997 |                   0.805, 0.063 |                      0.805, 0.081 |                  0.805, 0.123 |
+| 0.9 to 0.99      | 0.974, 0.999 |                       0.974, 1.000 |                   0.974, 0.089 |                      0.974, 0.083 |                  0.974, 0.170 |
+| 0.99 to 1        | 1.000, 1.000 |                       1.000, 1.000 |                   0.999, 0.707 |                      1.000, 0.090 |                  0.999, 0.514 |
+# end reliability
+
+The stated values are the same in all columns because the default model looks only at the
+difference between the numbers of males and females with the marker. Each further fish
+multiplies the odds by nine, so that one difference falls into each of the inner rows.
+
+With good libraries the posterior is too low: nearly all markers with a stated 0.05 are
+linked. It is far too high when the library or the number of reads goes with the sex: of the
+markers with a stated 0.97, more than eight in ten are not linked. The next table has the
+markers that =triage= calls, with a posterior of 0.9 or more, at 20 reads. The numbers of
+markers are sums over 20 tables.
+
+# table called
+| Design                                          | 15 fish: markers | 15 fish: stated | 15 fish: linked | 30 fish: markers | 30 fish: stated | 30 fish: linked |
+|-------------------------------------------------+------------------+-----------------+-----------------+------------------+-----------------+-----------------|
+| One library, no effect                          |             8237 |            0.99 |            1.00 |            10564 |            1.00 |            1.00 |
+| The same in a ZW species                        |             8333 |            0.99 |            1.00 |            10551 |            1.00 |            1.00 |
+| Three types of the Y                            |             3262 |            1.00 |            1.00 |             3650 |            1.00 |            1.00 |
+| One label in 15 is wrong                        |             5853 |            0.99 |            1.00 |             8907 |            1.00 |            1.00 |
+| One label in 5 is wrong                         |               77 |            0.97 |            0.94 |             2604 |            0.98 |            1.00 |
+| Three families, both sexes from each            |             7070 |            1.00 |            1.00 |            10391 |            1.00 |            0.99 |
+| Three families of males, three other of females |             9921 |            0.99 |            0.72 |            17157 |            1.00 |            0.60 |
+| All males are brothers                          |            19054 |            0.99 |            0.52 |            27512 |            1.00 |            0.37 |
+| Two populations, both sexes alike               |             8308 |            0.99 |            1.00 |            10585 |            1.00 |            1.00 |
+| Two populations, 80 : 20 by sex                 |             8505 |            0.99 |            0.99 |            10726 |            1.00 |            0.99 |
+| No sex chromosomes                              |                7 |            0.98 |            0.00 |                0 |                 |                 |
+| No sex chromosomes, libraries 80 : 20 by sex    |              646 |            0.97 |            0.00 |             9271 |            0.98 |            0.00 |
+| Libraries 80 : 20 by sex                        |             6665 |            0.99 |            0.86 |            18754 |            0.99 |            0.42 |
+| - and tags on fragments of two lengths          |             6617 |            0.99 |            0.90 |            18210 |            0.99 |            0.44 |
+| - and tags that only one kind of library cuts   |             7032 |            0.99 |            0.84 |            20047 |            0.99 |            0.39 |
+| A library for each sex                          |            63340 |            0.99 |            0.10 |            84334 |            1.00 |            0.10 |
+| - and 40 fish of unknown sex                    |            63608 |            0.99 |            0.10 |            84701 |            1.00 |            0.10 |
+| Males at a fifth of the reads                   |             4152 |            0.99 |            0.87 |             7048 |            0.99 |            0.87 |
+# end called
+
+The posterior is overconfident when
+
+- the library goes with the sex, also at 80 : 20,
+- one sex has fewer reads,
+- males and females come from different families, or one sex from a single one,
+- the groups are small and the species has no sex chromosomes: with 15 fish of each sex
+  =triage= called a marker in 6 of 20 such tables.
+
+It counts fish with and without the marker and knows nothing of these causes. Read it as a
+probability only when the design rules them out.
+
+* What an empty result means
+
+1. Find your number of fish and of tested markers in the [[#smallest][first table]]. With
+   more markers than it allows, =signif= could not have reported anything.
+2. Find your group size and depth in the figures. =rsx depth= gives the median depth of each
+   fish. In these tables it is a little below the depth in the figures (17 for 20), because
+   it also counts tags with one copy.
+3. If one of ten markers or more would have been found in nearly every table, the species is
+   unlikely to have ten such markers among the tags of this enzyme. That does not mean that
+   it has no genetic sex. The part that differs can lie between the cut sites, or be a
+   single base.
+4. If =carriage= is empty and =axes_explain= is above 0.8, it has not answered.
+5. Wrong labels empty a result as well. With 15 fish of each sex, one in each group is
+   enough for =signif=.
+
+* The same commands on real fish
+
+Six species have public RAD reads (Feron et al., 2021, and Wilson et al., 2014). The program
+=RADSex= 1.2.0 and the commands of =rsx= read the same tables, with at least 5 reads for a
+marker to count. Each cell has the hits, and of those with a place in the genome how many
+lie on the known sex chromosome. For carp and ayu this is the scaffold with most hits of
+=signif -d 5=, which says nothing about =signif= itself. Marbled rockcod and tench have no
+known place.
+
+# table species
+| Species                             | =RADSex signif= |        =signif= |        =triage= |            =cmh= |      =carriage= |
+|-------------------------------------+-----------------+-----------------+-----------------+------------------+-----------------|
+| Medaka                              | 207, 142 of 150 | 207, 142 of 150 | 288, 213 of 226 |  342, 243 of 265 | 278, 207 of 215 |
+| - without its wrongly labelled fish | 237, 171 of 179 | 237, 171 of 179 | 318, 238 of 251 |  363, 269 of 285 | 311, 236 of 244 |
+| Atlantic cod                        |       3, 3 of 3 |       3, 3 of 3 |    18, 16 of 16 |     17, 16 of 16 |    19, 16 of 16 |
+| Tench                               |               6 |               6 |              13 |                6 |               8 |
+| Marbled rockcod                     |               0 |               0 |               1 |                0 |               0 |
+| Common carp                         |      11, 4 of 6 |      11, 4 of 6 |     60, 4 of 47 | 2365, 31 of 1760 |     52, 5 of 39 |
+| Ayu                                 |    47, 37 of 39 |    47, 37 of 39 |    62, 40 of 54 |     90, 45 of 77 |  516, 42 of 449 |
+# end species
+
+In medaka and cod the other commands find more than =signif=, and on the same chromosome. In
+medaka 95% of the placed hits of =signif= lie there, 94% of =triage=, 92% of =cmh= and 96%
+of =carriage=. The RADSex paper names two males in the medaka data that lack the markers of
+the males. Without them every method finds more. In carp and ayu most hits of =carriage= lie
+elsewhere, and so do those of =cmh= and =triage= in carp. The groups there differ in more
+than the sex, and =signif= gives the shorter and cleaner list.
+
+The number of hits does not say which method is right. For the next table the recorded sexes
+were put in random order, 20 times for each species, so that every hit is false. In the
+second design a library loses a third of the markers and holds 80% of one sex and 20% of the
+other. In the third, one sex keeps a fifth of its reads. The last three columns tell how
+many markers with known carriers were found that had been planted into the same tables.
+
+# table shuffled
+| Method                           | Rounds | plain | library by sex | one sex shallow | planted, all males | 80%  | 60%  |
+|----------------------------------+--------+-------+----------------+-----------------+--------------------+------+------|
+| =RADSex signif -d 1=, bonferroni |    120 |     0 |             69 |             101 | 99%                | 71%  | 20%  |
+| =rsx signif -d 1=, bonferroni    |    120 |     0 |             69 |             101 | 99%                | 71%  | 20%  |
+| =rsx signif -d 1=, fdr           |    120 |     0 |             80 |             111 | 100%               | 97%  | 70%  |
+| =rsx triage -d 1=, posterior     |    120 |    34 |            120 |             120 | 100%               | 95%  | 44%  |
+| =rsx triage -d 1=, bayes factor  |    120 |   120 |            120 |             120 | 100%               | 100% | 100% |
+| =rsx cmh -d 1=, fdr              |    120 |     0 |              2 |             108 | 100%               | 97%  | 70%  |
+| =RADSex signif -d 5=, bonferroni |    120 |     0 |             81 |             120 | 88%                | 60%  | 16%  |
+| =rsx signif -d 5=, bonferroni    |    120 |     0 |             81 |             120 | 88%                | 60%  | 16%  |
+| =rsx signif -d 5=, fdr           |    120 |     0 |            109 |             120 | 93%                | 87%  | 59%  |
+| =rsx triage -d 5=, posterior     |    120 |    29 |            120 |             120 | 91%                | 84%  | 36%  |
+| =rsx triage -d 5=, bayes factor  |    120 |   120 |            120 |             120 | 97%                | 96%  | 94%  |
+| =rsx cmh -d 5=, fdr              |    120 |     0 |              0 |             120 | 93%                | 86%  | 58%  |
+| =rsx carriage -d 5=, bonferroni  |    120 |     3 |              5 |               6 | 99%                | 93%  | 60%  |
+| =rsx carriage -d 5=, fdr         |    120 |     4 |              6 |               8 | 99%                | 99%  | 92%  |
+# end shuffled
+
+With a level of 5%, 6 of 120 rounds may have a false hit. In the plain design =signif= and
+=cmh= have none and =carriage= has a few, but =triage= calls a marker in more than one round
+in five. A library that goes with the sex breaks =signif= and =triage= on real fish as in
+the simulation. =cmh= with the library as the stratum and =carriage= stay near their level.
+One shallow sex breaks all but =carriage=. The tables hold only tags that have 5 reads or
+more in some fish.
+
+=RADSex= and =rsx signif= reported the same number of markers with the recorded sexes, and
+in all rounds of the plain and the planted design. In 30 of the 480 rounds with fewer reads
+=RADSex= reported a few more, all of them in medaka. Its p-values are 2.3% too low at \(p =
+1.5 \times 10^{-7}\) with these group sizes, and those of =rsx= are the ones of the
+chi-squared distribution, so that a marker next to the threshold can pass in one program and
+not in the other.
+
+* How the tables are made
+
+The simulation is not the model of any command.
+
+- A species has 24 chromosomes. One is the sex chromosome, with a part that does not
+  recombine. Related fish inherit whole stretches from their parents, with crossovers.
+- Variable sites have two alleles or a cut site that some chromosomes lack. Two populations
+  differ in their frequencies with an \(F_{ST}\) of 0.1.
+- Reads come from few molecules that were amplified, so counts scatter more than in a
+  Poisson distribution. Fish differ in their number of reads.
+- A library loses tags along a smooth curve over the length of the fragment. Two libraries
+  of four keep half of the fragments of about 340 bases, the others of about 580.
+- One tag in five is a misread one that a single fish shows.
+
+
+The simulation has no repeats. Reads of one fish under the name of another are rare, two
+stray reads in a thousand fish without the tag. With more of them a low =-d= costs more than
+it does here. The species has 600 markers to be found, so rules that control the share of
+false hits have it easier than in a species with few.
+
+* The truth of a table
+
+=benchmarks/simulate_ground_truth.py table= writes a depth table together with what is true
+of it, for the test of any other method:
+
+#+begin_src bash
+python benchmarks/simulate_ground_truth.py table --outdir truth --fish 20 --depth 20 --seed 1
+python benchmarks/simulate_ground_truth.py table --outdir truth --scenario y_types --seed 1
+#+end_src
+
+| File | Content |
+|------+---------|
+| =markers.tsv= | the depth table, as =rsx process= writes it |
+| =popmap.tsv= | fish and recorded sex |
+| =strata.tsv= | fish and stratum for =rsx cmh= |
+| =fish.tsv= | =fish=, =recorded_sex=, =genetic_sex=, =y_type=, =population=, =family=, =library=, =size_factor=; the rows have the order of the columns of =markers.tsv= |
+| =contigs.tsv= | =contig=, =length=, =role= (=autosome= or =sex=), =region_start= and =region_end= of the part that does not recombine |
+| =truth.tsv= | one row for each tag, see below |
+| =design.json= | the settings and the seed |
+
+| Column of =truth.tsv= | Content |
+|------+---------|
+| =id= | the id in =markers.tsv= |
+| =kind= | see below |
+| =contig=, =position= | place in the genome, =.= and 0 for a tag that is not in it |
+| =copies_x=, =copies_y= | copies on an X and on a Y, as a mean over the chromosomes of the species. Both are the frequency for a tag outside the sex chromosomes. In a ZW species read Z and W |
+| =y_types= | the types of the Y that can have the tag, =.= for all |
+| =length= | bases of the fragment |
+| =pair= | id of the other allele at the same site |
+| =carriers= | one digit for each fish in the order of =fish.tsv=: the copies of the tag that it has |
+
+| Kind | Meaning |
+|------+---------|
+| =shared= | on every chromosome |
+| =snp= | one of the two alleles of a variable site |
+| =cut_site= | missing where the cut site has a mutation |
+| =limited= | on all or some Y and on few X or none: the markers to be found |
+| =gametolog= | the allele that the X has in place of a limited tag |
+| =x_only= | on the X alone |
+| =two_lengths= | on every chromosome, on fragments of one of two lengths |
+| =star= | on every chromosome, but only some libraries cut there |
+| =error= | a misread tag |
+
+* Every number again
+
+#+begin_src bash
+pixi run -e benchmark simulate-ground-truth        # about 140 core hours
+pixi run -e benchmark compare-sex-marker-methods   # needs the tables of the six species
+pixi run -e benchmark plot-ground-truth            # figures and the tables of this page
+#+end_src
+
+On a cluster =benchmarks/slurm/ground_truth.sbatch= and
+=benchmarks/slurm/sex_marker_methods.sbatch= run the same work as job arrays. The tables of
+this page are written from the files in =benchmarks/results=. The runs on real fish are there
+one by one, in =sex_marker_methods_runs.csv.gz=. Those of the simulation go to
+=ground_truth_runs.csv.gz=, which is too large for the repository. A seed always gives the same
+table.

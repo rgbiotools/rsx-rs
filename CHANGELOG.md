@@ -4,6 +4,23 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Added
+- **What the commands find when the truth is known** (`docs/orgmode/explanation/power.org`):
+  power and realised error of `signif`, `triage`, `cmh` and `carriage` by group size, read
+  depth, share of carriers and design of the libraries, and in species with several types
+  of the Y, relatives, two populations, wrong labels or no sex chromosomes. The page also has
+  the smallest groups that can pass the Bonferroni correction, and the designs in which the
+  posterior of `triage` is overconfident or a command fails.
+- `benchmarks/compare_sex_marker_methods.py`: RADSex and the rsx commands on the same tables of
+  six species, with the recorded sexes, with sexes in random order, and with planted markers.
+- A simulated table with its truth in `rsx-cli/tests/fixtures/ground_truth`, which the tests of
+  the commands read.
+
+### Changed
+- `benchmarks/simulate_ground_truth.py` simulates marker tables, runs the commands on them and
+  counts their hits against the truth. It replaces a script whose results were constants. The
+  subcommand `table` writes one table with the truth of every marker in a documented format.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

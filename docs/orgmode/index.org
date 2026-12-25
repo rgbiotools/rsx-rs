@@ -146,6 +146,7 @@ rsx triage -t markers.tsv -p popmap.tsv -o triage.tsv -d 10 -G M,F
    stats
    explanation/architecture
    explanation/benchmarks
+   explanation/power
    explanation/perf-audit-cachegrind
    explanation/citation
    changelog
