@@ -151,6 +151,12 @@ siuba = "*"
 generate-data = { cmd = "python benchmarks/generate_data.py --outdir benchmarks/data-regenerated", description = "Regenerate synthetic RAD-seq benchmark data into benchmarks/data-regenerated" }
 build-rsx = { cmd = "cargo build --release", description = "Build the rsx release binary used by the benchmark harness" }
 build-radsex-cpp = { cmd = "bash benchmarks/build_radsex_cpp.sh", description = "Build C++ RADSex for same-input literature comparisons" }
+simulate-ground-truth = { cmd = "python benchmarks/simulate_ground_truth.py all --rsx target/release/rsx", description = "Simulate tables with known carriers and count what the commands find", depends-on = ["build-rsx"] }
+summarise-ground-truth = { cmd = "python benchmarks/simulate_ground_truth.py summary --rsx target/release/rsx", description = "Summarise the parts of the simulation job array" }
+compare-sex-marker-methods = { cmd = "python benchmarks/compare_sex_marker_methods.py all --rsx target/release/rsx --radsex benchmarks/tools/radsex-cpp/bin/radsex", description = "Run RADSex and the rsx commands on the same tables of six species", depends-on = ["build-rsx", "build-radsex-cpp"] }
+summarise-sex-marker-methods = { cmd = "python benchmarks/compare_sex_marker_methods.py summary", description = "Summarise the parts of the comparison job array" }
+plot-ground-truth = { cmd = "python benchmarks/plot_ground_truth.py", description = "Figures and documentation tables of the simulation and the comparison" }
+test-ground-truth = { cmd = "python -m unittest -v benchmarks/test_simulate_ground_truth.py", env = { RSX_BIN = "target/release/rsx" }, description = "Test the simulation and the error rate of signif on small tables", depends-on = ["build-rsx"] }
 run-benchmarks = { cmd = "bash benchmarks/run_benchmarks.sh", description = "Run the benchmark suite against benchmarks/data", depends-on = ["build-rsx"] }
 plot-benchmarks = { cmd = "python benchmarks/plot_benchmarks.py --input benchmarks/results/benchmark_results.csv --output docs/figures", description = "Generate benchmark summary and SVG plots from results CSV" }
 check-benchmark-docs = { cmd = "python benchmarks/check_benchmark_docs.py --csv benchmarks/results/benchmark_results.csv --docs docs/orgmode/reference/benchmarks.org", description = "Validate benchmark documentation against the tracked CSV" }

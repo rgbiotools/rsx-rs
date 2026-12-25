@@ -705,47 +705,63 @@ def numbers(column: list[str]) -> np.ndarray:
     return np.array(column, dtype=float)
 
 
-def calls(program: str, threads: int, work: Path, d: int) -> tuple[dict, tuple]:
-    """Run every command on the table in `work` at one `--min-depth`.
+COMMANDS = ("signif", "triage", "cmh", "carriage")
+
+
+def calls(
+    program: str,
+    threads: int,
+    work: Path,
+    d: int,
+    groups: str = "M,F",
+    commands: tuple[str, ...] = COMMANDS,
+) -> tuple[dict, tuple]:
+    """Run the commands on the table in `work` at one `--min-depth`.
 
     Gives the settings of the result, the ids of the hits and a note for each command and
     rule, and then the ids of all markers with the posterior that `triage` states.
     """
     out = work / "out.tsv"
     table = ["-t", str(work / "markers.tsv"), "-p", str(work / "popmap.tsv")]
-    table += ["-d", str(d), "-G", "M,F", "-o", str(out)]
+    table += ["-d", str(d), "-G", groups, "-o", str(out)]
     found = {}
+    stated = (np.empty(0, int), np.empty(0))
 
-    for rule in ("bonferroni", "fdr"):
+    for rule in ("bonferroni", "fdr") if "signif" in commands else ():
         rsx(program, threads, "signif", *table, "-S", str(LEVEL), "--correction", rule)
         settings, columns = read_result(out)
         found["signif", rule] = (settings, np.array(columns["id"], int), "")
 
-    # A threshold below zero makes the command write every marker
-    rsx(program, threads, "triage", *table, "--posterior-threshold=-1")
-    settings, columns = read_result(out)
-    own = np.array(columns["id"], int)
-    posterior = numbers(columns["Posterior_SexLinked"])
-    factor = numbers(columns["Bayes_Factor"])
-    found["triage", "posterior"] = (settings, own[posterior > POSTERIOR], "")
-    found["triage", "bayes_factor"] = (settings, own[factor > BAYES_FACTOR], "")
-    stated = (own, posterior)
-
-    try:
-        strata = str(work / "strata.tsv")
-        rsx(program, threads, "cmh", *table, "--strata", strata, "--all")
+    if "triage" in commands:
+        # A threshold below zero makes the command write every marker
+        rsx(program, threads, "triage", *table, "--posterior-threshold=-1")
         settings, columns = read_result(out)
         own = np.array(columns["id"], int)
-        found["cmh", "fdr"] = (settings, own[numbers(columns["CMH_Q"]) < LEVEL], "")
-    except NoTest as reason:
-        found["cmh", "fdr"] = ({}, np.empty(0, int), str(reason))
+        posterior = numbers(columns["Posterior_SexLinked"])
+        factor = numbers(columns["Bayes_Factor"])
+        found["triage", "posterior"] = (settings, own[posterior > POSTERIOR], "")
+        found["triage", "bayes_factor"] = (settings, own[factor > BAYES_FACTOR], "")
+        stated = (own, posterior)
 
-    rsx(program, threads, "carriage", *table, "-q", str(LEVEL))
-    settings, columns = read_result(out)
-    own = np.array(columns["id"], int)
-    signif = np.array([value == "True" for value in columns["Signif"]], dtype=bool)
-    found["carriage", "bonferroni"] = (settings, own[signif], "")
-    found["carriage", "fdr"] = (settings, own[numbers(columns["Q"]) < LEVEL], "")
+    if "cmh" in commands:
+        strata = str(work / "strata.tsv")
+        try:
+            rsx(program, threads, "cmh", *table, "--strata", strata, "--all")
+            settings, columns = read_result(out)
+            own = np.array(columns["id"], int)
+            hits = own[numbers(columns["CMH_Q"]) < LEVEL]
+            found["cmh", "fdr"] = (settings, hits, "")
+        except NoTest as reason:
+            found["cmh", "fdr"] = ({}, np.empty(0, int), str(reason))
+
+    if "carriage" in commands:
+        rsx(program, threads, "carriage", *table, "-q", str(LEVEL))
+        settings, columns = read_result(out)
+        own = np.array(columns["id"], int)
+        signif = np.array([value == "True" for value in columns["Signif"]], dtype=bool)
+        found["carriage", "bonferroni"] = (settings, own[signif], "")
+        hits = own[numbers(columns["Q"]) < LEVEL]
+        found["carriage", "fdr"] = (settings, hits, "")
     return found, stated
 
 

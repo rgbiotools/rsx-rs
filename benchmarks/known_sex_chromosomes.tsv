@@ -1,0 +1,10 @@
+# Species with public RAD reads, and the place of the markers of the sex when it is known.
+# known: `literature` when others found the sex chromosome; `signif` when the place is only the contig with most hits of `signif -d 5`, which then cannot be scored by it; `none`.
+# wrong_sex: males without the markers of the males. The RADSex paper reports two XX males in medaka.
+species	dataset	accession	assembly	place	known	males	females	wrong_sex
+medaka	oryzias_latipes	PRJNA253959	ASM223467v1 (Ensembl 110)	1	literature	31	30	M1,M4
+cod	gadus_morhua	PRJNA548074	gadMor3.0 (Ensembl 110)	11	literature	34	32	.
+tench	tinca_tinca	PRJNA548074	GCA_986639505.1	.	none	28	15	.
+notothenia	notothenia_rossii	PRJNA548074	.	.	none	17	25	.
+carp	cyprinus_carpio	PRJNA548074	GCA_060697245.1	CM193338.1	signif	30	30	.
+ayu	plecoglossus_altivelis	PRJNA548074	GCA_036571765.1	BROE01000026.1	signif	35	30	.
