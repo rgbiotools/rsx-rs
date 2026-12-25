@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use rsx_core::commands;
+use rsx_core::defaults;
 use rsx_core::run_profile::{self, CommandProfile, RunProfile};
 
 mod mcp;
@@ -105,58 +106,58 @@ impl PosteriorFamily {
 #[derive(Args, Clone, Debug)]
 struct BayesModelArgs {
     /// Prior probability that a marker is sex-linked
-    #[arg(long = "prior-probability", default_value = "0.01")]
+    #[arg(long = "prior-probability", default_value_t = defaults::bayes::LINKAGE_PRIOR)]
     linkage_prior: f64,
     /// Expected marker prevalence in the linked group
-    #[arg(long = "linked-probability", default_value = "0.9")]
+    #[arg(long = "linked-probability", default_value_t = defaults::bayes::LINKED_PREVALENCE)]
     linked_prevalence: f64,
     /// Expected marker prevalence under the directional null model
-    #[arg(long = "null-prevalence", default_value = "0.5")]
+    #[arg(long = "null-prevalence", default_value_t = defaults::bayes::NULL_PREVALENCE)]
     null_prevalence: f64,
     /// Mixture weight assigned to the group-1-linked direction
-    #[arg(long = "group1-linked-weight", default_value = "0.5")]
+    #[arg(long = "group1-linked-weight", default_value_t = defaults::bayes::GROUP1_LINKED_WEIGHT)]
     group1_linked_weight: f64,
     /// Posterior prevalence family for the linked group
-    #[arg(long = "posterior-linked-family", value_enum, default_value = "fixed")]
+    #[arg(long = "posterior-linked-family", value_enum, default_value = defaults::bayes::PREVALENCE_FAMILY)]
     posterior_linked_family: PosteriorFamily,
     /// Fixed linked-group prevalence used by the posterior model
     #[arg(long = "posterior-linked-probability")]
     posterior_linked_probability: Option<f64>,
     /// Alpha shape for a Beta linked-group posterior prevalence
-    #[arg(long = "posterior-linked-alpha", default_value = "1.0")]
+    #[arg(long = "posterior-linked-alpha", default_value_t = defaults::bayes::BETA_SHAPE)]
     posterior_linked_alpha: f64,
     /// Beta shape for a Beta linked-group posterior prevalence
-    #[arg(long = "posterior-linked-beta", default_value = "1.0")]
+    #[arg(long = "posterior-linked-beta", default_value_t = defaults::bayes::BETA_SHAPE)]
     posterior_linked_beta: f64,
     /// Posterior prevalence family for the shared null
-    #[arg(long = "posterior-null-family", value_enum, default_value = "fixed")]
+    #[arg(long = "posterior-null-family", value_enum, default_value = defaults::bayes::PREVALENCE_FAMILY)]
     posterior_null_family: PosteriorFamily,
     /// Fixed prevalence used by the posterior null model
     #[arg(long = "posterior-null-probability")]
     posterior_null_probability: Option<f64>,
     /// Alpha shape for a Beta posterior null prevalence
-    #[arg(long = "posterior-null-alpha", default_value = "1.0")]
+    #[arg(long = "posterior-null-alpha", default_value_t = defaults::bayes::BETA_SHAPE)]
     posterior_null_alpha: f64,
     /// Beta shape for a Beta posterior null prevalence
-    #[arg(long = "posterior-null-beta", default_value = "1.0")]
+    #[arg(long = "posterior-null-beta", default_value_t = defaults::bayes::BETA_SHAPE)]
     posterior_null_beta: f64,
     /// Alpha shape for group 1 under the separate-prevalence hypothesis
-    #[arg(long = "bf-group1-alpha", default_value = "1.0")]
+    #[arg(long = "bf-group1-alpha", default_value_t = defaults::bayes::BETA_SHAPE)]
     bf_group1_alpha: f64,
     /// Beta shape for group 1 under the separate-prevalence hypothesis
-    #[arg(long = "bf-group1-beta", default_value = "1.0")]
+    #[arg(long = "bf-group1-beta", default_value_t = defaults::bayes::BETA_SHAPE)]
     bf_group1_beta: f64,
     /// Alpha shape for group 2 under the separate-prevalence hypothesis
-    #[arg(long = "bf-group2-alpha", default_value = "1.0")]
+    #[arg(long = "bf-group2-alpha", default_value_t = defaults::bayes::BETA_SHAPE)]
     bf_group2_alpha: f64,
     /// Beta shape for group 2 under the separate-prevalence hypothesis
-    #[arg(long = "bf-group2-beta", default_value = "1.0")]
+    #[arg(long = "bf-group2-beta", default_value_t = defaults::bayes::BETA_SHAPE)]
     bf_group2_beta: f64,
     /// Alpha shape for the shared-prevalence null hypothesis
-    #[arg(long = "bf-null-alpha", default_value = "1.0")]
+    #[arg(long = "bf-null-alpha", default_value_t = defaults::bayes::BETA_SHAPE)]
     bf_null_alpha: f64,
     /// Beta shape for the shared-prevalence null hypothesis
-    #[arg(long = "bf-null-beta", default_value = "1.0")]
+    #[arg(long = "bf-null-beta", default_value_t = defaults::bayes::BETA_SHAPE)]
     bf_null_beta: f64,
 }
 
@@ -259,10 +260,10 @@ Accepted read extensions: .fq .fq.gz .fastq .fastq.gz .fa .fa.gz .fasta .fasta.g
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Worker threads. Must be at least 1
-        #[arg(short = 'T', long = "threads", default_value = "1", value_name = "N")]
+        #[arg(short = 'T', long = "threads", default_value_t = defaults::THREADS, value_name = "N")]
         threads: u32,
         /// Keep a marker when at least one individual has depth >= this value
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Optional canonical k-mer length used to collapse near-duplicate sequences. Must be >= 1
         #[arg(short = 'k', long = "kmer-dedup", value_name = "K")]
@@ -290,7 +291,7 @@ If the popmap has exactly two groups, --groups may be omitted.")]
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Exactly two group names, comma-separated, for example M,F
         #[arg(
@@ -300,11 +301,11 @@ If the popmap has exactly two groups, --groups may be omitted.")]
             value_name = "A,B"
         )]
         groups: Option<Vec<String>>,
-        /// P-value cutoff before correction. Default 0.05. Bonferroni divides it by the marker count
+        /// P-value cutoff before correction. Bonferroni divides it by the marker count
         #[arg(
             short = 'S',
             long = "signif-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::SIGNIF_THRESHOLD,
             value_name = "P"
         )]
         signif_threshold: f32,
@@ -314,12 +315,12 @@ If the popmap has exactly two groups, --groups may be omitted.")]
         /// Multiple-testing correction: bonferroni (default), fdr, or none
         #[arg(
             long = "correction",
-            default_value = "bonferroni",
+            default_value = defaults::CORRECTION.as_str(),
             value_name = "METHOD"
         )]
         correction: String,
         /// Association test: chisq (default), fisher, or gtest
-        #[arg(long = "test", default_value = "chisq", value_name = "TEST")]
+        #[arg(long = "test", default_value = defaults::TEST_METHOD.as_str(), value_name = "TEST")]
         test_method: String,
         /// Append Bayes_Factor and Posterior_SexLinked to each cell
         #[arg(long = "bayes")]
@@ -350,7 +351,7 @@ FASTA records look like:
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Exactly two group names, comma-separated, for example M,F
         #[arg(
@@ -360,23 +361,23 @@ FASTA records look like:
             value_name = "A,B"
         )]
         groups: Option<Vec<String>>,
-        /// P-value cutoff before correction. Default 0.05
+        /// P-value cutoff before correction
         #[arg(
             short = 'S',
             long = "signif-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::SIGNIF_THRESHOLD,
             value_name = "P"
         )]
         signif_threshold: f32,
         /// Multiple-testing correction: bonferroni (default), fdr, or none
         #[arg(
             long = "correction",
-            default_value = "bonferroni",
+            default_value = defaults::CORRECTION.as_str(),
             value_name = "METHOD"
         )]
         correction: String,
         /// Association test: chisq (default), fisher, or gtest
-        #[arg(long = "test", default_value = "chisq", value_name = "TEST")]
+        #[arg(long = "test", default_value = defaults::TEST_METHOD.as_str(), value_name = "TEST")]
         test_method: String,
         /// Where the p-values are computed: cpu (default) or cuda
         #[arg(long = "backend", default_value = "cpu", value_name = "BACKEND")]
@@ -414,7 +415,7 @@ Strict calls use a Bonferroni threshold (signif_threshold / n_markers).")]
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Exactly two group names, comma-separated, for example M,F
         #[arg(
@@ -428,12 +429,12 @@ Strict calls use a Bonferroni threshold (signif_threshold / n_markers).")]
         #[arg(
             short = 'S',
             long = "signif-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::SIGNIF_THRESHOLD,
             value_name = "P"
         )]
         signif_threshold: f32,
         /// Posterior P(sex-linked) at or above which Posterior_Call is true
-        #[arg(long = "posterior-threshold", default_value = "0.9", value_name = "P")]
+        #[arg(long = "posterior-threshold", default_value_t = defaults::POSTERIOR_THRESHOLD, value_name = "P")]
         posterior_threshold: f64,
         /// Where the p-value and Bayesian evidence are computed: cpu (default) or cuda
         #[arg(long = "backend", default_value = "cpu", value_name = "BACKEND")]
@@ -441,7 +442,7 @@ Strict calls use a Bonferroni threshold (signif_threshold / n_markers).")]
         /// Bayes factor at or above which Bayes_Factor_Call is true
         #[arg(
             long = "bayes-factor-threshold",
-            default_value = "10.0",
+            default_value_t = defaults::triage::BAYES_FACTOR_THRESHOLD,
             value_name = "BF"
         )]
         bayes_factor_threshold: f64,
@@ -464,7 +465,7 @@ The Frequency 0 row is omitted.")]
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
     },
 
@@ -489,7 +490,7 @@ A missing popmap group is left blank; the individual is still reported.")]
         #[arg(
             short = 'f',
             long = "min-frequency",
-            default_value = "0.75",
+            default_value_t = defaults::depth::MIN_FREQUENCY,
             value_name = "F"
         )]
         min_frequency: f32,
@@ -499,7 +500,7 @@ A missing popmap group is left blank; the individual is still reported.")]
         /// File size in bytes above which --streaming-mode auto uses the external sort
         #[arg(
             long = "streaming-threshold-bytes",
-            default_value = "2000000000",
+            default_value_t = defaults::depth::STREAMING_THRESHOLD_BYTES,
             value_name = "BYTES"
         )]
         streaming_threshold_bytes: u64,
@@ -534,7 +535,7 @@ The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
         #[arg(short = 'g', long = "genome-file", value_name = "FASTA")]
         genome_file: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Exactly two group names, comma-separated, for example M,F
         #[arg(
@@ -548,7 +549,7 @@ The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
         #[arg(
             short = 'q',
             long = "min-quality",
-            default_value = "20",
+            default_value_t = defaults::map::MIN_QUALITY,
             value_name = "Q"
         )]
         min_quality: u32,
@@ -556,15 +557,15 @@ The genome file is FASTA. --groups takes exactly two names, for example M,F.")]
         #[arg(
             short = 'Q',
             long = "min-frequency",
-            default_value = "0.1",
+            default_value_t = defaults::map::MIN_FREQUENCY,
             value_name = "F"
         )]
         min_frequency: f32,
-        /// P-value cutoff before Bonferroni correction. Default 0.05
+        /// P-value cutoff before Bonferroni correction
         #[arg(
             short = 'S',
             long = "signif-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::SIGNIF_THRESHOLD,
             value_name = "P"
         )]
         signif_threshold: f32,
@@ -582,7 +583,7 @@ Table output is a marker depth table with a #source:rsx-subset comment.
 FASTA records use the same header shape as `signif --output-fasta`.
 Counts are of individuals with depth >= --min-depth.
 --groups takes exactly two names, for example --groups M,F.
-Default maxima of 9999 mean those bounds are unset for typical cohorts.")]
+The default maxima leave those bounds open for typical cohorts.")]
     Subset {
         /// Marker depth table from `process`
         #[arg(short = 't', long = "markers-table", value_name = "FILE")]
@@ -594,7 +595,7 @@ Default maxima of 9999 mean those bounds are unset for typical cohorts.")]
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Exactly two group names, comma-separated, for example M,F
         #[arg(
@@ -604,11 +605,11 @@ Default maxima of 9999 mean those bounds are unset for typical cohorts.")]
             value_name = "A,B"
         )]
         groups: Option<Vec<String>>,
-        /// P-value cutoff before Bonferroni correction. Default 0.05
+        /// P-value cutoff before Bonferroni correction
         #[arg(
             short = 'S',
             long = "signif-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::SIGNIF_THRESHOLD,
             value_name = "P"
         )]
         signif_threshold: f32,
@@ -622,7 +623,7 @@ Default maxima of 9999 mean those bounds are unset for typical cohorts.")]
         #[arg(
             short = 'm',
             long = "min-group1",
-            default_value = "0",
+            default_value_t = defaults::subset::MIN_CARRIERS,
             value_name = "N"
         )]
         min_group1: u32,
@@ -630,7 +631,7 @@ Default maxima of 9999 mean those bounds are unset for typical cohorts.")]
         #[arg(
             short = 'n',
             long = "min-group2",
-            default_value = "0",
+            default_value_t = defaults::subset::MIN_CARRIERS,
             value_name = "N"
         )]
         min_group2: u32,
@@ -638,7 +639,7 @@ Default maxima of 9999 mean those bounds are unset for typical cohorts.")]
         #[arg(
             short = 'M',
             long = "max-group1",
-            default_value = "9999",
+            default_value_t = defaults::subset::MAX_CARRIERS,
             value_name = "N"
         )]
         max_group1: u32,
@@ -646,7 +647,7 @@ Default maxima of 9999 mean those bounds are unset for typical cohorts.")]
         #[arg(
             short = 'N',
             long = "max-group2",
-            default_value = "9999",
+            default_value_t = defaults::subset::MAX_CARRIERS,
             value_name = "N"
         )]
         max_group2: u32,
@@ -654,7 +655,7 @@ Default maxima of 9999 mean those bounds are unset for typical cohorts.")]
         #[arg(
             short = 'i',
             long = "min-individuals",
-            default_value = "0",
+            default_value_t = defaults::subset::MIN_CARRIERS,
             value_name = "N"
         )]
         min_individuals: u32,
@@ -662,7 +663,7 @@ Default maxima of 9999 mean those bounds are unset for typical cohorts.")]
         #[arg(
             short = 'I',
             long = "max-individuals",
-            default_value = "9999",
+            default_value_t = defaults::subset::MAX_CARRIERS,
             value_name = "N"
         )]
         max_individuals: u32,
@@ -681,11 +682,11 @@ Progress messages are written to stderr and are not part of the table.")]
         /// Merged marker depth table to write
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
-        /// Rows held in memory before a sorted chunk is written. Default 2000000
+        /// Rows held in memory before a sorted chunk is written
         #[arg(
             short = 'B',
             long = "buffer-size",
-            default_value = "2000000",
+            default_value_t = defaults::merge::BUFFER_SIZE,
             value_name = "N"
         )]
         buffer_size: usize,
@@ -710,7 +711,7 @@ Creates OUTPUT_DIR and writes:
         #[arg(short = 'o', long = "output-dir", value_name = "DIR")]
         output_dir: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// How many leading components to write. Default: every component
         #[arg(short = 'r', long = "components", value_name = "N")]
@@ -736,13 +737,13 @@ tie-corrected Mann-Whitney U, and an overdispersion-adjusted 2:1 dosage log-BF."
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Minimum fraction of individuals carrying a marker to test for dosage
         #[arg(
             short = 'f',
             long = "min-frequency",
-            default_value = "0.25",
+            default_value_t = defaults::dosage::MIN_FREQUENCY,
             value_name = "F"
         )]
         min_frequency: f32,
@@ -750,12 +751,12 @@ tie-corrected Mann-Whitney U, and an overdispersion-adjusted 2:1 dosage log-BF."
         #[arg(
             short = 'q',
             long = "q-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::Q_THRESHOLD,
             value_name = "Q"
         )]
         q_threshold: f64,
-        /// Minimum |log2FC| required for 2:1 hemizygous classification (default 0.65)
-        #[arg(long = "min-abs-log2fc", default_value = "0.65", value_name = "X")]
+        /// Minimum |log2FC| required for 2:1 hemizygous classification
+        #[arg(long = "min-abs-log2fc", default_value_t = defaults::dosage::MIN_ABS_LOG2FC, value_name = "X")]
         min_abs_log2fc: f64,
         /// Emit every tested marker (default emits significant/non-autosomal rows)
         #[arg(long = "all")]
@@ -790,20 +791,20 @@ paired with --strata <FILE>.")]
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// BH FDR q-value threshold for significant CMH markers
         #[arg(
             short = 'q',
             long = "q-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::Q_THRESHOLD,
             value_name = "Q"
         )]
         q_threshold: f64,
         /// Breslow-Day p-value threshold for flagging heterogeneous effects across strata
         #[arg(
             long = "heterogeneity-threshold",
-            default_value = "0.01",
+            default_value_t = defaults::cmh::HETEROGENEITY_THRESHOLD,
             value_name = "P"
         )]
         heterogeneity_threshold: f64,
@@ -851,24 +852,24 @@ with or without --strata <FILE>.")]
         #[arg(long = "exposure", value_name = "FILE")]
         exposure: Option<String>,
         /// Depth at or above which an individual counts as showing the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Level of the Bonferroni-corrected p-value (Signif) and of the BH q-value (output)
         #[arg(
             short = 'q',
             long = "threshold",
-            default_value = "0.05",
+            default_value_t = defaults::carriage::THRESHOLD,
             value_name = "P"
         )]
         threshold: f64,
         /// Fit only markers for which a plain test gives a lower p-value; 1 fits all
-        #[arg(long = "screen", default_value = "0.1", value_name = "P")]
+        #[arg(long = "screen", default_value_t = defaults::carriage::SCREEN, value_name = "P")]
         screen: f64,
         /// Most axes of exposure to learn; 0 uses size factors alone
-        #[arg(long = "max-axes", default_value = "10", value_name = "N")]
+        #[arg(long = "max-axes", default_value_t = defaults::carriage::MAX_AXES, value_name = "N")]
         max_axes: usize,
         /// Most markers from which the exposure is learned
-        #[arg(long = "panel-size", default_value = "16000", value_name = "N")]
+        #[arg(long = "panel-size", default_value_t = defaults::carriage::PANEL_SIZE, value_name = "N")]
         panel_size: usize,
         /// Leave out the individuals of neither group, who help to tell a lost marker from a
         /// missing one
@@ -906,10 +907,10 @@ structure confounding without discrete stratum labels.")]
         #[arg(long = "covariates", value_name = "FILE")]
         covariates: Option<String>,
         /// Number of leading PCs computed via streaming PCA when --covariates is omitted
-        #[arg(long = "pcs", default_value = "3", value_name = "K")]
+        #[arg(long = "pcs", default_value_t = defaults::assoc::N_PCS, value_name = "K")]
         n_pcs: usize,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Test continuous log1p(depth) instead of binary presence/absence
         #[arg(long = "use-depth")]
@@ -918,7 +919,7 @@ structure confounding without discrete stratum labels.")]
         #[arg(
             short = 'q',
             long = "q-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::Q_THRESHOLD,
             value_name = "Q"
         )]
         q_threshold: f64,
@@ -962,16 +963,16 @@ tags to tell, and all individuals count the same.")]
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Posterior threshold for selecting informative sex-linked markers
-        #[arg(long = "posterior-threshold", default_value = "0.9", value_name = "P")]
+        #[arg(long = "posterior-threshold", default_value_t = defaults::POSTERIOR_THRESHOLD, value_name = "P")]
         posterior_threshold: f64,
         /// Expected prevalence of sex-linked markers in the heterogametic group
-        #[arg(long = "linked-probability", default_value = "0.9", value_name = "P")]
+        #[arg(long = "linked-probability", default_value_t = defaults::sexcheck::LINKED_PREVALENCE, value_name = "P")]
         linked_prevalence: f64,
         /// Minimum informative markers required for sex assignment calls
-        #[arg(long = "min-informative", default_value = "3", value_name = "N")]
+        #[arg(long = "min-informative", default_value_t = defaults::sexcheck::MIN_INFORMATIVE_MARKERS, value_name = "N")]
         min_informative_markers: u64,
         /// Exactly two group names, comma-separated, for example M,F
         #[arg(
@@ -995,38 +996,38 @@ and Fisher's method, and pinpointing peak SDR boundaries via Kadane's algorithm.
         /// Sliding-window results TSV to write
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
-        /// Window size in base pairs (default 500000)
+        /// Window size in base pairs
         #[arg(
             short = 'w',
             long = "window-size",
-            default_value = "500000",
+            default_value_t = defaults::windows::WINDOW_SIZE,
             value_name = "BP"
         )]
         window_size: u64,
-        /// Step size in base pairs (default 100000)
+        /// Step size in base pairs
         #[arg(
             short = 's',
             long = "step-size",
-            default_value = "100000",
+            default_value_t = defaults::windows::STEP_SIZE,
             value_name = "BP"
         )]
         step_size: u64,
-        /// Minimum markers inside a window to test it (default 3)
+        /// Minimum markers inside a window to test it
         #[arg(
             short = 'm',
             long = "min-markers",
-            default_value = "3",
+            default_value_t = defaults::windows::MIN_MARKERS,
             value_name = "N"
         )]
         min_markers: usize,
         /// Baseline -log10(p) subtracted per marker during Kadane peak SDR detection
-        #[arg(long = "kadane-baseline", default_value = "2.0", value_name = "X")]
+        #[arg(long = "kadane-baseline", default_value_t = defaults::windows::KADANE_BASELINE, value_name = "X")]
         kadane_baseline: f64,
         /// BH FDR q-value threshold on ACAT window p-values
         #[arg(
             short = 'q',
             long = "q-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::Q_THRESHOLD,
             value_name = "Q"
         )]
         q_threshold: f64,
@@ -1048,13 +1049,13 @@ popcount, and tests differential heterozygosity between groups.")]
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying an allele
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Minimum fraction of individuals carrying a marker to enter allele pairing
         #[arg(
             short = 'f',
             long = "min-frequency",
-            default_value = "0.1",
+            default_value_t = defaults::alleles::MIN_FREQUENCY,
             value_name = "F"
         )]
         min_frequency: f32,
@@ -1062,12 +1063,12 @@ popcount, and tests differential heterozygosity between groups.")]
         #[arg(
             short = 'q',
             long = "q-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::Q_THRESHOLD,
             value_name = "Q"
         )]
         q_threshold: f64,
         /// Maximum half-key bucket size (guards against low-complexity repeats)
-        #[arg(long = "max-bucket-size", default_value = "256", value_name = "N")]
+        #[arg(long = "max-bucket-size", default_value_t = defaults::alleles::MAX_BUCKET_SIZE, value_name = "N")]
         max_bucket_size: usize,
         /// Emit every Hamming-1 SNP pair
         #[arg(long = "all")]
@@ -1135,7 +1136,7 @@ versions are looked up in it. --groups takes exactly two names, for example M,F.
         sexcheck: Option<String>,
         /// Depth at or above which an individual counts as carrying the marker in
         /// the association test. The classification uses every read
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
         /// Exactly two group names, comma-separated, for example M,F
         #[arg(
@@ -1153,7 +1154,7 @@ versions are looked up in it. --groups takes exactly two names, for example M,F.
         #[arg(
             short = 'S',
             long = "signif-threshold",
-            default_value = "0.05",
+            default_value_t = defaults::SIGNIF_THRESHOLD,
             value_name = "P"
         )]
         signif_threshold: f32,
@@ -1161,38 +1162,38 @@ versions are looked up in it. --groups takes exactly two names, for example M,F.
         /// of `signif --correction fdr` with --markers
         #[arg(
             long = "correction",
-            default_value = "bonferroni",
+            default_value = defaults::CORRECTION.as_str(),
             value_name = "METHOD"
         )]
         correction: String,
         /// Association test: chisq, fisher, or gtest
-        #[arg(long = "test", default_value = "chisq", value_name = "TEST")]
+        #[arg(long = "test", default_value = defaults::TEST_METHOD.as_str(), value_name = "TEST")]
         test_method: String,
         /// Most substitutions between two versions of a sequence, at most 20
-        #[arg(long = "max-differences", default_value = "5", value_name = "N")]
+        #[arg(long = "max-differences", default_value_t = defaults::classify::MAX_DIFFERENCES, value_name = "N")]
         max_differences: u32,
         /// Longest gap between two versions in bases, at most 100, with up to three
         /// substitutions beside it. 0 allows no gap
-        #[arg(long = "max-gap", default_value = "15", value_name = "BASES")]
+        #[arg(long = "max-gap", default_value_t = defaults::classify::MAX_GAP, value_name = "BASES")]
         max_gap: u32,
         /// Probability that the reported group of an individual is wrong. With a value
         /// below the true share, markers of Y or W look as if some X or Z had them
-        #[arg(long = "label-error", default_value = "0.05", value_name = "P")]
+        #[arg(long = "label-error", default_value_t = defaults::classify::LABEL_ERROR, value_name = "P")]
         label_error: f64,
         /// Probability that the group of an individual in the --sexcheck table is
         /// wrong. It rests on all sex-linked markers and is wrong less often
         #[arg(
             long = "sexcheck-error",
-            default_value = "0.01",
+            default_value_t = defaults::classify::SEXCHECK_ERROR,
             value_name = "P",
             requires = "sexcheck"
         )]
         sexcheck_error: f64,
         /// Prior probability that a marker is sex-linked
-        #[arg(long = "prior-probability", default_value = "0.01", value_name = "P")]
+        #[arg(long = "prior-probability", default_value_t = defaults::classify::LINKAGE_PRIOR, value_name = "P")]
         linkage_prior: f64,
         /// Name a kind when its posterior probability reaches this value
-        #[arg(long = "min-posterior", default_value = "0.8", value_name = "P")]
+        #[arg(long = "min-posterior", default_value_t = defaults::classify::MIN_POSTERIOR, value_name = "P")]
         min_posterior: f64,
     },
 
@@ -1213,22 +1214,22 @@ de novo into GroupA / GroupB.")]
         #[arg(long = "markers-out", value_name = "FILE")]
         markers_out: Option<String>,
         /// Depth at or above which an individual counts as carrying the marker
-        #[arg(short = 'd', long = "min-depth", default_value = "1", value_name = "N")]
+        #[arg(short = 'd', long = "min-depth", default_value_t = defaults::MIN_DEPTH, value_name = "N")]
         min_depth: u16,
-        /// Minimum individual presence fraction for candidate markers (default 0.25)
-        #[arg(long = "min-frequency", default_value = "0.25", value_name = "F")]
+        /// Minimum individual presence fraction for candidate markers
+        #[arg(long = "min-frequency", default_value_t = defaults::discover::MIN_FREQUENCY, value_name = "F")]
         min_frequency: f32,
-        /// Maximum individual presence fraction for candidate markers (default 0.75)
-        #[arg(long = "max-frequency", default_value = "0.75", value_name = "F")]
+        /// Maximum individual presence fraction for candidate markers
+        #[arg(long = "max-frequency", default_value_t = defaults::discover::MAX_FREQUENCY, value_name = "F")]
         max_frequency: f32,
-        /// Minimum absolute pairwise Phi correlation |phi| to link markers (default 0.70)
-        #[arg(long = "min-phi", default_value = "0.70", value_name = "R")]
+        /// Minimum absolute pairwise Phi correlation |phi| to link markers
+        #[arg(long = "min-phi", default_value_t = defaults::discover::MIN_PHI, value_name = "R")]
         min_phi: f64,
-        /// Minimum markers in the dominant module to emit group assignments (default 3)
-        #[arg(long = "min-cluster-size", default_value = "3", value_name = "N")]
+        /// Minimum markers in the dominant module to emit group assignments
+        #[arg(long = "min-cluster-size", default_value_t = defaults::discover::MIN_CLUSTER_SIZE, value_name = "N")]
         min_cluster_size: usize,
         /// Maximum intermediate-frequency candidates evaluated for pairwise LD
-        #[arg(long = "max-candidates", default_value = "5000", value_name = "N")]
+        #[arg(long = "max-candidates", default_value_t = defaults::discover::MAX_CANDIDATES, value_name = "N")]
         max_candidates: usize,
     },
 

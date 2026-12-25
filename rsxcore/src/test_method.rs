@@ -28,6 +28,15 @@ pub enum CorrectionMethod {
 }
 
 impl TestMethod {
+    /// Name on the command line and in a run profile.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TestMethod::ChiSquared => "chisq",
+            TestMethod::Fisher => "fisher",
+            TestMethod::GTest => "gtest",
+        }
+    }
+
     /// Parse a test name from the CLI or a run profile.
     ///
     /// Accepted values are `chisq` (aliases `chi-squared`, `chi2`), `fisher`
@@ -45,6 +54,15 @@ impl TestMethod {
 }
 
 impl CorrectionMethod {
+    /// Name on the command line and in a run profile.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            CorrectionMethod::Bonferroni => "bonferroni",
+            CorrectionMethod::Fdr => "fdr",
+            CorrectionMethod::None => "none",
+        }
+    }
+
     /// Parse a correction name from the CLI or a run profile.
     ///
     /// Accepted values are `bonferroni` (alias `bonf`), `fdr` (aliases `bh`,

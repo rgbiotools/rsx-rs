@@ -41,13 +41,15 @@ pub struct DosageParams {
     pub output_file_path: String,
     /// Depth at or above which an individual counts as carrying a marker.
     pub min_depth: u16,
-    /// Minimum fraction of individuals carrying a marker to test it for dosage.
+    /// Minimum fraction of individuals carrying a marker to test it for dosage
+    /// (default: [`MIN_FREQUENCY`](crate::defaults::dosage::MIN_FREQUENCY)).
     pub min_frequency: f32,
     /// BH FDR q-value threshold for calling significant dosage differences.
     pub q_threshold: f64,
     /// Minimum `|log2FC|` required to classify a shared marker as 2:1 hemizygous
-    /// (theoretical 2:1 ratio is `log2(2) = 1.0`; default `0.65` accounts for
-    /// RAD-seq depth noise and sequencing dropout).
+    /// (theoretical 2:1 ratio is `log2(2) = 1.0`; the lower default
+    /// [`MIN_ABS_LOG2FC`](crate::defaults::dosage::MIN_ABS_LOG2FC) accounts for RAD-seq depth noise and
+    /// sequencing dropout).
     pub min_abs_log2fc: f64,
     /// When true, emit every tested marker; when false, emit only significant
     /// or non-autosomal candidate markers.

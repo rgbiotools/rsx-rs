@@ -26,6 +26,7 @@ use crate::commands::cmh;
 use crate::copy_model::{
     Cohort, CopyFit, CopyModel, CopyPriors, Integration, MarkerKind, ReadModel,
 };
+use crate::defaults::{self, classify as own};
 use crate::marker::Marker;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
@@ -115,15 +116,18 @@ impl ClassifyParams {
             sexcheck_file_path: None,
             markers_file_path: None,
             output_file_path: output_file,
-            min_depth: 1,
-            signif_threshold: 0.05,
-            correction: CorrectionMethod::Bonferroni,
-            test_method: TestMethod::ChiSquared,
-            limits: VersionLimits::versions_v1(),
-            label_error: 0.05,
-            sexcheck_error: 0.01,
-            priors: CopyPriors::copies_v1(),
-            min_posterior: 0.8,
+            min_depth: defaults::MIN_DEPTH,
+            signif_threshold: defaults::SIGNIF_THRESHOLD,
+            correction: defaults::CORRECTION,
+            test_method: defaults::TEST_METHOD,
+            limits: VersionLimits::up_to(own::MAX_DIFFERENCES, own::MAX_GAP),
+            label_error: own::LABEL_ERROR,
+            sexcheck_error: own::SEXCHECK_ERROR,
+            priors: CopyPriors {
+                linked: own::LINKAGE_PRIOR,
+                ..CopyPriors::copies_v1()
+            },
+            min_posterior: own::MIN_POSTERIOR,
             heterogametic: String::new(),
             group1: String::new(),
             group2: String::new(),

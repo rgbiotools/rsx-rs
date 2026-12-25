@@ -31,6 +31,10 @@ pub mod citations;
 pub mod commands;
 pub mod compute_backend;
 pub mod copy_model;
+/// Default of every setting, one constant for each.
+///
+/// cbindgen:ignore
+pub mod defaults;
 pub mod eft;
 pub mod exposure;
 pub mod io;

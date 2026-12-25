@@ -40,7 +40,8 @@ pub struct CmhParams {
     pub min_depth: u16,
     /// BH FDR q-value threshold for calling significant CMH markers.
     pub q_threshold: f64,
-    /// Breslow–Day p-value threshold for flagging heterogeneous effects across strata.
+    /// Breslow–Day p-value threshold for flagging heterogeneous effects across strata
+    /// (default: [`HETEROGENEITY_THRESHOLD`](crate::defaults::cmh::HETEROGENEITY_THRESHOLD)).
     pub heterogeneity_threshold: f64,
     /// Apply Yates-style 0.5 continuity correction to the CMH numerator.
     pub continuity_correction: bool,

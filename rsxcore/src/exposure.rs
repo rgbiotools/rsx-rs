@@ -27,6 +27,7 @@
 //! step of Newton's method are plain sums, because the next step corrects their rounding.
 
 use crate::commands::pca::jacobi_eigen;
+use crate::defaults::carriage as defaults;
 use crate::eft::{Sum2, dot2, sum_of, sum2};
 use crate::source::MarkerStream;
 use rgsafemath_core::{
@@ -101,8 +102,8 @@ pub struct ExposureOptions {
 impl Default for ExposureOptions {
     fn default() -> Self {
         Self {
-            max_axes: 10,
-            panel_size: 16_000,
+            max_axes: defaults::MAX_AXES,
+            panel_size: defaults::PANEL_SIZE,
         }
     }
 }

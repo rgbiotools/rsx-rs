@@ -23,14 +23,14 @@ pub struct WindowsParams {
     pub mapped_table_path: String,
     /// Path of the sliding-window TSV output file to write.
     pub output_file_path: String,
-    /// Sliding window width in base pairs (default: `500_000`).
+    /// Sliding window width in base pairs (default: [`WINDOW_SIZE`](crate::defaults::windows::WINDOW_SIZE)).
     pub window_size: u64,
-    /// Sliding window step size in base pairs (default: `100_000`).
+    /// Sliding window step size in base pairs (default: [`STEP_SIZE`](crate::defaults::windows::STEP_SIZE)).
     pub step_size: u64,
-    /// Minimum markers required inside a window to emit/test it (default: `3`).
+    /// Minimum markers required inside a window to emit/test it (default: [`MIN_MARKERS`](crate::defaults::windows::MIN_MARKERS)).
     pub min_markers: usize,
     /// Baseline `-log10(p)` subtracted per marker during Kadane peak SDR
-    /// boundary detection (default: `2.0`, i.e., `p = 0.01`).
+    /// boundary detection (default: [`KADANE_BASELINE`](crate::defaults::windows::KADANE_BASELINE)).
     pub kadane_baseline: f64,
     /// BH FDR q-value threshold on ACAT p-values for marking windows `Signif=True`.
     pub q_threshold: f64,

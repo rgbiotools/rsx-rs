@@ -40,7 +40,7 @@ pub struct AssocParams {
     /// When `None`, top `n_pcs` principal components are computed via streaming PCA.
     pub covariates_file_path: Option<String>,
     /// Number of leading principal components to adjust for when computing PCA
-    /// internally (default: `3`; `0` gives an unadjusted intercept-only score test).
+    /// internally (default: [`N_PCS`](crate::defaults::assoc::N_PCS); `0` gives an unadjusted intercept-only score test).
     pub n_pcs: usize,
     /// Depth at or above which an individual counts as carrying a marker.
     pub min_depth: u16,

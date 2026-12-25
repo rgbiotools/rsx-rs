@@ -213,7 +213,7 @@ pub struct FreqProfile {
 }
 
 const fn default_streaming_threshold_bytes() -> u64 {
-    2_000_000_000
+    crate::defaults::depth::STREAMING_THRESHOLD_BYTES
 }
 
 /// How `depth` chooses between an in-memory median and an external sort.

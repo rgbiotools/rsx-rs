@@ -46,17 +46,17 @@ pub struct DiscoverParams {
     pub markers_output_path: Option<String>,
     /// Depth at or above which an individual counts as carrying a marker.
     pub min_depth: u16,
-    /// Minimum individual presence fraction for candidate markers (default: `0.25`).
+    /// Minimum individual presence fraction for candidate markers (default: [`MIN_FREQUENCY`](crate::defaults::discover::MIN_FREQUENCY)).
     pub min_frequency: f32,
-    /// Maximum individual presence fraction for candidate markers (default: `0.75`).
+    /// Maximum individual presence fraction for candidate markers (default: [`MAX_FREQUENCY`](crate::defaults::discover::MAX_FREQUENCY)).
     pub max_frequency: f32,
     /// Minimum absolute pairwise Phi correlation `|phi|` to link two markers
-    /// into the same co-segregation module (default: `0.70`).
+    /// into the same co-segregation module (default: [`MIN_PHI`](crate::defaults::discover::MIN_PHI)).
     pub min_phi: f64,
     /// Minimum markers required in the dominant module to call a sex partition
-    /// (default: `3`).
+    /// (default: [`MIN_CLUSTER_SIZE`](crate::defaults::discover::MIN_CLUSTER_SIZE)).
     pub min_cluster_size: usize,
-    /// Maximum candidate markers retained for pairwise bitset LD (default: `5_000`).
+    /// Maximum candidate markers retained for pairwise bitset LD (default: [`MAX_CANDIDATES`](crate::defaults::discover::MAX_CANDIDATES)).
     pub max_candidates: usize,
 }
 

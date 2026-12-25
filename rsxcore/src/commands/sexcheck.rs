@@ -54,13 +54,13 @@ pub struct SexCheckParams {
     /// Depth at or above which an individual counts as carrying a marker.
     pub min_depth: u16,
     /// Posterior probability cutoff for selecting informative sex-linked markers
-    /// (default: `0.9`).
+    /// (default: [`POSTERIOR_THRESHOLD`](crate::defaults::POSTERIOR_THRESHOLD)).
     pub posterior_threshold: f64,
     /// Expected presence probability of a sex-linked marker in the heterogametic
-    /// group during EM fitting (default: `0.9`).
+    /// group during EM fitting (default: [`LINKED_PREVALENCE`](crate::defaults::sexcheck::LINKED_PREVALENCE)).
     pub linked_prevalence: f64,
     /// Minimum number of informative markers required to make confident sex calls
-    /// (default: `3`).
+    /// (default: [`MIN_INFORMATIVE_MARKERS`](crate::defaults::sexcheck::MIN_INFORMATIVE_MARKERS)).
     pub min_informative_markers: u64,
     /// First group name. Empty means auto-resolve from popmap.
     pub group1: String,
