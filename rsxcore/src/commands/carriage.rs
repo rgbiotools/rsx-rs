@@ -1430,7 +1430,7 @@ mod tests {
             compared += 1;
         }
         assert!(compared > 15);
-        assert!(largest < 0.5, "{largest}");
+        assert!(largest < 0.05, "{largest}");
     }
 
     #[test]
