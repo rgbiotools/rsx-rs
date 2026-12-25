@@ -110,9 +110,13 @@ won on cache locality and avoided queue overhead (see benchmarks notes).
 
 * Parallelism
 
-=process= uses =rayon::par_iter()= over input files. Each file is processed
-independently (count sequences with =needletail=, accumulate in =ahash::AHashMap=
-with 2-bit packed DNA keys — 4x key compression: 100bp -> 26 bytes). For >= 8
+=process= uses =rayon::par_iter()= over input files, so one file is the smallest
+piece of work. A FASTQ file with four lines for each read, plain or gzipped, goes
+through a line scanner that makes no record object. FASTA, wrapped FASTQ, and every
+file that the scanner rejects are read with =needletail=, with the same counts.
+Both add to an =ahash::AHashMap= with 2-bit packed DNA keys (100 bases take 26
+bytes). Keys of reads up to 188 bases are stored in the map entry, so a read that
+repeats a tag allocates nothing. For >= 8
 individuals, =merge_counts_sharded= merges per-file hash maps across disjoint
 hash shards deterministically (model-checked in =formal/tla/ShardMerge.tla=).
 
