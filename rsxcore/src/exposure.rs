@@ -8,16 +8,18 @@
 //! lengths, so whole classes of markers can be missing from one library. This module learns
 //! how many reads a carrier should show:
 //!
-//! \\[ \log \mu_{im} = \log s_i + a_m + v_i^\top w_m \\]
+//! ```text
+//! log mu_im = log s_i + a_m + v_i . w_m
+//! ```
 //!
-//! with the size factor \\(s_i\\) and the axes \\(v_i\\) of an individual, and the depth
-//! \\(a_m\\) and the loads \\(w_m\\) of a marker. The size factors and axes come from a panel of
+//! with the size factor `s_i` and the axes `v_i` of an individual, and the depth
+//! `a_m` and the loads `w_m` of a marker. The size factors and axes come from a panel of
 //! markers that nearly everybody carries. No library names and no fragment lengths go in.
 //!
 //! Markers that a library loses are what the axes have to learn, but they do not look common.
 //! The panel therefore also takes markers that nearly all individuals at one end of an axis
 //! carry with many reads. A marker stays when the axes explain its missing reads, and is left
-//! out as polymorphic when they do not. The loads of the panel give the prior of \\(w_m\\), a
+//! out as polymorphic when they do not. The loads of the panel give the prior of `w_m`, a
 //! mixture of three normal distributions.
 
 use crate::commands::pca::jacobi_eigen;

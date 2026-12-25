@@ -9,22 +9,24 @@
 //! markers that are linked are missed.
 //!
 //! [`crate::exposure`] learns how many reads a carrier should show. Here every marker gets a
-//! model of two parts. An individual carries the marker with a probability \\(p_i\\), and
-//! then its reads follow a negative binomial distribution with the mean \\(\mu_{im}\\) of the
+//! model of two parts. An individual carries the marker with a probability `p_i`, and
+//! then its reads follow a negative binomial distribution with the mean `mu_im` of the
 //! exposure. If it does not carry it, only stray reads appear. The carriage is not observed,
 //! so the likelihood sums over both cases:
 //!
-//! \\[ \operatorname{logit} p_i = \alpha_{k(i)} + \beta g_i, \quad g_i = \pm\tfrac12 \\]
+//! ```text
+//! logit p_i = alpha_k(i) + beta g_i,   g_i = +1/2 or -1/2
+//! ```
 //!
-//! with a separate \\(\alpha_k\\) for each stratum \\(k\\). The likelihood ratio of
-//! \\(\beta \ne 0\\) against \\(\beta = 0\\) has one degree of freedom. The loads of the marker
+//! with a separate `alpha_k` for each stratum `k`. The likelihood ratio of
+//! `beta != 0` against `beta = 0` has one degree of freedom. The loads of the marker
 //! are integrated out by a Laplace approximation, and the size of the negative binomial and the
 //! component of the prior by a sum. Individuals who could not have shown the marker then add
 //! nothing to the statistic. When every individual could, it is the G statistic of the table
 //! of presence.
 //!
 //! Individuals of the table that belong to neither group take part as well, in strata of their
-//! own and with \\(g_i = 0\\). They say nothing about the difference between the groups, but
+//! own and with `g_i = 0`. They say nothing about the difference between the groups, but
 //! they show what each library does to the marker. When one library goes with a group in a small
 //! sample, only they can tell a lost marker from a missing one.
 
