@@ -1,11 +1,15 @@
 mod common;
+mod help;
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use serde_json::{Value, json};
+use common::{mixed, sequence, with_other_base};
+use serde_json::{Map, Value, json};
 
 fn rsx_bin() -> &'static str {
     env!("CARGO_BIN_EXE_rsx")
@@ -376,6 +380,235 @@ fn mcp_classify_has_the_defaults_of_the_command_line() {
     assert!(text(1).contains("fdr is not supported"), "{}", text(1));
     assert_eq!(responses[2]["result"]["isError"], true);
     assert!(text(2).contains("'max_gap' is too large"), "{}", text(2));
+}
+
+/// The command and the input schema of each tool that runs a command.
+fn run_tools() -> Vec<(String, Value)> {
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let responses = send_mcp_requests(&[request]);
+    let tools = responses[0]["result"]["tools"].as_array().unwrap();
+    let runs: Vec<(String, Value)> = (tools.iter())
+        .filter_map(|tool| {
+            let command = tool["name"].as_str()?.strip_prefix("rsx_run_")?;
+            Some((command.to_string(), tool["inputSchema"].clone()))
+        })
+        .collect();
+    assert!(runs.len() >= 15, "{} tools", runs.len());
+    runs
+}
+
+/// The option of the command line for a parameter of a tool.
+fn option_name(parameter: &str) -> String {
+    match parameter {
+        "n_pcs" => "pcs".to_string(),
+        "emit_all" => "all".to_string(),
+        "carriers_file" => "carriers".to_string(),
+        "exposure_file" => "exposure".to_string(),
+        _ => parameter.replace('_', "-"),
+    }
+}
+
+/// Options that the tools do not have: the files about a run, the choice of the device and of the
+/// memory, a second way to write `--correction none`, and the priors of the Bayesian columns.
+fn only_on_the_command_line(command: &str, option: &str) -> bool {
+    match option {
+        "help"
+        | "profile"
+        | "write-hydrated-profile"
+        | "reproducibility-archive"
+        | "write-citations"
+        | "no-cite" => true,
+        "backend" => matches!(command, "signif" | "triage" | "pca"),
+        "streaming-mode" | "streaming-threshold-bytes" => command == "depth",
+        "disable-correction" => command == "distrib",
+        "prior-probability" | "linked-probability" | "null-prevalence" | "group1-linked-weight" => {
+            matches!(command, "distrib" | "signif" | "triage")
+        }
+        _ => ["bf-", "posterior-linked-", "posterior-null-"]
+            .iter()
+            .any(|priors| option.starts_with(priors)),
+    }
+}
+
+#[test]
+fn mcp_announces_the_defaults_of_the_command_line() {
+    for (command, schema) in run_tools() {
+        let announced: BTreeMap<String, Value> = (schema["properties"].as_object().unwrap().iter())
+            .map(|(parameter, property)| {
+                let default = &property["default"];
+                let default = default
+                    .as_f64()
+                    .map_or_else(|| default.clone(), Value::from);
+                (option_name(parameter), default)
+            })
+            .collect();
+        let mut options = help::defaults_of(&command);
+        options.retain(|option, _| {
+            announced.contains_key(option) || !only_on_the_command_line(&command, option)
+        });
+        assert_eq!(announced, options, "rsx_run_{command} and rsx {command}");
+    }
+}
+
+/// Input for one run of every command.
+struct Panel {
+    markers: PathBuf,
+    popmap: PathBuf,
+    popmap_with_strata: PathBuf,
+    mapped: PathBuf,
+}
+
+/// Write tables of 32 males and 32 females whose results depend on the defaults.
+///
+/// Three tags are on the Y, as many as `sexcheck` and `discover` ask for at least. More tags than
+/// `discover` takes are in 20 individuals of each sex. The first 100 of these begin like the tag
+/// `y2`, so `alleles` finds `x2`, the version of the X, only in a bucket of 102 tags.
+fn write_panel(folder: &Path) -> Panel {
+    const MALES: usize = 32;
+    const ALL: usize = 64;
+    let on_y = |i: usize| usize::from(i < MALES);
+
+    let mut table = "id\tsequence".to_string();
+    let mut popmap = String::new();
+    let mut popmap_with_strata = String::new();
+    for i in 0..ALL {
+        let sex = if i < MALES { 'M' } else { 'F' };
+        write!(table, "\t{sex}{i}").unwrap();
+        writeln!(popmap, "{sex}{i}\t{sex}").unwrap();
+        writeln!(popmap_with_strata, "{sex}{i}\t{sex}\tlake{}", i % 2).unwrap();
+    }
+    let mut add = |id: &str, tag: &str, copies: &dyn Fn(usize) -> usize| {
+        write!(table, "\n{id}\t{tag}").unwrap();
+        for i in 0..ALL {
+            // 8 to 18 reads for each copy.
+            write!(table, "\t{}", copies(i) * (8 + i * 7 % 11)).unwrap();
+        }
+    };
+    for number in 0..60 {
+        add(&format!("common{number}"), &sequence(number), &|_| 2);
+    }
+    let on_the_y = [60, 61, 62].map(sequence);
+    for (number, (tag, at)) in on_the_y.iter().zip([10, 20, 60]).enumerate() {
+        add(&format!("y{number}"), tag, &on_y);
+        let other = with_other_base(tag, at);
+        add(&format!("x{number}"), &other, &|i| 2 - on_y(i));
+    }
+    for number in 0..5_100 {
+        let mut tag = sequence(63 + number);
+        if number < 100 {
+            tag.replace_range(..40, &on_the_y[2][..40]);
+        }
+        let mut order: Vec<usize> = (0..MALES).collect();
+        let mut carriers = [false; ALL];
+        for first in [0, MALES] {
+            order.sort_by_key(|i| (mixed((1 << 32) + ALL * number + first + i), *i));
+            for i in &order[..20] {
+                carriers[first + i] = true;
+            }
+        }
+        add(&format!("other{number}"), &tag, &|i| {
+            2 * usize::from(carriers[i])
+        });
+    }
+    table.push('\n');
+
+    let mut mapped = "Contig\tPosition\tLength\tMarker_id\tBias\tP\tCorrectedP\tSignif\t\
+                      Bayes_Factor\tPosterior_SexLinked\n"
+        .to_string();
+    for i in 0..40 {
+        let numbers = if (12..20).contains(&i) {
+            "0.9\t1e-5\t0.01\tTrue\t300\t0.9"
+        } else {
+            "0.01\t0.5\t1\tFalse\t0.5\t0.01"
+        };
+        let position = 10_000 + 50_000 * i;
+        writeln!(mapped, "chrS\t{position}\t2100000\tm{i}\t{numbers}").unwrap();
+    }
+
+    let write = |name: &str, text: String| {
+        let path = folder.join(name);
+        fs::write(&path, text).unwrap();
+        path
+    };
+    Panel {
+        markers: write("markers.tsv", table),
+        popmap: write("popmap.tsv", popmap),
+        popmap_with_strata: write("popmap_with_strata.tsv", popmap_with_strata),
+        mapped: write("mapped.tsv", mapped),
+    }
+}
+
+/// The text of a file, or of every file in a folder.
+fn written(path: &Path) -> BTreeMap<String, String> {
+    if !path.is_dir() {
+        return BTreeMap::from([(String::new(), fs::read_to_string(path).unwrap())]);
+    }
+    (fs::read_dir(path).unwrap())
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            (name, fs::read_to_string(entry.path()).unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn mcp_and_command_line_write_the_same_files_without_options() {
+    let folder = tempfile::tempdir().unwrap();
+    let panel = write_panel(folder.path());
+    let output = |command: &str, by: &str| folder.path().join(format!("{command}.{by}"));
+
+    let tools = run_tools();
+    let mut calls = Vec::new();
+    for (id, (command, schema)) in tools.iter().enumerate() {
+        let mut arguments = Map::new();
+        let mut options = vec![command.clone()];
+        for parameter in schema["required"].as_array().unwrap() {
+            let parameter = parameter.as_str().unwrap();
+            let [by_mcp, by_command] = match parameter {
+                "markers_table" => [panel.markers.clone(), panel.markers.clone()],
+                "mapped_table" => [panel.mapped.clone(), panel.mapped.clone()],
+                "popmap" if command == "cmh" => {
+                    let popmap = &panel.popmap_with_strata;
+                    [popmap.clone(), popmap.clone()]
+                }
+                "popmap" => [panel.popmap.clone(), panel.popmap.clone()],
+                "output_file" | "output_dir" => [output(command, "mcp"), output(command, "cli")],
+                _ => panic!("no value for {parameter} of rsx_run_{command}"),
+            };
+            arguments.insert(parameter.to_string(), json!(by_mcp));
+            options.push(format!("--{}", option_name(parameter)));
+            options.push(by_command.to_str().unwrap().to_string());
+        }
+        let run = Command::new(rsx_bin()).args(&options).output().unwrap();
+        let message = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "rsx {command}: {message}");
+        calls.push(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": { "name": format!("rsx_run_{command}"), "arguments": arguments }
+        }));
+    }
+
+    let responses = send_mcp_requests(&calls);
+    assert_eq!(responses.len(), tools.len());
+    for ((command, _), response) in tools.iter().zip(&responses) {
+        assert_eq!(response["result"]["isError"], false, "{response}");
+        let [by_mcp, by_command] = ["mcp", "cli"].map(|by| written(&output(command, by)));
+        assert!(by_mcp == by_command, "rsx_run_{command} and rsx {command}");
+    }
+
+    // The three commands that do not write down every setting show it in these results.
+    for (command, expected) in [
+        ("discover", "n_candidates:5000;cluster_size:3;"),
+        ("alleles", "\ny2\tx2\t"),
+        ("sexcheck", ";n_g1_markers:3;"),
+        ("sexcheck", "\tconcordant\t"),
+    ] {
+        let text = fs::read_to_string(output(command, "cli")).unwrap();
+        assert!(text.contains(expected), "{command}: {expected}");
+    }
 }
 
 #[test]

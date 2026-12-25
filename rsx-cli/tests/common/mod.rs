@@ -82,13 +82,13 @@ pub fn write_checked_sexes(folder: &Path) -> PathBuf {
 }
 
 /// The sequence with this number, 80 bases long.
-fn sequence(number: usize) -> String {
+pub fn sequence(number: usize) -> String {
     let base = |at: usize| "ACGT".as_bytes()[mixed(80 * number + at) as usize % 4] as char;
     (0..80).map(base).collect()
 }
 
 /// The same sequence with another base at one position.
-fn with_other_base(sequence: &str, at: usize) -> String {
+pub fn with_other_base(sequence: &str, at: usize) -> String {
     let other = if sequence.as_bytes()[at] == b'A' {
         "C"
     } else {
@@ -98,7 +98,7 @@ fn with_other_base(sequence: &str, at: usize) -> String {
 }
 
 /// A number whose bits look random, the same on every machine.
-fn mixed(number: usize) -> u32 {
+pub fn mixed(number: usize) -> u32 {
     let mut bits = (number as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
