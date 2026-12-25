@@ -46,28 +46,44 @@ impl ArrowMarkerSource {
         popmap: Option<&Popmap>,
         min_depth: u16,
     ) -> Result<Self, ArrowSourceError> {
-        let schema: SchemaRef = if let Some(b) = batches.first() {
-            b.schema()
-        } else {
-            return Err(ArrowSourceError::EmptyInput);
-        };
-        for b in &batches {
-            if b.schema() != schema {
-                return Err(ArrowSourceError::HeterogeneousSchemas);
-            }
-        }
+        Self::from_stream(batches.into_iter().map(Ok), popmap, min_depth)
+    }
 
-        if schema.fields().len() < 3 {
-            return Err(ArrowSourceError::ShortSchema(schema.fields().len()));
+    /// Convert each batch before the next one is taken, so that only one is in memory as it was
+    /// stored.
+    fn from_stream(
+        stream: impl Iterator<Item = Result<RecordBatch, ArrowSourceError>>,
+        popmap: Option<&Popmap>,
+        min_depth: u16,
+    ) -> Result<Self, ArrowSourceError> {
+        let mut first: Option<(SchemaRef, u16)> = None;
+        let mut batches = Vec::new();
+        let mut n_rows = 0;
+        for batch in stream {
+            let batch = batch?;
+            match &first {
+                Some((schema, _)) if *schema != batch.schema() => {
+                    return Err(ArrowSourceError::HeterogeneousSchemas);
+                }
+                Some(_) => {}
+                None => {
+                    let individuals = match batch.num_columns() {
+                        columns @ ..3 => return Err(ArrowSourceError::ShortSchema(columns)),
+                        columns => columns - 2,
+                    };
+                    let n_individuals = u16::try_from(individuals)
+                        .map_err(|_| ArrowSourceError::TooManyIndividuals(individuals))?;
+                    first = Some((batch.schema(), n_individuals));
+                }
+            }
+            batches.push(convert(&batch, n_rows)?);
+            n_rows += batch.num_rows();
         }
+        let (schema, n_individuals) = first.ok_or(ArrowSourceError::EmptyInput)?;
 
         let columns: Vec<String> = schema.fields().iter().map(|f| f.name().clone()).collect();
-        let n_individuals = u16::try_from(columns.len() - 2)
-            .map_err(|_| ArrowSourceError::TooManyIndividuals(columns.len() - 2))?;
-        let n_markers: u64 = batches.iter().map(|b| b.num_rows() as u64).sum();
-
         let header = TableHeader {
-            n_markers,
+            n_markers: n_rows as u64,
             n_individuals,
             columns,
         };
@@ -82,21 +98,11 @@ impl ArrowMarkerSource {
             Vec::new()
         };
 
-        let mut first_row = 0;
-        let batches: Result<Vec<RecordBatch>, ArrowSourceError> = batches
-            .into_iter()
-            .map(|batch| {
-                let converted = convert(&batch, first_row);
-                first_row += batch.num_rows();
-                converted
-            })
-            .collect();
-
         Ok(Self {
             header,
             groups,
             min_depth,
-            batches: batches?.into(),
+            batches: batches.into(),
         })
     }
 
@@ -109,11 +115,9 @@ impl ArrowMarkerSource {
         let cursor = io::Cursor::new(bytes);
         let reader = arrow::ipc::reader::StreamReader::try_new(cursor, None)
             .map_err(|e| ArrowSourceError::IpcRead(e.to_string()))?;
-        let mut batches = Vec::new();
-        for b in reader {
-            batches.push(b.map_err(|e| ArrowSourceError::IpcRead(e.to_string()))?);
-        }
-        Self::from_batches(batches, popmap, min_depth)
+        let batches =
+            reader.map(|batch| batch.map_err(|e| ArrowSourceError::IpcRead(e.to_string())));
+        Self::from_stream(batches, popmap, min_depth)
     }
 
     /// Number of markers across all batches (cached on the header).
