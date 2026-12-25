@@ -4,6 +4,29 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Added
+- `cargo bench -p rsxcore --bench bench_parser` prints the lines and bytes per second of each
+  path of the table parser. `RSX_BENCH_TABLE` names another table.
+- `benchmarks/thread_sweep.py` times `process` and the table commands at several numbers of
+  threads and fails when a program writes other bytes in one of the runs.
+- `scripts/perf/sample_shares.py` splits a sampling profile by source function, inlined
+  functions included.
+- The command reference says how to set the number of threads of each command.
+
+### Changed
+- Commands that read a marker table skip absent individuals eight bytes at a time.
+- `process` formats its table in windows while it writes, and no longer holds the whole text
+  in memory.
+- Tables in Arrow and Parquet are filtered in parallel, also when the data come as one batch.
+  The Arrow output of `triage` selects its rows in parallel like the file output.
+
+### Fixed
+- `rsx process --kmer-dedup` could keep another tag in each run when several tags of a group
+  had equally many reads. It keeps the first of them in the order of the table.
+- An empty last column of a row counted as absent at `--min-depth 0`, while an empty column
+  before it counted as present. Every column that the row has counts at that depth.
+- `rsx process` ended without an error when the last bytes of the table could not be written.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

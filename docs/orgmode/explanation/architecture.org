@@ -100,9 +100,12 @@ The markers table parser memory-maps the TSV and walks it with =memchr=
 
 - =MarkersTableStream::open= maps the file, skips =#= / header lines, builds
   optional group masks from the popmap.
-- Specialized paths (=for_each_fast_d1=, skip-sequence, full) parse depth
-  fields in place and reuse a single =Marker= buffer (bitset presence).
-- With the =parallel= feature, large tables split into line-aligned ~1 MiB
+- Two paths, with and without id and sequence, parse the depth fields in place and
+  reuse a single =Marker= buffer (bitset presence).
+- One function visits the individuals above depth 0 for all paths. It compares runs of
+  absent individuals (=0= and a tab) eight bytes at a time. Property tests compare it
+  with a plain split and parse of random rows.
+- With the =parallel= feature, tables above 4 MiB split into line-aligned ~1 MiB
   chunks and reduce via =par_fold_reduce= / =par_for_each=.
 
 An early crossbeam producer-consumer design was removed: inline mmap parsing
@@ -129,7 +132,7 @@ than per chunk:
   bins + =BTreeMap= overflow) per individual, delivering exact mathematical
   medians in =O(n_individuals)= RAM with zero temporary files.
 - =signif=, =subset=, =triage=, and =map= use =par_filter_map_presence= with
-  =MADV_SEQUENTIAL= mmap hints and zero-fast-path depth parsing, materializing
+  =MADV_SEQUENTIAL= mmap hints and depth parsing that skips absent individuals, materializing
   sequences and depth arrays *only* for rows passing the association cutoff.
 - =signif --correction fdr= accumulates a 2D =(g1, g2)= contingency histogram in
   a presence-only Pass 1 and runs =benjamini_hochberg_weighted= over at most
@@ -143,7 +146,8 @@ than per chunk:
   unpacks 2-bit packed DNA via a 256-entry =BYTE_TO_4BASES= table (~10.8x faster).
 - =process= shards per-file counts across power-of-2 =ahash= buckets and
   applies =min_depth= directly inside each shard, skipping global map rebuilds
-  when k-mer deduplication is disabled.
+  when k-mer deduplication is disabled. The threads format one window of the table
+  while the window before it is written, so only the text of two windows is in memory.
 - =ozaki_exact=, =ozaki_ii=, and =ln_reduced= provide exact integer/slice Fisher
   and Bayes-factor arithmetic, Ozaki Scheme II modular Gram kernels, and
   Sollya-certified panelled =ln(1 + t)= evaluation (verified in =formal/=).
