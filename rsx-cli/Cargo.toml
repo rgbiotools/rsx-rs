@@ -36,8 +36,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 toml = "1.2"
-# zip needs Rust 1.89 from 9.8 on.
-zip = { version = "~9.7.3", default-features = false, features = ["deflate"] }
+zip = { version = "9.7.3", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile = "3"
