@@ -925,3 +925,183 @@ fn find_first_two_tabs(line: &[u8]) -> Option<(usize, usize)> {
     let t2 = it.next()?;
     Some((t1, t2))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bitset::BitsetRow;
+    use crate::io::table_io::fast_parse_u16;
+    use proptest::prelude::*;
+
+    /// The plain reading of the depth columns: split at tabs, parse each field,
+    /// compare. A column that the row does not have is absent with depth 0.
+    fn plain_columns(bytes: &[u8], n_ind: usize, min_depth: u16) -> (Vec<u16>, Vec<bool>) {
+        let mut depths = vec![0_u16; n_ind];
+        let mut present = vec![false; n_ind];
+        let fields = bytes.split(|&byte| byte == b'\t').take(n_ind);
+        for (col, field) in fields.enumerate() {
+            depths[col] = fast_parse_u16(field);
+            present[col] = depths[col] >= min_depth;
+        }
+        (depths, present)
+    }
+
+    fn bits(row: &BitsetRow, n_ind: usize) -> Vec<bool> {
+        (0..n_ind).map(|col| row.is_set(col)).collect()
+    }
+
+    /// Compare every scanner with the plain reading of the same bytes.
+    fn check_scanners(bytes: &[u8], n_ind: usize, min_depth: u16) -> Result<(), TestCaseError> {
+        let (depths, present) = plain_columns(bytes, n_ind, min_depth);
+        let count = present.iter().filter(|&&p| p).count() as u32;
+
+        let mut row = BitsetRow::new(n_ind as u16);
+        if min_depth == 1 {
+            let n = scan_presence_d1(bytes, n_ind, &mut row);
+            prop_assert_eq!(n, count, "scan_presence_d1 count");
+            prop_assert_eq!(bits(&row, n_ind), present.clone(), "scan_presence_d1 bits");
+            prop_assert_eq!(row.count_total(), count, "scan_presence_d1 extra bits");
+            row.clear();
+        }
+
+        let n = scan_presence_min_depth(bytes, n_ind, min_depth, &mut row);
+        prop_assert_eq!(n, count, "scan_presence_min_depth count");
+        prop_assert_eq!(
+            bits(&row, n_ind),
+            present.clone(),
+            "scan_presence_min_depth bits"
+        );
+        prop_assert_eq!(
+            row.count_total(),
+            count,
+            "scan_presence_min_depth extra bits"
+        );
+        row.clear();
+
+        // Values of an earlier row must not survive in the reused buffer.
+        let mut found = vec![4_242_u16; n_ind];
+        let n = scan_depths_and_presence(bytes, n_ind, min_depth, &mut found, &mut row);
+        prop_assert_eq!(n, count, "scan_depths_and_presence count");
+        prop_assert_eq!(&found, &depths, "scan_depths_and_presence depths");
+        prop_assert_eq!(bits(&row, n_ind), present, "scan_depths_and_presence bits");
+        prop_assert_eq!(
+            row.count_total(),
+            count,
+            "scan_depths_and_presence extra bits"
+        );
+
+        #[cfg(feature = "parallel")]
+        {
+            let mut found = vec![4_242_u16; n_ind];
+            scan_depths_only(bytes, n_ind, &mut found);
+            prop_assert_eq!(&found, &depths, "scan_depths_only depths");
+        }
+
+        let mut line = b"7\tACGT\t".to_vec();
+        let tab2 = line.len() - 1;
+        line.extend_from_slice(bytes);
+        prop_assert_eq!(
+            any_depth_field_present(&line, tab2, n_ind, min_depth),
+            count > 0,
+            "any_depth_field_present"
+        );
+        Ok(())
+    }
+
+    /// One depth field. `zeros` sets how often it is a single `0`.
+    fn field(zeros: u32) -> impl Strategy<Value = String> {
+        prop_oneof![
+            zeros => Just("0".to_string()),
+            2 => Just(String::new()),
+            2 => "0{2,6}",
+            2 => "0{1,3}[1-9][0-9]{0,3}",
+            6 => "[1-9][0-9]{0,2}",
+            2 => "[0-9]{4,12}",
+            1 => prop::sample::select(vec!["65534", "65535", "65536", "655349", "4294967296"])
+                .prop_map(str::to_string),
+            2 => "[0-9]{0,3}[/:a.+ -][0-9]{0,3}",
+            1 => "[^\t\r\n]{1,4}",
+        ]
+    }
+
+    fn min_depths() -> impl Strategy<Value = u16> {
+        prop::sample::select(vec![0_u16, 1, 2, 5, 10, 11, 100, 1_000, u16::MAX])
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1_024))]
+
+        /// Rows with every kind of field, shorter and longer than the header.
+        #[test]
+        fn scanners_match_the_plain_parser_on_mixed_rows(
+            fields in prop::collection::vec(field(12), 0..=80),
+            n_ind in 0_usize..=80,
+            min_depth in min_depths(),
+        ) {
+            check_scanners(fields.join("\t").as_bytes(), n_ind, min_depth)?;
+        }
+
+        /// Rows as a RAD table has them, with long runs of zeros.
+        #[test]
+        fn scanners_match_the_plain_parser_on_sparse_rows(
+            fields in prop::collection::vec(field(400), 0..=200),
+            n_ind in 0_usize..=200,
+            min_depth in min_depths(),
+        ) {
+            check_scanners(fields.join("\t").as_bytes(), n_ind, min_depth)?;
+        }
+
+        /// Digits, tabs and neighbours of the digits in any order.
+        #[test]
+        fn scanners_match_the_plain_parser_on_raw_bytes(
+            bytes in "[0019\t\t/:]{0,90}",
+            n_ind in 0_usize..=70,
+            min_depth in min_depths(),
+        ) {
+            check_scanners(bytes.as_bytes(), n_ind, min_depth)?;
+        }
+
+        /// The pieces join to the input, end after a newline and are not larger than needed.
+        #[cfg(feature = "parallel")]
+        #[test]
+        fn chunks_cover_the_table_and_never_split_a_row(
+            rows in prop::collection::vec("[0-9	]{0,20}
+?
+", 0..=40),
+            last in "[0-9	]{0,20}",
+            target in 0_usize..=120,
+        ) {
+            let table = rows.concat() + &last;
+            let chunks = line_aligned_chunks(table.as_bytes(), target);
+            prop_assert_eq!(chunks.concat(), table.as_bytes());
+            for (index, chunk) in chunks.iter().enumerate() {
+                prop_assert!(!chunk.is_empty());
+                if index + 1 < chunks.len() {
+                    prop_assert_eq!(chunk.last(), Some(&b'\n'));
+                }
+                let before_last_row = chunk[..chunk.len() - 1]
+                    .iter()
+                    .rposition(|&byte| byte == b'\n')
+                    .map_or(0, |at| at + 1);
+                prop_assert!(before_last_row <= target);
+            }
+        }
+    }
+
+    /// A row that ends with each short field, at every number of zeros before it.
+    #[test]
+    fn scanners_match_the_plain_parser_at_every_offset() {
+        for zeros in 0..=70 {
+            for last in ["", "0", "00", "1", "9", "10", "0\t", "3\t", "x", "0x"] {
+                let bytes = format!("{}{last}", "0\t".repeat(zeros));
+                for n_ind in [zeros, zeros + 1, zeros + 2] {
+                    for min_depth in [0, 1, 2, 10] {
+                        check_scanners(bytes.as_bytes(), n_ind, min_depth).unwrap_or_else(|e| {
+                            panic!("{bytes:?}, {n_ind} columns, depth {min_depth}: {e}")
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
