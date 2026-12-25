@@ -5,6 +5,21 @@
 
 All commands match the original C++ RADSex CLI interface exactly.
 
+* Number of threads
+
+=process= takes the number of threads with =-T= and uses one thread without it. It does
+not read =RAYON_NUM_THREADS=.
+
+All other commands use one thread for each CPU that the program may use. The environment
+variable =RAYON_NUM_THREADS= sets another number, for example in a batch job:
+
+#+begin_src bash
+RAYON_NUM_THREADS=8 rsx signif -t markers.tsv -p popmap.tsv -o signif.tsv -d 10
+#+end_src
+
+One thread reads a table with at most 4 MiB of rows, whatever the number is. The Python
+and R packages read the variable when the first command runs, so set it before that.
+
 * process
 
 Build a marker depth table from demultiplexed reads.
