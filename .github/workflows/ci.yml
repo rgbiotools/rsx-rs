@@ -73,6 +73,16 @@ jobs:
       - name: Test library and CLI
         if: matrix.os != 'windows-latest'
         run: cargo test -p rsxcore -p rsx-cli
+      # Tables with known carriers and fixed seeds: the hits of `signif` with the Bonferroni
+      # correction must stay at its level when no library effect is planted.
+      - name: Test the simulation and the error rate of signif
+        if: matrix.os == 'ubuntu-22.04'
+        env:
+          RSX_BIN: target/debug/rsx
+        run: |
+          python3 -m pip install numpy==2.2.6
+          python3 -m unittest -v benchmarks/test_simulate_ground_truth.py
+          python3 benchmarks/plot_ground_truth.py --check
       # minimap2-sys does not build on MSVC. The CLI `map` feature is off so
       # this matches the documented Windows source build.
       - name: Test without the map feature
