@@ -805,7 +805,8 @@ FASTQ ingestion and 2×20k×16 table merge), with 100% bit-exact output parity:
 the frog /Rana berlandieri/ has 334,411 loci. One =rsx signif= on it took 0.29 s on
 the CPU of a computer with an A100, and 1.49 s with =--backend cuda=. On a workstation
 with an RTX 5070 it was 0.157 s and 0.723 s. The files were the same to the last byte.
-To start the GPU and to compile the kernel takes longer than all the tests of the table.
+The start of the GPU and the compilation of its program take longer than all the tests of
+the table.
 
 The GPU gains only when one process sends it one large batch after the other. We
 measured such batches for 48 individuals, five times each, on 29 July 2026:
@@ -822,10 +823,10 @@ measured such batches for 48 individuals, five times each, on 29 July 2026:
 #+end_export
 
 A GPU call has three stages: copy two counts for each marker to the GPU, calculate, and
-copy the /p/-values back. For the chi-squared test the copies take nearly all the time. At
-50 million markers, the A100 calculates for 2.4 ms and copies for 66.3 ms, of 68.8 ms in
-total. A faster GPU would change nothing there. The exact test of Fisher has far more to
-calculate for the same two counts, so there the A100 is 487 times as fast.
+copy the /p/-values back. For the chi-squared test of 50 million markers, the A100 calculates
+for 2.4 ms and copies for 66.3 ms, of 68.8 ms in total. A GPU that calculates faster would
+change nothing there. The exact test of Fisher has far more to calculate for the same two
+counts, so there the A100 is 487 times as fast.
 
 #+begin_export rst
 .. figure:: /_static/figures/cuda_stages.svg
