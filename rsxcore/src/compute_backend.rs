@@ -348,6 +348,8 @@ pub struct PooledPinnedResult {
 
 #[cfg(feature = "cuda")]
 impl PooledPinnedResult {
+    const RETURNED: &str = "the page-locked buffer of this CUDA result is back in the pool";
+
     fn acquire(
         context: &std::sync::Arc<cudarc::driver::CudaContext>,
         len: usize,
@@ -377,20 +379,14 @@ impl PooledPinnedResult {
         ))
     }
 
-    fn try_as_mut_slice(&mut self) -> Result<&mut [f64], cudarc::driver::DriverError> {
-        let values = self
-            .values
-            .as_mut()
-            .expect("pooled CUDA result must own its allocation");
+    fn try_as_mut_slice(&mut self) -> Result<&mut [f64], Box<dyn std::error::Error>> {
+        let values = self.values.as_mut().ok_or(Self::RETURNED)?;
         Ok(&mut values.as_mut_slice()?[..self.len])
     }
 
-    fn try_as_slice(&self) -> Result<&[f64], cudarc::driver::DriverError> {
-        Ok(&self
-            .values
-            .as_ref()
-            .expect("pooled CUDA result must own its allocation")
-            .as_slice()?[..self.len])
+    fn try_as_slice(&self) -> Result<&[f64], Box<dyn std::error::Error>> {
+        let values = self.values.as_ref().ok_or(Self::RETURNED)?;
+        Ok(&values.as_slice()?[..self.len])
     }
 }
 
@@ -440,7 +436,7 @@ fn cuda_module() -> Result<(&'static CachedCudaModule, f64), Box<dyn std::error:
     let g_test = module.load_function("g_test_p_values")?;
     let bayes_evidence = module.load_function("bayes_evidence")?;
     let gram_accumulate = module.load_function("gram_accumulate")?;
-    let _ = CUDA_MODULE.set(CachedCudaModule {
+    let module = CUDA_MODULE.get_or_init(|| CachedCudaModule {
         context,
         chi_squared,
         fisher_exact,
@@ -449,12 +445,7 @@ fn cuda_module() -> Result<(&'static CachedCudaModule, f64), Box<dyn std::error:
         gram_accumulate,
     });
 
-    Ok((
-        CUDA_MODULE
-            .get()
-            .expect("CUDA module cache must be initialized"),
-        started.elapsed().as_secs_f64(),
-    ))
+    Ok((module, started.elapsed().as_secs_f64()))
 }
 
 /// Marker-presence counts for the two groups under comparison.
@@ -634,7 +625,7 @@ impl PValueBuffer {
         match self {
             Self::Owned(values) => Ok(values),
             #[cfg(feature = "cuda")]
-            Self::PageLocked(values) => Ok(values.try_as_slice()?),
+            Self::PageLocked(values) => values.try_as_slice(),
         }
     }
 
@@ -1289,6 +1280,8 @@ impl GramAccumulator {
     /// Markers each thread walks before the grid adds another chunk.
     #[cfg(feature = "cuda")]
     const MARKERS_PER_CHUNK: u64 = 512;
+    #[cfg(feature = "cuda")]
+    const NO_DEVICE_STATE: &str = "the Gram accumulator has no matrix on the CUDA device";
 
     /// Create an empty Gram accumulator for `individuals` columns.
     pub fn new(
@@ -1369,10 +1362,7 @@ impl GramAccumulator {
         }
         let (module, _) = cuda_module()?;
         let stream = module.context.default_stream();
-        let state = self
-            .device
-            .as_mut()
-            .expect("device state exists whenever the CUDA backend is selected");
+        let state = self.device.as_mut().ok_or(Self::NO_DEVICE_STATE)?;
 
         let markers = (self.tile.len() / self.individuals) as u64;
         let device_tile = stream.clone_htod(&self.tile)?;
@@ -1418,10 +1408,7 @@ impl GramAccumulator {
             {
                 let (module, _) = cuda_module()?;
                 let stream = module.context.default_stream();
-                let state = self
-                    .device
-                    .as_ref()
-                    .expect("device state exists whenever the CUDA backend is selected");
+                let state = self.device.as_ref().ok_or(Self::NO_DEVICE_STATE)?;
                 self.gram = stream.clone_dtoh(&state.gram)?;
                 self.mean = stream.clone_dtoh(&state.mean)?;
             }
