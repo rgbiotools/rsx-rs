@@ -1519,7 +1519,8 @@ pub struct CmhResult {
     pub p_value: f64,
     /// Mantel–Haenszel common odds ratio across informative strata.
     pub common_odds_ratio: f64,
-    /// Breslow–Day homogeneity chi-squared statistic across strata.
+    /// Breslow–Day homogeneity chi-squared statistic across strata, with the
+    /// correction of Tarone (1985).
     pub breslow_day_stat: f64,
     /// Breslow–Day degrees of freedom (`informative_strata - 1`).
     pub breslow_day_df: u32,
@@ -1533,6 +1534,12 @@ pub struct CmhResult {
 /// test across `K` population strata.
 ///
 /// Each stratum tuple is `(n_g1, n_g2, total_g1, total_g2)`.
+///
+/// The homogeneity test compares the carriers of group 1 in each stratum with the
+/// number that the common odds ratio gives there. The Mantel–Haenszel estimate of this
+/// ratio leaves a sum of the differences that is not zero, which makes the statistic of
+/// Breslow and Day too large. The correction of Tarone (1985) takes the square of this
+/// sum over its variance away, and the rest follows a chi-squared distribution.
 pub fn cochran_mantel_haenszel(
     strata: &[(u32, u32, u32, u32)],
     continuity_correction: bool,
@@ -1605,6 +1612,8 @@ pub fn cochran_mantel_haenszel(
 
     // Breslow-Day homogeneity test (requires >= 2 informative strata and finite positive OR).
     let mut bd_stat = crate::eft::Sum2::new();
+    let mut bd_diff = crate::eft::Sum2::new();
+    let mut bd_var = crate::eft::Sum2::new();
     let mut bd_strata = 0u32;
     if informative >= 2 && common_or.is_finite() && common_or > 0.0 {
         for &(a_u, c_u, r1_u, r2_u) in strata {
@@ -1631,12 +1640,20 @@ pub fn cochran_mantel_haenszel(
                 let var_bd = 1.0 / (1.0 / a_exp + 1.0 / b_exp + 1.0 / c_exp + 1.0 / d_exp);
                 if var_bd > 0.0 {
                     bd_stat.add((a - a_exp) * (a - a_exp) / var_bd);
+                    bd_diff.add(a - a_exp);
+                    bd_var.add(var_bd);
                     bd_strata += 1;
                 }
             }
         }
     }
-    let bd_stat = bd_stat.value();
+    // The correction of Tarone. It is at most as large as the sum, up to rounding.
+    let bd_stat = if bd_strata > 0 {
+        let correction = bd_diff.value() * bd_diff.value() / bd_var.value();
+        (bd_stat.value() - correction).max(0.0)
+    } else {
+        0.0
+    };
     let bd_df = bd_strata.saturating_sub(1);
     let bd_p = if bd_df > 0 {
         chi2_sf(bd_stat, bd_df).clamp(1e-16, 1.0)
@@ -2532,6 +2549,41 @@ mod tests {
             cmh_het.breslow_day_stat,
             cmh_het.breslow_day_p
         );
+    }
+
+    #[test]
+    fn test_breslow_day_has_the_correction_of_tarone() {
+        // Expected: StratifiedTable(tables).test_equal_odds(adjust=True) of statsmodels 0.15.
+        // The first table is a trial of migraine treatment in women and men, which has 1.4929
+        // without the correction.
+        type Strata = &'static [(u32, u32, u32, u32)];
+        let cases: [(Strata, f64, f64); 3] = [
+            (
+                &[(16, 5, 27, 25), (12, 7, 28, 26)],
+                1.490_537_337_347_123,
+                0.222_133_107_641_235,
+            ),
+            (
+                &[(9, 1, 10, 10), (7, 3, 8, 12), (2, 4, 12, 6)],
+                20.148_154_945_780_558,
+                4.215_836_341_603_385e-5,
+            ),
+            (
+                &[(5, 1, 6, 9), (3, 2, 9, 7), (1, 1, 4, 12), (6, 2, 7, 4)],
+                3.710_179_682_816_154,
+                0.294_508_022_894_133,
+            ),
+        ];
+        for (strata, statistic, p) in cases {
+            let result = cochran_mantel_haenszel(strata, true);
+            assert!(
+                (result.breslow_day_stat - statistic).abs() < 1e-10,
+                "{strata:?}: {} instead of {statistic}",
+                result.breslow_day_stat
+            );
+            assert!((result.breslow_day_p - p).abs() < 1e-10);
+            assert_eq!(result.breslow_day_df as usize, strata.len() - 1);
+        }
     }
 
     #[test]
