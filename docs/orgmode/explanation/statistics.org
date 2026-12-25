@@ -11,14 +11,14 @@ library, so its numbers are the numbers that =rsx= gives.
 
 | Your question | Section | Command |
 |---------------+---------+---------|
-| Is this marker linked to sex, or is the pattern chance? | Is one marker linked to sex? | =signif= |
-| The fish come from several lakes. Does the link hold in each? | Does the link hold in every lake? | =cmh= |
-| I tested 100,000 markers. How many of my hits are false? | Many markers at once | =signif --correction= |
-| How strong is the evidence for a difference? | How much better do two frequencies fit than one? | =signif --bayes=, =triage= |
-| How likely is it that this marker is linked, and to which sex? | How likely is linkage, and to which sex? | =signif --bayes=, =triage= |
-| How many of my markers are linked? | How large is the linked share? | library only |
-| Is the species XY or ZW? Which fish have a wrong label? | Which sex-determination system do the markers fit? | =sexcheck= |
-| Reads are missing, or fish are related. What now? | When libraries, families and populations differ | =carriage=, =cmh=, =assoc= |
+| Is this marker linked to sex, or is the pattern chance? | [[*Is one marker linked to sex?][Is one marker linked to sex?]] | =signif= |
+| The fish come from several lakes. Does the link hold in each? | [[*Does the link hold in every lake?][Does the link hold in every lake?]] | =cmh= |
+| I tested 100,000 markers. How many of my hits are false? | [[*Many markers at once][Many markers at once]] | =signif --correction= |
+| How strong is the evidence for a difference? | [[*How much better do two frequencies fit than one?][How much better do two frequencies fit than one?]] | =signif --bayes=, =triage= |
+| How likely is it that this marker is linked, and to which sex? | [[*How likely is linkage, and to which sex?][How likely is linkage, and to which sex?]] | =signif --bayes=, =triage= |
+| How many of my markers are linked? | [[*How large is the linked share?][How large is the linked share?]] | library only |
+| Is the species XY or ZW? Which fish have a wrong label? | [[*Which sex-determination system do the markers fit?][Which sex-determination system do the markers fit?]] | =sexcheck= |
+| Reads are missing, or fish are related. What now? | [[*When libraries, families and populations differ][When libraries, families and populations differ]] | =carriage=, =cmh=, =assoc= |
 
 * The table that everything starts from
 
@@ -487,9 +487,23 @@ labels agree with them. For the rockcod both shares sit at the lowest value that
 - It means "fewer than three markers", no more. The sex region can be too small for a RAD
   marker, the X and the Y can differ in single letters only, or the panel can be too small. It
   is not evidence that temperature decides the sex.
-- With four males and four females, the best marker there is has \(L_1 / L_0 = 0.9^8 \cdot 630 =
-  271\). Its probability stays below 0.9 unless more than 3% of the markers of the table are
-  linked to that sex.
+- With four males and four females, the best marker there is has
+  \(L_1 / L_0 = 0.9^8 \cdot 630 = 271\). Its probability stays below 0.9 unless more than 3%
+  of the markers of the table are linked to that sex.
+- We drew 200 smaller panels of each size from the tench table, with the right labels and at
+  the same depth. The species is the same each time, but the answer depends on the number of
+  fish:
+
+  | Males and females | =XY= | =undifferentiated= | Another system |
+  |---+---+---+---|
+  | 3 + 3, 4 + 4 or 5 + 5 | 0 | 200 | 0 |
+  | 6 + 6 | 0 | 199 | 1 |
+  | 8 + 8 | 13 | 185 | 2 |
+  | 10 + 10 | 194 | 0 | 6 |
+  | 12 + 12 | 195 | 0 | 5 |
+  | 14 + 14 | 200 | 0 | 0 |
+
+  For a species with as few markers as the tench, take more than ten fish of each sex.
 
 *When not to trust the sex of an individual.*
 
