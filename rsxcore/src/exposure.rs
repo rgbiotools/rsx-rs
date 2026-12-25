@@ -54,6 +54,15 @@ pub struct LoadPrior {
     pub share: f64,
 }
 
+impl LoadPrior {
+    /// Half the squared distance of `loads` from zero, in units of the prior.
+    pub fn penalty(&self, loads: &[f64]) -> f64 {
+        let rows = self.precision.chunks(loads.len().max(1));
+        let sums = rows.map(|row| row.iter().zip(loads).map(|(p, load)| p * load).sum::<f64>());
+        0.5 * sums.zip(loads).map(|(sum, load)| sum * load).sum::<f64>()
+    }
+}
+
 /// Size factors, axes and priors.
 #[derive(Clone, Debug)]
 pub struct Exposure {

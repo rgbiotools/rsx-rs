@@ -8,8 +8,8 @@ All notable changes to rsx-rs are documented here.
 - **`rsx carriage`** (`rsxcore/src/commands/carriage.rs`, `rsxcore/src/exposure.rs`):
   tests whether two groups differ in who carries a marker when libraries differ
   in depth or in the fragments they keep. It learns the expected depth of a
-  carrier from markers that nearly every individual shows, estimates carriage
-  with an EM algorithm, and reports a likelihood ratio, the expected carriers of
+  carrier from markers that nearly every individual shows, sums the likelihood
+  over carriers and others, and reports a likelihood ratio, the expected carriers of
   each group, and a test against complete linkage. Strata, a table of carriers,
   and the learned exposure are optional. Also available as the MCP tool
   `rsx_run_carriage`.

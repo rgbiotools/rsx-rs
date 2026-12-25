@@ -39,7 +39,7 @@ rsx-rs/
         merge.rs      External LZ4 bulk sort-merge (TSV + optional Parquet)
         dosage.rs     X/Z 2:1 depth-ratio & hemizygosity detector (Welch t, Mann-Whitney U, quasi-Poisson BF)
         cmh.rs        Population-stratified Cochran-Mantel-Haenszel + Breslow-Day homogeneity
-        carriage.rs   Latent carriage under a learned exposure: EM + Laplace, likelihood ratio
+        carriage.rs   Latent carriage under a learned exposure: Newton + Laplace, likelihood ratio
         assoc.rs      PC-adjusted Rao efficient score test (streaming PCA + IRLS null model)
         sexcheck.rs   3-component Directional Empirical Bayes EM sex-system & swap QC
         windows.rs    O(M) sliding-window genomic SDR scanner (ACAT Cauchy, Fisher, Kadane)

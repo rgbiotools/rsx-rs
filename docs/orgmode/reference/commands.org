@@ -353,10 +353,11 @@ expected depth of marker \(m\) in a carrier \(i\) is
 
 with the size factor \(s_i\), the depth \(a_m\) and the loads \(w_m\) of the marker,
 and the place \(v_i\) of the individual on the axes. Reads of carriers follow a
-negative binomial distribution; the others show stray reads only. Whether an
-individual carries the marker is estimated by an EM algorithm, with
+negative binomial distribution; the others show stray reads only. The likelihood
+of an individual sums over both cases, with the probability of carriage
 \(\operatorname{logit} p_i = \alpha_{k(i)} + \beta g_i\) for its stratum \(k\) and
-group \(g\). The likelihood ratio (=LR=) of \(\beta \ne 0\) has one degree of
+group \(g\). It can have more than one peak, so Newton's method climbs it from
+several starts. The likelihood ratio (=LR=) of \(\beta \ne 0\) has one degree of
 freedom.
 
 | Column | Meaning |

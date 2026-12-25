@@ -12,7 +12,7 @@
 //! model of two parts. An individual carries the marker with a probability \\(p_i\\), and
 //! then its reads follow a negative binomial distribution with the mean \\(\mu_{im}\\) of the
 //! exposure. If it does not carry it, only stray reads appear. The carriage is not observed,
-//! so its probability comes out of an EM algorithm:
+//! so the likelihood sums over both cases:
 //!
 //! \\[ \operatorname{logit} p_i = \alpha_{k(i)} + \beta g_i, \quad g_i = \pm\tfrac12 \\]
 //!
@@ -44,8 +44,12 @@ const STRAY_FLOOR: f64 = 0.003;
 const LEAST_CARRIERS: usize = 4;
 /// Bound of the logit of a probability of carriage.
 const LOGIT: f64 = 13.0;
-/// Weak penalty that keeps the logistic coefficients finite.
+/// Weight of the penalty on the logistic coefficients.
 const RIDGE: f64 = 1e-3;
+/// Weight of the penalty on the logarithm of the depth.
+const WEAK: f64 = 1e-4;
+/// Bounds of the logarithm of the depth.
+const DEPTHS: (f64, f64) = (-3.0, 9.0);
 const MAX_ROUNDS: usize = 80;
 const TOLERANCE: f64 = 1e-6;
 
@@ -89,6 +93,8 @@ struct Design {
     contrast: Vec<f64>,
     stratum: Vec<usize>,
     n_strata: usize,
+    /// Twice the stratum, plus one in the second group: who shares it, shares the logit
+    cell: Vec<usize>,
     log_size: Vec<f64>,
     /// One and the axes, `n * q`
     x: Vec<f64>,
@@ -113,6 +119,64 @@ struct State {
     alpha: Vec<f64>,
     beta: f64,
     carriage: Vec<f64>,
+}
+
+/// A peak of the likelihood, with its height.
+type Peak = (f64, State);
+
+/// The best fits for one prior and size, as logarithms of the likelihood with the weight of both.
+struct Part {
+    null: f64,
+    free: f64,
+    complete: f64,
+    /// Parameters of the free model
+    state: State,
+}
+
+/// Derivatives of the logarithm of the likelihood of one individual.
+#[derive(Clone, Default)]
+struct Term {
+    /// First derivative by the logarithm of the expected depth
+    depth: f64,
+    /// First derivative by the logit of the probability of carriage
+    share: f64,
+    /// Negative second derivatives: by the depth, by both, by the logit
+    exact: [f64; 3],
+    /// The same when it is known who carries the marker
+    expected: [f64; 3],
+}
+
+/// Weak penalties that keep the depth and the logistic coefficients finite.
+fn ridge(state: &State) -> f64 {
+    let shares: f64 = state.alpha.iter().map(|alpha| alpha * alpha).sum();
+    0.5 * (WEAK * state.theta[0].powi(2) + RIDGE * (shares + state.beta.powi(2)))
+}
+
+fn highest(peaks: &[Peak]) -> &Peak {
+    peaks
+        .iter()
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .expect("every model has a fit")
+}
+
+/// Two fits that end on the same peak count once.
+fn distinct(peaks: Vec<Peak>) -> Vec<Peak> {
+    let mut kept: Vec<Peak> = Vec::with_capacity(peaks.len());
+    for (like, state) in peaks {
+        let known = kept.iter().any(|(other_like, other)| {
+            (like - other_like).abs() < 1e-3
+                && (state.theta[0] - other.theta[0]).abs() < 0.05
+                && state
+                    .carriage
+                    .iter()
+                    .zip(&other.carriage)
+                    .all(|(a, b)| (a - b).abs() < 0.05)
+        });
+        if !known {
+            kept.push((like, state));
+        }
+    }
+    kept
 }
 
 /// Terms of the likelihood that do not change during the fit.
@@ -140,12 +204,6 @@ pub struct CarriageFit {
     pub carriage: Vec<f64>,
 }
 
-#[inline]
-fn ln_add(a: f64, b: f64) -> f64 {
-    let (high, low) = if a > b { (a, b) } else { (b, a) };
-    high + (low - high).exp().ln_1p()
-}
-
 fn ln_sum(values: impl Iterator<Item = f64> + Clone) -> f64 {
     let top = values.clone().fold(f64::NEG_INFINITY, f64::max);
     top + values.map(|value| (value - top).exp()).sum::<f64>().ln()
@@ -156,160 +214,300 @@ impl Design {
         self.columns.len()
     }
 
-    fn logit(&self, i: usize, state: &State, model: Model) -> f64 {
+    /// Logit of the probability of carriage in a cell.
+    fn logit(cell: usize, state: &State, model: Model) -> f64 {
+        let contrast = 0.5 - (cell % 2) as f64;
         match model {
-            Model::Complete(sign) => LOGIT * (sign * self.contrast[i]).signum(),
-            _ => {
-                (state.alpha[self.stratum[i]] + state.beta * self.contrast[i]).clamp(-LOGIT, LOGIT)
-            }
+            Model::Complete(sign) => LOGIT * sign * contrast.signum(),
+            _ => (state.alpha[cell / 2] + state.beta * contrast).clamp(-LOGIT, LOGIT),
         }
     }
 
-    /// Start of the EM algorithm: whoever has two reads carries the marker.
-    fn start(&self, depth: &[f64]) -> State {
-        let mut sums = vec![[0.0f64; 2]; self.n_strata];
-        let (mut reads, mut carriers) = (0.0, 0.0);
-        for (i, &y) in depth.iter().enumerate() {
-            let own = &mut sums[self.stratum[i]];
-            own[1] += 1.0;
-            if y >= 2.0 {
-                own[0] += 1.0;
-                carriers += 1.0;
-                reads += y * (-self.log_size[i]).exp();
+    /// First guesses of who carries the marker: those with two reads; or everyone, and those
+    /// without reads have lost it; or only those with many reads, and the others show strays.
+    fn starts(&self, depth: &[f64]) -> Vec<State> {
+        let many = depth.iter().copied().fold(0.0, f64::max) / 4.0;
+        let guess = |least: f64| {
+            let mut sums = vec![[0.0f64; 2]; self.n_strata];
+            let (mut reads, mut carriers) = (0.0, 0.0);
+            for (i, &y) in depth.iter().enumerate() {
+                let own = &mut sums[self.stratum[i]];
+                own[1] += 1.0;
+                if y >= least {
+                    own[0] += 1.0;
+                    carriers += 1.0;
+                    reads += y * (-self.log_size[i]).exp();
+                }
             }
+            let mut theta = vec![0.0; self.q];
+            theta[0] = (reads / f64::max(carriers, 1.0)).max(0.3).ln();
+            State {
+                theta,
+                alpha: sums
+                    .iter()
+                    .map(|sum| logit(sum[0] / sum[1], 0.03))
+                    .collect(),
+                beta: 0.0,
+                carriage: vec![0.0; self.len()],
+            }
+        };
+        let mut starts = vec![guess(2.0), guess(0.0)];
+        if depth.iter().any(|&y| y >= 2.0 && y < many) {
+            starts.push(guess(many));
         }
-        let mut theta = vec![0.0; self.q];
-        theta[0] = (reads / f64::max(carriers, 1.0)).max(0.3).ln();
-        State {
-            theta,
-            alpha: sums
-                .iter()
-                .map(|sum| logit(sum[0] / sum[1], 0.03))
-                .collect(),
-            beta: 0.0,
-            carriage: vec![0.0; self.len()],
-        }
+        starts
     }
 
-    /// Two Newton steps of the logistic regression on the responses.
-    fn logistic(&self, state: &mut State, free: bool) {
-        let k = self.n_strata;
-        for _ in 0..2 {
-            let mut grad: Vec<f64> = state.alpha.iter().map(|alpha| -RIDGE * alpha).collect();
-            let mut hess = vec![RIDGE; k];
-            let mut cross = vec![0.0; k];
-            let (mut grad_beta, mut hess_beta) = (-RIDGE * state.beta, RIDGE);
-            for (i, &carriage) in state.carriage.iter().enumerate() {
-                let (g, s) = (self.contrast[i], self.stratum[i]);
-                let p = 1.0 / (1.0 + (-self.logit(i, state, Model::Free)).exp());
-                let v = (p * (1.0 - p)).max(1e-9);
-                let rest = carriage - p;
-                grad[s] += rest;
-                hess[s] += v;
-                if free {
-                    cross[s] += v * g;
-                    grad_beta += rest * g;
-                    hess_beta += v * g * g;
-                }
-            }
-            let mut step = 0.0;
-            if free {
-                for s in 0..k {
-                    grad_beta -= cross[s] * grad[s] / hess[s];
-                    hess_beta -= cross[s] * cross[s] / hess[s];
-                }
-                step = (grad_beta / hess_beta.max(1e-6)).clamp(-3.0, 3.0);
-                state.beta = (state.beta + step).clamp(-14.0, 14.0);
-            }
-            for s in 0..k {
-                let own = ((grad[s] - cross[s] * step) / hess[s]).clamp(-3.0, 3.0);
-                state.alpha[s] = (state.alpha[s] + own).clamp(-12.0, 12.0);
-            }
-        }
-    }
-
-    /// EM algorithm. Returns the logarithm of the likelihood without the loads.
-    fn fit(&self, reads: &Reads, prior: &LoadPrior, model: Model, state: &mut State) -> f64 {
-        let (n, q, r) = (self.len(), self.q, self.q - 1);
-        let mut hess = vec![0.0; q * q];
-        let mut grad = vec![0.0; q];
-        let ln_size = reads.size.ln();
-        let mut last = f64::NEG_INFINITY;
-        for round in 1.. {
-            hess.fill(0.0);
-            grad.fill(0.0);
-            let mut total = 0.0;
-            for i in 0..n {
-                let x = &self.x[i * q..(i + 1) * q];
-                let y = reads.depth[i];
-                let linear: f64 = x.iter().zip(&state.theta).map(|(x, t)| x * t).sum();
-                let eta = (self.log_size[i] + linear).clamp(-8.0, 12.0);
-                let mean = eta.exp();
-                let spread = (mean / reads.size).ln_1p();
-                let with = reads.constant[i] - reads.size * spread + y * (eta - ln_size - spread);
-                let stray = STRAY_SHARE * mean + STRAY_FLOOR;
-                let without = y * stray.ln() - stray - reads.factorial[i];
-                let logit = self.logit(i, state, model);
-                let with = with - (-logit).exp().ln_1p();
-                let own = ln_add(with, without - logit.exp().ln_1p());
-                let carriage = (with - own).exp();
-                state.carriage[i] = carriage;
-                total += own;
-                let ratio = carriage / (1.0 + mean / reads.size);
-                accumulate(&mut hess, &mut grad, x, ratio * mean, ratio * (y - mean));
-            }
-            hess[0] += 1e-4;
-            grad[0] -= 1e-4 * state.theta[0];
-            let mut penalty = 0.0;
-            for a in 0..r {
-                let mut own = 0.0;
-                for b in 0..r {
-                    own += prior.precision[a * r + b] * state.theta[b + 1];
-                    if b <= a {
-                        hess[(a + 1) * q + b + 1] += prior.precision[a * r + b];
-                    }
-                }
-                grad[a + 1] -= own;
-                penalty += own * state.theta[a + 1];
-            }
-            total -= 0.5 * penalty;
-            if round == MAX_ROUNDS || (round > 5 && (total - last).abs() < TOLERANCE) {
-                let mut inner: Vec<f64> = (1..q)
-                    .flat_map(|a| hess[a * q + 1..(a + 1) * q].to_vec())
-                    .collect();
-                let curvature = cholesky(&mut inner, r).unwrap_or(0.0);
-                return total + 0.5 * (prior.log_det - curvature);
-            }
-            last = total;
-            match model {
-                Model::Null => self.logistic(state, false),
-                Model::Free => self.logistic(state, true),
-                Model::Complete(_) => {}
-            }
-            if cholesky(&mut hess, q).is_some() {
-                cholesky_solve(&hess, &mut grad, q);
-                for (value, step) in state.theta.iter_mut().zip(&grad) {
-                    *value += step.clamp(-1.0, 1.0);
-                }
-            }
-            state.theta[0] = state.theta[0].clamp(-3.0, 9.0);
-        }
-        unreachable!("the loop ends at MAX_ROUNDS")
-    }
-
-    /// Fit from a start of its own and from the solution of the other model.
-    fn best(
+    /// Logarithm of the likelihood with its penalties, and its derivatives for each individual.
+    fn terms(
         &self,
         reads: &Reads,
         prior: &LoadPrior,
         model: Model,
-        own: (f64, State),
-        other: &State,
-    ) -> (f64, State) {
-        let mut state = other.clone();
-        self.restart(&mut state);
-        let like = self.fit(reads, prior, model, &mut state);
-        if like > own.0 { (like, state) } else { own }
+        state: &mut State,
+        terms: &mut [Term],
+    ) -> f64 {
+        let ln_size = reads.size.ln();
+        // Probability of carriage and the logarithms of it and of its complement in each cell
+        let shares: Vec<(f64, f64, f64)> = (0..2 * self.n_strata)
+            .map(|cell| {
+                let logit = Self::logit(cell, state, model);
+                let (up, down) = ((-logit).exp(), logit.exp());
+                (1.0 / (1.0 + up), -up.ln_1p(), -down.ln_1p())
+            })
+            .collect();
+        let mut total = 0.0;
+        for (i, term) in terms.iter_mut().enumerate() {
+            let x = &self.x[i * self.q..(i + 1) * self.q];
+            let y = reads.depth[i];
+            let linear: f64 = x.iter().zip(&state.theta).map(|(x, t)| x * t).sum();
+            let eta = (self.log_size[i] + linear).clamp(-8.0, 12.0);
+            let mean = eta.exp();
+            let spread = (mean / reads.size).ln_1p();
+            let (share, ln_share, ln_rest) = shares[self.cell[i]];
+            let with =
+                reads.constant[i] - reads.size * spread + y * (eta - ln_size - spread) + ln_share;
+            let of_mean = STRAY_SHARE * mean;
+            let stray = of_mean + STRAY_FLOOR;
+            let mut without = ln_rest - stray;
+            if y > 0.0 {
+                without += y * stray.ln() - reads.factorial[i];
+            }
+            // Beyond this difference the smaller term is lost in rounding
+            let (carriage, own) = match with - without {
+                gap if gap > 37.0 => (1.0, with),
+                gap if gap < -37.0 => (0.0, without),
+                gap => {
+                    let odds = (-gap).exp();
+                    (1.0 / (1.0 + odds), with + odds.ln_1p())
+                }
+            };
+            total += own;
+            state.carriage[i] = carriage;
+
+            let rest = 1.0 - carriage;
+            let over = 1.0 + mean / reads.size;
+            let slope_with = (y - mean) / over;
+            let slope_without = (y / stray - 1.0) * of_mean;
+            let apart = slope_with - slope_without;
+            let both = carriage * rest;
+            let bend_with = mean * (1.0 + y / reads.size) / (over * over);
+            let bend_without = y * (of_mean / stray).powi(2) - slope_without;
+            term.depth = carriage * slope_with + rest * slope_without;
+            term.share = carriage - share;
+            term.exact = [
+                carriage * bend_with + rest * bend_without - both * apart * apart,
+                -both * apart,
+                share * (1.0 - share) - both,
+            ];
+            term.expected = [
+                carriage * mean / over + rest * of_mean * of_mean / stray,
+                0.0,
+                share * (1.0 - share),
+            ];
+        }
+        total - prior.penalty(&state.theta[1..]) - ridge(state)
+    }
+
+    /// Gradient and information, over the depth, the loads, the strata and the contrast. The
+    /// lower triangle is filled.
+    ///
+    /// The exact information leads to the peak in a few steps, but far from it the matrix may
+    /// not be positive. The expected one, for known carriers, always is.
+    fn slopes(
+        &self,
+        prior: &LoadPrior,
+        model: Model,
+        state: &State,
+        terms: &[Term],
+        exact: bool,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let (q, k) = (self.q, self.n_strata);
+        let m = match model {
+            Model::Null => q + k,
+            Model::Free => q + k + 1,
+            Model::Complete(_) => q,
+        };
+        let mut depth = vec![0.0; q * q];
+        let mut grad = vec![0.0; m];
+        let mut mixed = vec![0.0; 2 * k * q];
+        let mut cells = vec![(0.0, 0.0); 2 * k];
+        for (i, term) in terms.iter().enumerate() {
+            let x = &self.x[i * q..(i + 1) * q];
+            let [own, cross, share] = if exact { term.exact } else { term.expected };
+            accumulate(&mut depth, &mut grad[..q], x, own, term.depth);
+            let cell = self.cell[i];
+            cells[cell].0 += term.share;
+            cells[cell].1 += share;
+            if cross != 0.0 {
+                for (sum, x) in mixed[cell * q..(cell + 1) * q].iter_mut().zip(x) {
+                    *sum += cross * x;
+                }
+            }
+        }
+        let mut hess = vec![0.0; m * m];
+        for a in 0..q {
+            hess[a * m..=a * m + a].copy_from_slice(&depth[a * q..=a * q + a]);
+        }
+        hess[0] += WEAK;
+        grad[0] -= WEAK * state.theta[0];
+        let r = q - 1;
+        for a in 0..r {
+            for b in 0..r {
+                let precision = prior.precision[a * r + b];
+                grad[a + 1] -= precision * state.theta[b + 1];
+                if b <= a {
+                    hess[(a + 1) * m + b + 1] += precision;
+                }
+            }
+        }
+        if m > q {
+            for (cell, &(slope, bend)) in cells.iter().enumerate() {
+                let own = q + cell / 2;
+                grad[own] += slope;
+                hess[own * m + own] += bend;
+                for a in 0..q {
+                    hess[own * m + a] += mixed[cell * q + a];
+                }
+                if model == Model::Free {
+                    let (last, g) = (q + k, 0.5 - (cell % 2) as f64);
+                    grad[last] += g * slope;
+                    hess[last * m + own] += g * bend;
+                    hess[last * m + last] += g * g * bend;
+                    for a in 0..q {
+                        hess[last * m + a] += g * mixed[cell * q + a];
+                    }
+                }
+            }
+            for own in q..m {
+                let value = state.alpha.get(own - q).copied().unwrap_or(state.beta);
+                grad[own] -= RIDGE * value;
+                hess[own * m + own] += RIDGE;
+            }
+        }
+        (grad, hess)
+    }
+
+    /// Newton's step, or one that surely leads upwards.
+    ///
+    /// Far from a peak the exact information is not positive. Then it is mixed with as little
+    /// of the expected one as makes it so. The expected information alone would give the
+    /// steps of an EM algorithm, which are many and small.
+    fn step(
+        &self,
+        prior: &LoadPrior,
+        model: Model,
+        state: &State,
+        terms: &[Term],
+    ) -> Option<Vec<f64>> {
+        let (mut grad, exact) = self.slopes(prior, model, state, terms, true);
+        let m = grad.len();
+        // A depth that would leave its bounds stays there, and the others move alone
+        let bound = if grad[0] < 0.0 { DEPTHS.0 } else { DEPTHS.1 };
+        let fixed = state.theta[0] == bound;
+        if fixed {
+            grad[0] = 0.0;
+        }
+        let solve = |mut hess: Vec<f64>| {
+            if fixed {
+                hess[0] = 1.0;
+                (1..m).for_each(|a| hess[a * m] = 0.0);
+            }
+            cholesky(&mut hess, m)?;
+            let mut step = grad.clone();
+            cholesky_solve(&hess, &mut step, m);
+            Some(step)
+        };
+        if let Some(step) = solve(exact.clone()) {
+            return Some(step);
+        }
+        let (_, expected) = self.slopes(prior, model, state, terms, false);
+        [0.1, 0.3, 0.6, 1.0].into_iter().find_map(|part| {
+            let mixed = exact.iter().zip(&expected);
+            solve(mixed.map(|(a, b)| a + part * (b - a)).collect())
+        })
+    }
+
+    /// The state after a step. A long step is shortened as a whole, so it still leads upwards.
+    fn moved(&self, state: &State, step: &[f64], part: f64) -> State {
+        let mut next = state.clone();
+        let (depth, shares) = step.split_at(self.q);
+        for (value, step) in next.theta.iter_mut().zip(depth) {
+            *value += part * step;
+        }
+        next.theta[0] = next.theta[0].clamp(DEPTHS.0, DEPTHS.1);
+        for (value, step) in next
+            .alpha
+            .iter_mut()
+            .chain(std::iter::once(&mut next.beta))
+            .zip(shares)
+        {
+            *value += part * step;
+        }
+        next
+    }
+
+    /// Climb to the next peak of the likelihood, by Newton's method. Returns the logarithm of
+    /// the likelihood without the loads, over which Laplace's method integrates.
+    fn fit(&self, reads: &Reads, prior: &LoadPrior, model: Model, state: &mut State) -> f64 {
+        let mut terms = vec![Term::default(); self.len()];
+        let mut tried = terms.clone();
+        let mut like = self.terms(reads, prior, model, state, &mut terms);
+        'climb: for _ in 0..MAX_ROUNDS {
+            let Some(step) = self.step(prior, model, state, &terms) else {
+                break;
+            };
+            let (depth, shares) = step.split_at(self.q);
+            let longest = |part: &[f64]| part.iter().fold(0.0f64, |top, s| top.max(s.abs()));
+            let mut part = 1.0 / (longest(depth)).max(longest(shares) / 3.0).max(1.0);
+            loop {
+                let mut next = self.moved(state, &step, part);
+                let value = self.terms(reads, prior, model, &mut next, &mut tried);
+                if value >= like {
+                    let gain = value - like;
+                    like = value;
+                    *state = next;
+                    std::mem::swap(&mut terms, &mut tried);
+                    if gain < TOLERANCE {
+                        break 'climb;
+                    }
+                    break;
+                }
+                part *= 0.5;
+                if part < 1e-6 {
+                    break 'climb;
+                }
+            }
+        }
+        let r = self.q - 1;
+        let mut inner = prior.precision.clone();
+        let mut unused = vec![0.0; r];
+        for (i, term) in terms.iter().enumerate() {
+            let axes = &self.x[i * self.q + 1..(i + 1) * self.q];
+            accumulate(&mut inner, &mut unused, axes, term.expected[0], 0.0);
+        }
+        let curvature = cholesky(&mut inner, r).unwrap_or(0.0);
+        like + ridge(state) + 0.5 * (prior.log_det - curvature)
     }
 
     /// Logistic coefficients from the responses alone.
@@ -325,61 +523,112 @@ impl Design {
         }
     }
 
-    /// Test one marker.
-    fn test(&self, depth: &[f64], exposure: &Exposure) -> CarriageFit {
-        let n = self.len();
+    /// Peaks of the null and of the free model.
+    ///
+    /// The likelihood can have more than one peak. So each model starts from several first guesses,
+    /// from the `known` peaks for another prior or size, and from the best solution of the
+    /// other model.
+    fn solve(&self, reads: &Reads, prior: &LoadPrior, known: &[Vec<Peak>; 2]) -> [Vec<Peak>; 2] {
+        let models = [Model::Null, Model::Free];
+        let fit = |model, mut state: State| {
+            let like = self.fit(reads, prior, model, &mut state);
+            (like, state)
+        };
+        let starts = self.starts(reads.depth);
+        let mut found = [0, 1].map(|k| {
+            let states = known[k].iter().map(|(_, state)| state).chain(&starts);
+            states
+                .map(|state| fit(models[k], state.clone()))
+                .collect::<Vec<_>>()
+        });
+        for (own, other) in [(1, 0), (0, 1)] {
+            let mut state = highest(&found[other]).1.clone();
+            self.restart(&mut state);
+            found[own].push(fit(models[own], state));
+        }
+        found.map(distinct)
+    }
+
+    /// The best fits of a marker for every size and prior.
+    fn parts(&self, depth: &[f64], exposure: &Exposure) -> Vec<Part> {
         let factorial: Vec<f64> = depth.iter().map(|&y| libm::lgamma(y + 1.0)).collect();
-        let parts = exposure.priors.len() * SIZES.len();
-        let mut likes = [
-            Vec::with_capacity(parts),
-            Vec::with_capacity(parts),
-            Vec::with_capacity(parts),
-        ];
-        let mut states = Vec::with_capacity(parts);
-        let mut constant = vec![0.0; n];
-        for (&size, &size_weight) in SIZES.iter().zip(&exposure.size_weights) {
+        let constants = SIZES.map(|size| {
             let base = libm::lgamma(size);
-            for (c, (&y, &f)) in constant.iter_mut().zip(depth.iter().zip(&factorial)) {
-                *c = libm::lgamma(y + size) - base - f;
-            }
-            let reads = Reads {
-                depth,
-                factorial: &factorial,
-                constant: &constant,
-                size,
-            };
-            for prior in &exposure.priors {
-                let weight = prior.share.ln() + size_weight.ln();
-                let mut free = self.start(depth);
-                let mut null = free.clone();
-                let free_like = self.fit(&reads, prior, Model::Free, &mut free);
-                let null_like = self.fit(&reads, prior, Model::Null, &mut null);
-                let first = (null_like, null);
-                let free = self.best(&reads, prior, Model::Free, (free_like, free), &first.1);
-                let null = self.best(&reads, prior, Model::Null, first, &free.1);
-                let mut complete = free.1.clone();
-                let sign = if free.1.beta < 0.0 { -1.0 } else { 1.0 };
-                let complete_like = self.fit(&reads, prior, Model::Complete(sign), &mut complete);
-                likes[0].push(null.0 + weight);
-                // The null model is a case of the free one
-                likes[1].push(free.0.max(null.0) + weight);
-                likes[2].push(complete_like + weight);
-                states.push(free.1);
+            depth
+                .iter()
+                .zip(&factorial)
+                .map(|(&y, &f)| libm::lgamma(y + size) - base - f)
+                .collect::<Vec<f64>>()
+        });
+        let settings: Vec<(Reads, &LoadPrior, f64)> = (0..SIZES.len())
+            .flat_map(|k| exposure.priors.iter().rev().map(move |prior| (k, prior)))
+            .map(|(k, prior)| {
+                let reads = Reads {
+                    depth,
+                    factorial: &factorial,
+                    constant: &constants[k],
+                    size: SIZES[k],
+                };
+                let weight = prior.share.ln() + exposure.size_weights[k].ln();
+                (reads, prior, weight)
+            })
+            .collect();
+
+        let mut known = [Vec::new(), Vec::new()];
+        let mut parts: Vec<Part> = settings
+            .iter()
+            .map(|(reads, prior, weight)| {
+                known = self.solve(reads, prior, &known);
+                let (null, free) = (highest(&known[0]).0, highest(&known[1]));
+                Part {
+                    null: null + weight,
+                    // The null model is a case of the free one
+                    free: free.0.max(null) + weight,
+                    complete: f64::NEG_INFINITY,
+                    state: free.1.clone(),
+                }
+            })
+            .collect();
+
+        // Complete linkage means the group with the higher odds of carriage, over all parts
+        let free = ln_sum(parts.iter().map(|part| part.free));
+        let log_odds: f64 = parts
+            .iter()
+            .map(|part| (part.free - free).exp() * part.state.beta)
+            .sum();
+        let model = Model::Complete(if log_odds < 0.0 { -1.0 } else { 1.0 });
+        let mut last: Option<State> = None;
+        for (part, (reads, prior, weight)) in parts.iter_mut().zip(&settings) {
+            for state in last.take().into_iter().chain([part.state.clone()]) {
+                let mut state = state;
+                let like = self.fit(reads, prior, model, &mut state) + weight;
+                if like > part.complete {
+                    part.complete = like;
+                    last = Some(state);
+                }
             }
         }
-        let [null, free, complete] = likes.each_ref().map(|part| ln_sum(part.iter().copied()));
+        parts
+    }
+
+    /// Test one marker.
+    fn test(&self, depth: &[f64], exposure: &Exposure) -> CarriageFit {
+        let parts = self.parts(depth, exposure);
+        let free = ln_sum(parts.iter().map(|part| part.free));
+        let null = ln_sum(parts.iter().map(|part| part.null));
+        let complete = ln_sum(parts.iter().map(|part| part.complete));
         let mut fit = CarriageFit {
             statistic: (2.0 * (free - null)).max(0.0),
             log_odds: 0.0,
             depth: 0.0,
             complete: (2.0 * (free - complete)).max(0.0),
-            carriage: vec![0.0; n],
+            carriage: vec![0.0; self.len()],
         };
-        for (like, state) in likes[1].iter().zip(&states) {
-            let share = (like - free).exp();
-            fit.log_odds += share * state.beta;
-            fit.depth += share * state.theta[0].exp();
-            for (sum, value) in fit.carriage.iter_mut().zip(&state.carriage) {
+        for part in &parts {
+            let share = (part.free - free).exp();
+            fit.log_odds += share * part.state.beta;
+            fit.depth += share * part.state.theta[0].exp();
+            for (sum, value) in fit.carriage.iter_mut().zip(&part.state.carriage) {
                 *sum += share * value;
             }
         }
@@ -488,6 +737,7 @@ pub fn run_with_source<S: MarkerStream>(
         contrast: Vec::new(),
         stratum: Vec::new(),
         n_strata: 0,
+        cell: Vec::new(),
         log_size: Vec::new(),
         x: Vec::new(),
         q: exposure.n_axes + 1,
@@ -506,7 +756,9 @@ pub fn run_with_source<S: MarkerStream>(
             None => "",
         };
         let stratum = labels.iter().position(|known| *known == label);
-        design.stratum.push(stratum.unwrap_or(labels.len()));
+        let own = stratum.unwrap_or(labels.len());
+        design.stratum.push(own);
+        design.cell.push(2 * own + usize::from(contrast < 0.0));
         if stratum.is_none() {
             labels.push(label);
         }
@@ -685,6 +937,11 @@ mod tests {
             contrast: groups.to_vec(),
             stratum: strata.to_vec(),
             n_strata: strata.iter().max().unwrap() + 1,
+            cell: strata
+                .iter()
+                .zip(groups)
+                .map(|(s, &g)| 2 * s + usize::from(g < 0.0))
+                .collect(),
             log_size: vec![0.0; groups.len()],
             x: vec![1.0; groups.len()],
             q: 1,
@@ -732,6 +989,186 @@ mod tests {
             let expected = 12.0 * 20.0 * size;
             assert!(shallow.statistic < 2.0 * expected, "{}", shallow.statistic);
         }
+    }
+
+    /// Sixty individuals of two groups with one axis that goes with the group, as a library
+    /// does, and markers that leave room for two readings: few carriers, or many with few reads.
+    struct Simulated {
+        design: Design,
+        exposure: Exposure,
+        state: u64,
+    }
+
+    impl Simulated {
+        fn new() -> Self {
+            let groups: Vec<f64> = (0..60).map(|i| if i < 30 { 0.5 } else { -0.5 }).collect();
+            let strata: Vec<usize> = (0..60).map(|i| (i / 10) % 2).collect();
+            let mut design = design(&groups, &strata);
+            design.q = 2;
+            design.x = (0..60)
+                .flat_map(|i| {
+                    let sign = if i % 5 < 3 { 2.0 } else { -2.0 };
+                    [1.0, sign * groups[i]]
+                })
+                .collect();
+            let mut exposure = Exposure::flat(vec![1.0; 60]);
+            exposure.n_axes = 1;
+            exposure.priors = [(0.6, 0.1f64), (0.3, 0.5), (0.1, 2.0)]
+                .into_iter()
+                .map(|(share, spread)| LoadPrior {
+                    share,
+                    precision: vec![1.0 / (spread * spread)],
+                    log_det: -2.0 * spread.ln(),
+                })
+                .collect();
+            Self {
+                design,
+                exposure,
+                state: 5,
+            }
+        }
+
+        fn uniform(&mut self) -> f64 {
+            self.state = self
+                .state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (self.state >> 33) as f64 / (1u64 << 31) as f64
+        }
+
+        fn marker(&mut self) -> Vec<f64> {
+            let depth = 0.5 + 12.0 * self.uniform();
+            let (load, share) = (3.0 * self.uniform() - 1.5, self.uniform());
+            (0..60)
+                .map(|i| {
+                    if self.uniform() > share {
+                        return 0.0;
+                    }
+                    let mean = depth * (load * self.design.x[2 * i + 1]).exp();
+                    let (mut product, mut count) = (self.uniform(), 0.0);
+                    while product > (-mean).exp() && count < 200.0 {
+                        product *= self.uniform();
+                        count += 1.0;
+                    }
+                    count
+                })
+                .collect()
+        }
+
+        fn guess(&mut self) -> State {
+            State {
+                theta: vec![4.0 * self.uniform() - 1.0, 4.0 * self.uniform() - 2.0],
+                alpha: (0..2).map(|_| 6.0 * self.uniform() - 3.0).collect(),
+                beta: 8.0 * self.uniform() - 4.0,
+                carriage: vec![0.0; 60],
+            }
+        }
+    }
+
+    /// Call `each` with the reads and the prior of every size and prior of a marker.
+    fn for_each_part(depth: &[f64], exposure: &Exposure, mut each: impl FnMut(&Reads, &LoadPrior)) {
+        let factorial: Vec<f64> = depth.iter().map(|&y| libm::lgamma(y + 1.0)).collect();
+        for size in SIZES {
+            let constant: Vec<f64> = depth
+                .iter()
+                .zip(&factorial)
+                .map(|(&y, &f)| libm::lgamma(y + size) - libm::lgamma(size) - f)
+                .collect();
+            let reads = Reads {
+                depth,
+                factorial: &factorial,
+                constant: &constant,
+                size,
+            };
+            for prior in exposure.priors.iter().rev() {
+                each(&reads, prior);
+            }
+        }
+    }
+
+    #[test]
+    fn slopes_are_those_of_the_likelihood() {
+        let mut data = Simulated::new();
+        for _ in 0..20 {
+            let (depth, state) = (data.marker(), data.guess());
+            let (design, exposure) = (&data.design, &data.exposure);
+            for_each_part(&depth, exposure, |reads, prior| {
+                for model in [Model::Null, Model::Free, Model::Complete(1.0)] {
+                    let slopes = |state: &State| {
+                        let mut terms = vec![Term::default(); 60];
+                        let mut state = state.clone();
+                        let like = design.terms(reads, prior, model, &mut state, &mut terms);
+                        let (grad, hess) = design.slopes(prior, model, &state, &terms, true);
+                        (like, grad, hess)
+                    };
+                    let mut state = state.clone();
+                    if model != Model::Free {
+                        state.beta = 0.0;
+                    }
+                    let (_, grad, hess) = slopes(&state);
+                    let m = grad.len();
+                    for a in 0..m {
+                        let mut step = vec![0.0; m];
+                        step[a] = 1e-5;
+                        let [(up, up_grad, _), (down, down_grad, _)] =
+                            [1.0, -1.0].map(|part| slopes(&design.moved(&state, &step, part)));
+                        let slope = (up - down) / 2e-5;
+                        assert!((slope - grad[a]).abs() < 1e-4 * (1.0 + slope.abs()));
+                        for b in 0..=a {
+                            let bend = (down_grad[b] - up_grad[b]) / 2e-5;
+                            let own = hess[a * m + b];
+                            assert!((bend - own).abs() < 1e-4 * (1.0 + bend.abs()));
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn no_random_start_leads_to_a_higher_peak() {
+        let mut data = Simulated::new();
+        let mut missed = Vec::new();
+        for marker in 0..150 {
+            let depth = data.marker();
+            let guesses: Vec<State> = (0..8).map(|_| data.guess()).collect();
+            let (design, exposure) = (&data.design, &data.exposure);
+            let parts = design.parts(&depth, exposure);
+            let mut part = 0;
+            for_each_part(&depth, exposure, |reads, prior| {
+                let weight = prior.share.ln() + (1.0f64 / 3.0).ln();
+                for (model, name, own) in [
+                    (Model::Null, "null", parts[part].null),
+                    (Model::Free, "free", parts[part].free),
+                ] {
+                    for guess in &guesses {
+                        let mut state = guess.clone();
+                        if model == Model::Null {
+                            state.beta = 0.0;
+                        }
+                        let more = design.fit(reads, prior, model, &mut state) + weight - own;
+                        if more > 0.01 {
+                            let State {
+                                theta, alpha, beta, ..
+                            } = state;
+                            let found = &parts[part].state;
+                            missed.push(format!(
+                                "marker {marker}, part {part}, {name}, by {more}: {theta:?} \
+                                 {alpha:?} {beta}, not {:?} {:?} {}, in {depth:?}",
+                                found.theta, found.alpha, found.beta
+                            ));
+                        }
+                    }
+                }
+                part += 1;
+            });
+        }
+        assert!(
+            missed.is_empty(),
+            "{} missed:\n{}",
+            missed.len(),
+            missed.join("\n")
+        );
     }
 
     #[test]
