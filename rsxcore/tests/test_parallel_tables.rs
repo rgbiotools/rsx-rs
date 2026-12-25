@@ -339,7 +339,7 @@ fn parallel_walks_match_the_serial_walk_when_rows_end_at_the_chunk_edges() {
     let rows = (0..70_000)
         .map(|row: usize| {
             let depths: Vec<u16> = (0..12)
-                .map(|ind| u16::from((row + ind * 5) % 7 == 0) * 9)
+                .map(|ind| u16::from((row + ind * 5).is_multiple_of(7)) * 9)
                 .collect();
             let id = format!("{row:06}");
             (id, "ACGTTGCAACGTTGCAACGTTGCAACGTTGCA".to_string(), depths)
@@ -368,7 +368,7 @@ fn a_row_longer_than_a_chunk_stays_whole() {
     check_parallel_walks(&table, true, true, 1);
     let found = table
         .open(true, false, 1)
-        .par_filter_map_collect(|marker| (marker.id == "long").then(|| marker.sequence.len()))
+        .par_filter_map_collect(|marker| (marker.id == "long").then_some(marker.sequence.len()))
         .unwrap();
     assert_eq!(found, [CHUNK * 5 / 2]);
 }
