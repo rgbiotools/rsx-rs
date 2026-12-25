@@ -38,9 +38,9 @@ impl ArrowMarkerSource {
     /// All batches must share the same schema (id, sequence, ind1, …, indN).
     ///
     /// Ids and sequences are strings, numbers or dictionaries of them. Depths are whole numbers
-    /// from 0 to 65535 of an integer or floating-point type, or strings of digits. A null is empty
-    /// text or a depth of 0. An error names the column of any other type, and the column and row
-    /// of a number that is not a depth.
+    /// of an integer or floating-point type, or text that spells one, and more than 65535 counts
+    /// as 65535. A null is empty text or a depth of 0. An error names the column of any other
+    /// type, and the column and row of a value that is not a depth.
     pub fn from_batches(
         batches: Vec<RecordBatch>,
         popmap: Option<&Popmap>,
@@ -336,7 +336,7 @@ pub enum ArrowSourceError {
         /// Its type
         data_type: DataType,
     },
-    /// A number in a depth column is negative, above 65535 or not whole.
+    /// A number in a depth column is negative or not whole, or text in it is not a number.
     DepthValue {
         /// Name of the column
         column: String,
@@ -375,12 +375,11 @@ impl std::fmt::Display for ArrowSourceError {
             ),
             Self::DepthType { column, data_type } => write!(
                 f,
-                "column \"{column}\" has the type {data_type}; depths must be integers, whole floating-point numbers or strings of digits"
+                "column \"{column}\" has the type {data_type}; depths must be numbers or text that spells numbers"
             ),
             Self::DepthValue { column, row, value } => write!(
                 f,
-                "column \"{column}\", row {row} (the first is 0): {value} is not a depth, which is a whole number from 0 to {}",
-                u16::MAX
+                "column \"{column}\", row {row} (the first is 0): {value} is not a depth; depths must be whole numbers, 0 or more"
             ),
         }
     }

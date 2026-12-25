@@ -20,6 +20,7 @@ use arrow::datatypes::{
 };
 
 use super::arrow_source::ArrowSourceError;
+use crate::io::table_io::fast_parse_u16;
 
 /// A column as text. Nulls stay nulls.
 ///
@@ -128,11 +129,11 @@ where
 
 /// A column as depths, without nulls.
 ///
-/// - Integers and whole floating-point numbers from 0 to 65535 are kept, and any other number is
-///   an error.
-/// - Strings are read like the fields of a marker table: digits, with more than 65535 counted as
-///   65535 and other text as 0.
-/// - Nulls and NaN count as 0.
+/// - Integers and whole floating-point numbers are kept. More than 65535 counts as 65535, as in
+///   a merged table and in a marker table file.
+/// - Text is read as the number that it spells, such as `12`, `12.0` or `1e3`.
+/// - Nulls, NaN and blank text are missing depths and count as 0.
+/// - A negative, fractional or infinite number and text that is no number are errors.
 pub(super) fn depth_column(
     column: &str,
     array: &dyn Array,
@@ -152,9 +153,9 @@ pub(super) fn depth_column(
         DataType::Float16 => place.floats::<Float16Type>(array),
         DataType::Float32 => place.floats::<Float32Type>(array),
         DataType::Float64 => place.floats::<Float64Type>(array),
-        DataType::Utf8 => place.depths(array.as_string::<i32>(), parsed),
-        DataType::LargeUtf8 => place.depths(array.as_string::<i64>(), parsed),
-        DataType::Utf8View => place.depths(array.as_string_view(), parsed),
+        DataType::Utf8 => place.depths(array.as_string::<i32>(), spelled),
+        DataType::LargeUtf8 => place.depths(array.as_string::<i64>(), spelled),
+        DataType::Utf8View => place.depths(array.as_string_view(), spelled),
         DataType::Null => Ok(vec![0; array.len()].into()),
         kind => Err(ArrowSourceError::DepthType {
             column: column.to_owned(),
@@ -177,7 +178,10 @@ impl Place<'_> {
     where
         T::Native: TryInto<u16> + Display,
     {
-        self.depths(array.as_primitive::<T>(), |value| value.try_into().ok())
+        self.depths(array.as_primitive::<T>(), |value| {
+            let large = || (value > T::Native::default()).then_some(u16::MAX);
+            value.try_into().ok().or_else(large)
+        })
     }
 
     fn floats<T: ArrowPrimitiveType>(
@@ -187,15 +191,7 @@ impl Place<'_> {
     where
         T::Native: Into<f64> + Display,
     {
-        self.depths(array.as_primitive::<T>(), |value| {
-            let depth: f64 = value.into();
-            if depth.is_nan() {
-                Some(0)
-            } else {
-                let fits = depth.fract() == 0.0 && (0.0..=f64::from(u16::MAX)).contains(&depth);
-                fits.then_some(depth as u16)
-            }
-        })
+        self.depths(array.as_primitive::<T>(), |value| whole_depth(value.into()))
     }
 
     /// `depth` of each cell, or an error for the first cell without one.
@@ -225,6 +221,21 @@ impl Place<'_> {
     }
 }
 
-fn parsed(depth: &str) -> Option<u16> {
-    Some(crate::io::table_io::fast_parse_u16(depth.trim().as_bytes()))
+/// The conversion of a large number gives the largest `u16`. The fraction of infinity is NaN.
+fn whole_depth(depth: f64) -> Option<u16> {
+    if depth.is_nan() {
+        Some(0)
+    } else {
+        (depth >= 0.0 && depth.fract() == 0.0).then_some(depth as u16)
+    }
+}
+
+/// The depth that a text spells. Blank text is a missing depth.
+fn spelled(text: &str) -> Option<u16> {
+    let text = text.trim();
+    if text.bytes().all(|byte| byte.is_ascii_digit()) {
+        Some(fast_parse_u16(text.as_bytes()))
+    } else {
+        whole_depth(text.parse().ok()?)
+    }
 }
