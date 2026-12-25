@@ -62,7 +62,7 @@ cargo build --release
 # binary: target/release/rsx
 ```
 
-`map` is enabled by default on the CLI. CUDA chi-square batches and parquet output are off unless requested:
+`map` is enabled by default on the CLI. The CUDA backend and parquet output are off unless requested:
 
 ```bash
 cargo build -p rsx-cli --release --features cuda
@@ -292,14 +292,14 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `merge` | TSV or parquet | Depth tables concatenated in the order given. Equal sequences have depths added with saturation at 65535. Progress is written to stderr and is not part of the table. `--output-parquet` needs the `parquet-io` feature. |
 | `pca` | directory | `eigenvalues.tsv`, `loadings.tsv`, `sample_scores.tsv` (same rows as `loadings.tsv`), and `summary.txt` (with broken-stick dimensionality). |
 | `map` | TSV | `Contig`, `Position`, `Length`, `Marker_id`, `Bias`, `P`, `CorrectedP`, `Signif`. One row per alignment with mapping quality at least `--min-quality` (default 20). Minimum allele frequency default is 0.1. |
-| `dosage` | TSV | X/Z 2:1 depth-ratio & hemizygosity scan: `Mean_G1`, `Mean_G2`, `Log2_Ratio`, `Welch_P`, `MWU_P`, `BF_Dosage`, `Posterior_Dosage`, `Dosage_Class`. |
-| `cmh` | TSV | Population-stratified Cochran–Mantel–Haenszel test across strata (`popmap` 3rd column): `CMH_Stat`, `P`, `CorrectedP`, `Common_OR`, `BD_Stat`, `BD_P`, `Heterogeneous`. |
+| `dosage` | TSV | X/Z 2:1 depth-ratio & hemizygosity scan: `{G}_Present`, `{G}_MeanNormDepth`, `Log2FC`, `Welch_T`, `Welch_P`, `Welch_Q`, `MWU_P`, `LogBF_2to1`, `Dosage_Class`. |
+| `cmh` | TSV | Cochran–Mantel–Haenszel test across strata (`popmap` 3rd column or `--strata`): `{G}_Present`, `Informative_Strata`, `CMH_Chi2`, `CMH_P`, `CMH_Q`, `Common_OR`, `BreslowDay_Stat`, `BreslowDay_DF`, `BreslowDay_P`, `Heterogeneous`. |
 | `carriage` | TSV | Association with who *carries* a marker, for libraries that differ in depth or lose fragments: `{G}_Present`, `{G}_Carriers`, `Unsure`, `Depth`, `Log_OR`, `LR`, `P`, `CorrectedP`, `Q`, `Signif`, `Complete_LR`, `Complete_P`. |
-| `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `Score`, `Score_Stat`, `P`, `CorrectedP`, `Naive_P`, `Effect_Direction`. |
+| `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `{G}_Present`, `Bias`, `Score_U`, `Score_Var`, `Score_Chi2`, `Score_P`, `Score_Q`, `Unadjusted_P`, `Log10P_Delta`. |
 | `sexcheck` | TSV | 3-component Directional Empirical Bayes EM (`XY` / `ZW` / `undifferentiated` / `bidirectional_sex_linked`), then for each individual `Reported_Group`, `Inferred_Group`, `Status`, `{G}_Markers_Present`, `LogLR_{G1}_vs_{G2}`, `Posterior_{G1}`. |
-| `windows` | TSV | `O(M)` sliding-window genomic SDR scanner over `map.tsv`: `ACAT_P`, `Fisher_P`, `CorrectedP`, `Kadane_Score`, `Signif`, and contig Kadane SDR peak spans. |
-| `alleles` | TSV | Exact Hamming-1 pigeonhole gametolog SNP clustering (`Shared_Seq`, `Alt_Seq`, `SNP_Pos`, `Ref_Base`, `Alt_Base`, `Hemi_Group`, `Allele_Class`). |
-| `discover` | TSV | Unsupervised popmap-free parallel bitset LD sex-cluster discovery (`Individual`, `PC1_Score`, `Cluster_Call`, `Cluster_Confidence`, optional `--markers-out`). |
+| `windows` | TSV | Sliding-window genomic SDR scanner over the output of `map`: `Contig`, `Start`, `End`, `N_Markers`, `Mean_Abs_Bias`, `Max_Abs_Bias`, `Min_P`, `ACAT_P`, `ACAT_Q`, `Fisher_Stat`, `Fisher_P`, `Fisher_Q`, `Sum_Log10BF`, `Signif`. |
+| `alleles` | TSV | Gametolog pairs that differ in one base: `Marker_A`, `Marker_B`, `Length`, `SNP_Pos`, `Allele_A`, `Allele_B`, `{G}_OnlyA`, `{G}_HetAB`, `{G}_OnlyB`, `Het_Bias`, `Het_P`, `Het_Q`, `Min_Allele_P`, `Pair_Class`. |
+| `discover` | TSV | Popmap-free LD clustering into two groups: `Sample`, `Inferred_Group`, `Score`, `Confidence`, `Cluster_Markers_Present`. `--markers-out` writes `id`, `sequence`, `N_Present`, `Sign`, `Phi_To_Hub`. |
 | `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (23 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
 | `mcp` | stdio | Zero-dependency JSON-RPC 2.0 Model Context Protocol server exposing 18 tools, 4 docs resources, and 2 guided workflow prompts. |
 
