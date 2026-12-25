@@ -1,3 +1,10 @@
+# rsxr (development version)
+
+### Fixed
+- `rsx_triage()` has `min_depth = 1L` instead of `10L`, and `rsx_depth()` has
+  `min_frequency = 0.75` instead of `0.5`. These are the defaults of the command
+  line, so both ways give the same result.
+
 # rsxr 0.2.0
 
 ### Added

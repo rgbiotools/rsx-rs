@@ -8,7 +8,7 @@ rsx_triage(
   table_path,
   popmap_path,
   output_file,
-  min_depth = 10L,
+  min_depth = 1L,
   signif_threshold = 0.05,
   posterior_threshold = 0.9,
   bayes_factor_threshold = 10,

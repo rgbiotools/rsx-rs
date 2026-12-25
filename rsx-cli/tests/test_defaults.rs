@@ -1,0 +1,184 @@
+// GPL-3.0-or-later
+//! The R and the Python package state the defaults of the command line.
+//!
+//! `rsx-python/src/lib.rs` takes them from `rsx_core::defaults`. The other files hold numbers that
+//! the compiler does not see: the functions of R with their manual pages, and the type stubs and
+//! the table object of Python.
+
+mod help;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use serde_json::Value;
+
+/// The commands that both packages run.
+const COMMANDS: [&str; 8] = [
+    "process", "freq", "distrib", "signif", "triage", "depth", "merge", "pca",
+];
+
+/// Parameters without a counterpart: the names of the two groups, the way to the median, which
+/// gives the same numbers, and how the table object of Python takes its settings.
+const WITHOUT_OPTION: [&str; 5] = ["group1", "group2", "streaming", "params", "k"];
+
+/// Read a file of the repository.
+fn source(path: &str) -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    fs::read_to_string(root.join(path)).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+/// The parameters between the parenthesis at the start of `text` and the one that closes it.
+fn parameters(text: &str) -> Vec<&str> {
+    let (mut depth, mut quoted, mut from) = (0, false, 1);
+    let mut found = Vec::new();
+    for (at, sign) in text.char_indices() {
+        match sign {
+            '"' => quoted = !quoted,
+            _ if quoted => {}
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 || depth == 1 && sign == ',' && !quoted {
+            found.push(text[from..at].trim());
+            from = at + 1;
+        }
+        if depth == 0 {
+            return found;
+        }
+    }
+    panic!("the list of parameters does not end");
+}
+
+/// A value of R or Python as JSON. `None` and the name of another parameter become `null`.
+fn value_of(text: &str) -> Value {
+    match text {
+        "TRUE" | "True" => Value::Bool(true),
+        "FALSE" | "False" => Value::Bool(false),
+        _ if text.starts_with('"') => Value::from(text.trim_matches('"')),
+        _ => {
+            let digits = text.trim_end_matches('L').replace('_', "");
+            digits.parse::<f64>().map_or(Value::Null, Value::from)
+        }
+    }
+}
+
+/// Compare the defaults of `parameters` with those of the options, and return how many there are.
+fn compare(place: &str, parameters: &[&str], options: &BTreeMap<String, Value>) -> usize {
+    let mut compared = 0;
+    for parameter in parameters {
+        let Some((name, default)) = parameter.split_once('=') else {
+            continue;
+        };
+        let name = name.split(':').next().unwrap_or_default().trim();
+        let default = default.trim();
+        // R has no missing integer for these two: 0 leaves the choice to the library.
+        let up_to_library = default == "0L" && ["buffer_size", "n_components"].contains(&name);
+        if WITHOUT_OPTION.contains(&name) || up_to_library {
+            continue;
+        }
+        let option = match name {
+            "n_components" => "components".to_string(),
+            "output_bayes" => "bayes".to_string(),
+            "prior" => "prior-probability".to_string(),
+            "linked_prob" => "linked-probability".to_string(),
+            _ => name.replace('_', "-"),
+        };
+        let expected = (options.get(&option)).unwrap_or_else(|| panic!("{place}: no --{option}"));
+        assert_eq!(value_of(default), *expected, "{place}: {name}");
+        compared += 1;
+    }
+    compared
+}
+
+#[test]
+fn r_functions_and_their_manual_have_the_defaults_of_the_command_line() {
+    let functions = "rsx-r/R/lowlevel.R".to_string();
+    for command in COMMANDS {
+        let options = help::defaults_of(command);
+        let manual = format!("rsx-r/man/rsx_{command}.Rd");
+        let compared = [
+            (&functions, format!("\nrsx_{command} <- function(")),
+            (&manual, format!("\nrsx_{command}(")),
+        ]
+        .map(|(path, start)| {
+            let text = source(path);
+            let at = (text.find(&start)).unwrap_or_else(|| panic!("{path}: no rsx_{command}"));
+            let list = parameters(&text[at + start.len() - 1..]);
+            compare(&format!("{path}: rsx_{command}"), &list, &options)
+        });
+        assert_eq!(compared[0], compared[1], "rsx_{command} and its manual");
+        assert!(compared[0] > 0, "rsx_{command}");
+    }
+}
+
+#[test]
+fn python_functions_have_the_defaults_of_the_command_line() {
+    let stubs = "rsx-python/pyrsx.pyi";
+    let methods = "rsx-python/python/pyrsx/api/markers.py";
+    // The functions, those that take or give Arrow tables, and the methods of the table object.
+    for (path, at_least) in [(stubs, 120), (methods, 15)] {
+        let text = source(path);
+        let mut compared = 0;
+        for (at, _) in text.match_indices("def ") {
+            let rest = &text[at + 4..];
+            let end = rest.find('(').unwrap_or_default();
+            let name = &rest[..end];
+            let command = name.split("_to_arrow").next().unwrap_or(name);
+            let command = command.trim_end_matches("_from_arrow");
+            if COMMANDS.contains(&command) {
+                let options = help::defaults_of(command);
+                compared += compare(
+                    &format!("{path}: {name}"),
+                    &parameters(&rest[end..]),
+                    &options,
+                );
+            }
+        }
+        assert!(compared >= at_least, "{path}: {compared} defaults");
+    }
+}
+
+#[test]
+fn python_settings_of_triage_have_the_defaults_of_the_command_line() {
+    // The class also holds the correction and the test, which `triage` does not offer.
+    let mut options = help::defaults_of("signif");
+    options.extend(help::defaults_of("triage"));
+    for path in [
+        "rsx-python/pyrsx.pyi",
+        "rsx-python/python/pyrsx/api/params.py",
+    ] {
+        let text = source(path);
+        let (_, class) = (text.split_once("\nclass TriageParams:\n"))
+            .unwrap_or_else(|| panic!("{path}: no TriageParams"));
+        let fields: Vec<&str> = (class.lines())
+            .take_while(|line| line.is_empty() || line.starts_with(' '))
+            .map(str::trim)
+            .filter(|line| line.contains(": ") && line.contains(" = "))
+            .collect();
+        let compared = compare(&format!("{path}: TriageParams"), &fields, &options);
+        assert!(compared >= 25, "{path}: {compared} defaults");
+    }
+}
+
+#[test]
+fn python_module_names_the_constants() {
+    let path = "rsx-python/src/lib.rs";
+    let text = source(path);
+    let start = "#[pyo3(signature = ";
+    let mut compared = 0;
+    for (at, _) in text.match_indices(start) {
+        for parameter in parameters(&text[at + start.len()..]) {
+            if let Some((name, default)) = parameter.split_once('=') {
+                let named = default.starts_with("defaults::");
+                assert!(
+                    named || ["None", "false", "\"\""].contains(&default),
+                    "{path}: {name} has a default of its own, {default}"
+                );
+                compared += usize::from(named);
+            }
+        }
+    }
+    assert!(compared >= 100, "{path}: {compared} defaults");
+}

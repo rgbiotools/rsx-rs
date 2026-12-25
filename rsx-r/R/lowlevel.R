@@ -230,7 +230,7 @@ rsx_signif <- function(table_path, popmap_path, output_file,
 #' readLines(out)
 #' unlink(td, recursive = TRUE)
 rsx_triage <- function(table_path, popmap_path, output_file,
-                       min_depth = 10L, signif_threshold = 0.05,
+                       min_depth = 1L, signif_threshold = 0.05,
                        posterior_threshold = 0.9,
                        bayes_factor_threshold = 10.0,
                        prior_probability = 0.01,
@@ -293,7 +293,7 @@ rsx_triage <- function(table_path, popmap_path, output_file,
 #' readLines(out)
 #' unlink(td, recursive = TRUE)
 rsx_depth <- function(table_path, popmap_path, output_file,
-                      min_frequency = 0.5, streaming = FALSE) {
+                      min_frequency = 0.75, streaming = FALSE) {
   .Call(C_rsx_depth, table_path, popmap_path, output_file,
         as.numeric(min_frequency), as.logical(streaming))
   invisible(output_file)

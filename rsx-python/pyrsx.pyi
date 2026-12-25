@@ -137,7 +137,7 @@ class TableResult:
 
 @dataclass
 class TriageParams:
-    min_depth: int = 10
+    min_depth: int = 1
     signif_threshold: float = 0.05
     posterior_threshold: float = 0.9
     bayes_factor_threshold: float = 10.0
