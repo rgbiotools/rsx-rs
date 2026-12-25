@@ -47,8 +47,26 @@ class LiteratureManifestTests(unittest.TestCase):
                 )
             self.assertEqual(self.errors_with(row.format("PRJNA319044")), [])
 
+    def test_validate_rejects_a_placeholder_outside_the_accession(self):
+        for line in (
+            "# hippoglossus [INSERT SRA for RAD data]",
+            "# hippoglossus\tvalidation\tPRJNA319044\t[INSERT GENOME]\tvalidation\tprocess\tnote",
+        ):
+            errors = self.errors_with(line)
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn("placeholder in the line of hippoglossus", errors[0])
+
     def test_validate_accepts_a_sentence_as_comment(self):
-        self.assertEqual(self.errors_with("# Datasets outside fish"), [])
+        for line in ("# Datasets outside fish", "# Datasets outside fish" + 8 * "\t"):
+            self.assertEqual(self.errors_with(line), [])
+
+    def test_validate_reads_a_line_with_more_columns_than_the_header(self):
+        row = "later\tvalidation\tPRJNA319044\tNA\trole\tprocess,distrib,signif,freq,depth\tnote"
+        self.assertEqual(self.errors_with(f"# {row}\textra"), [])
+        self.assertEqual(self.errors_with(row + "\t"), [])
+        self.assertEqual(
+            self.errors_with(f"{row}\textra"), ["later has more columns than the header"]
+        )
 
 
 if __name__ == "__main__":

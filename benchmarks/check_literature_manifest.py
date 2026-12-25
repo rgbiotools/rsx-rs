@@ -42,18 +42,22 @@ RADSEX_PANEL_DATASETS = {
 # run_literature_benchmarks.py searches for the runs of a BioProject
 BIOPROJECT = re.compile(r"PRJ(NA|EB|DB)[0-9]+")
 
+# Key of the values that a line has after the last column
+SURPLUS = "after the last column"
+
 
 def read_rows(path: Path) -> list[dict[str, str]]:
     """Read every line of the manifest, also the ones that start with #."""
     if not path.exists():
         raise ValueError(f"{path} does not exist")
     with path.open(newline="") as handle:
-        reader = csv.DictReader(handle, delimiter="\t")
+        reader = csv.DictReader(handle, delimiter="\t", restkey=SURPLUS)
         missing = REQUIRED_COLUMNS.difference(reader.fieldnames or [])
         if missing:
             raise ValueError(f"{path} is missing columns: {', '.join(sorted(missing))}")
         rows: list[dict[str, str]] = []
         for row in reader:
+            row[SURPLUS] = "\t".join(row.get(SURPLUS, []))
             if (row.get("dataset") or "").strip():
                 rows.append({key: (value or "").strip() for key, value in row.items()})
         return rows
@@ -93,6 +97,8 @@ def validate(path: Path) -> list[str]:
         sentence = name != row["dataset"] and not any(row[key] for key in row if key != "dataset")
         if not sentence and not BIOPROJECT.fullmatch(row["accession"]):
             errors.append(f"{name} accession is not a BioProject: {row['accession']!r}")
+        elif any("[INSERT" in value for value in row.values()):
+            errors.append(f"placeholder in the line of {name}")
 
     for row in rows:
         commands = {command.strip() for command in row["commands"].split(",") if command.strip()}
@@ -102,6 +108,8 @@ def validate(path: Path) -> list[str]:
             errors.append(f"{row['dataset']} missing commands: {', '.join(missing)}")
         if not row["source"] or not row["benchmark_role"] or not row["notes"]:
             errors.append(f"{row['dataset']} has incomplete benchmark metadata")
+        if row[SURPLUS]:
+            errors.append(f"{row['dataset']} has more columns than the header")
 
     return errors
 
