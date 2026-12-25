@@ -136,7 +136,7 @@ impl MarkersTableStream {
         }
         #[cfg(feature = "parallel")]
         if should_use_parallel(data.len()) {
-            let chunks = self.make_line_aligned_chunks(data, 1 << 20);
+            let chunks = line_aligned_chunks(data, 1 << 20);
             let n: u64 = chunks
                 .par_iter()
                 .map(|chunk| self.count_present_slice(chunk))
@@ -343,7 +343,7 @@ impl MarkersTableStream {
             return Ok(out);
         }
 
-        let chunks = self.make_line_aligned_chunks(data, 1 << 20);
+        let chunks = line_aligned_chunks(data, 1 << 20);
         let chunked: Vec<Vec<T>> = chunks
             .into_par_iter()
             .map(|chunk| {
@@ -430,38 +430,13 @@ impl MarkersTableStream {
         Ok(self.collect()?.into_iter())
     }
 
-    /// Returns line-aligned chunks of the data for parallel processing.
-    /// Target chunk size ~1 MiB for good granularity on large tables.
-    #[cfg(feature = "parallel")]
-    fn make_line_aligned_chunks<'a>(&self, data: &'a [u8], target: usize) -> Vec<&'a [u8]> {
-        let mut chunks = Vec::new();
-        let mut start = 0usize;
-        while start < data.len() {
-            let mut end = (start + target).min(data.len());
-            if end < data.len() {
-                if let Some(rel) = memchr::memchr(b'\n', &data[end..]) {
-                    end = end + rel + 1;
-                } else {
-                    end = data.len();
-                }
-            }
-            if end > start {
-                chunks.push(&data[start..end]);
-            }
-            start = end;
-        }
-        chunks
-    }
-
     /// Parallel for_each when the "parallel" feature is enabled.
     /// Splits the mmap into ~1 MiB line-aligned chunks and processes them
     /// concurrently with rayon. The closure must be `Send + Sync`.
     ///
-    /// Use this for strong scaling on large marker tables (100k+ rows) on
-    /// multi-core machines for commands like distrib, signif (non-FDR), freq, depth.
-    ///
-    /// For FDR in signif, the caller must use a thread-safe collector (e.g. DashMap
-    /// or crossbeam channel + final sort by original order).
+    /// The order of the calls is not specified and the closure has no state of its
+    /// own. To add up counts take [`Self::par_fold_reduce`]. To keep rows in table
+    /// order take [`Self::par_filter_map_presence`] or [`Self::par_filter_map_collect`].
     #[cfg(feature = "parallel")]
     pub fn par_for_each<F>(&self, f: F) -> std::io::Result<()>
     where
@@ -477,7 +452,7 @@ impl MarkersTableStream {
         }
 
         let target_chunk = 1 << 20;
-        let chunks = self.make_line_aligned_chunks(data, target_chunk);
+        let chunks = line_aligned_chunks(data, target_chunk);
 
         chunks
             .into_par_iter()
@@ -510,7 +485,7 @@ impl MarkersTableStream {
         }
 
         let target_chunk = 1 << 20;
-        let chunks = self.make_line_aligned_chunks(data, target_chunk);
+        let chunks = line_aligned_chunks(data, target_chunk);
         let chunked: Vec<std::io::Result<Vec<T>>> = chunks
             .into_par_iter()
             .map(|chunk| {
@@ -594,7 +569,7 @@ impl MarkersTableStream {
         }
 
         let target_chunk = 1 << 20;
-        let chunks = self.make_line_aligned_chunks(data, target_chunk);
+        let chunks = line_aligned_chunks(data, target_chunk);
 
         let result = chunks
             .into_par_iter()
@@ -611,6 +586,26 @@ impl MarkersTableStream {
 
         Ok(result)
     }
+}
+
+/// Cut `data` after newlines into pieces of about `target` bytes.
+///
+/// The pieces follow each other without a gap, and a row is never split. A row
+/// that crosses the target ends its piece, so a piece can be longer than
+/// `target`. Pieces of 1 MiB share the work well on large tables.
+#[cfg(feature = "parallel")]
+fn line_aligned_chunks(data: &[u8], target: usize) -> Vec<&[u8]> {
+    let mut chunks = Vec::with_capacity(data.len() / target.max(1) + 1);
+    let mut start = 0usize;
+    while start < data.len() {
+        let mut end = start.saturating_add(target).min(data.len());
+        if end < data.len() {
+            end = memchr::memchr(b'\n', &data[end..]).map_or(data.len(), |rel| end + rel + 1);
+        }
+        chunks.push(&data[start..end]);
+        start = end;
+    }
+    chunks
 }
 
 /// Single-pass direct byte scanner for `min_depth == 1` presence bits.
