@@ -14,6 +14,8 @@
 
 use std::io;
 
+#[cfg(feature = "parallel")]
+use crate::bitset::BitsetRow;
 use crate::io::table_io::TableHeader;
 use crate::marker::Marker;
 use crate::popmap::Popmap;
@@ -235,6 +237,31 @@ impl MarkerStream for MarkerTableSource {
         match self {
             MarkerTableSource::InMemory(s) => s.par_fold_reduce(init, fold, reduce),
             MarkerTableSource::Spilled(s) => s.par_fold_reduce(init, fold, reduce),
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_collect<T, F>(&self, filter_map: F) -> io::Result<Vec<T>>
+    where
+        T: Send,
+        F: Fn(&Marker) -> Option<T> + Send + Sync,
+    {
+        match self {
+            MarkerTableSource::InMemory(s) => s.par_filter_map_collect(filter_map),
+            MarkerTableSource::Spilled(s) => s.par_filter_map_collect(filter_map),
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_presence<K, T, P, M>(&self, pred: P, materialize: M) -> io::Result<Vec<T>>
+    where
+        T: Send,
+        P: Fn(&BitsetRow, u32) -> Option<K> + Send + Sync,
+        M: Fn(K, &Marker) -> T + Send + Sync,
+    {
+        match self {
+            MarkerTableSource::InMemory(s) => s.par_filter_map_presence(pred, materialize),
+            MarkerTableSource::Spilled(s) => s.par_filter_map_presence(pred, materialize),
         }
     }
 }

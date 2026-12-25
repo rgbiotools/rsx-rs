@@ -247,6 +247,97 @@ fn arrow_columnar_freq_matches_marker_stream_and_is_faster() {
     );
 }
 
+/// Rows of `rows` markers in `n_batches` batches, with depths from 0 to 12.
+#[cfg(feature = "parallel")]
+fn long_table(rows: usize, n_batches: usize) -> Vec<RecordBatch> {
+    use arrow::array::{ArrayRef, UInt16Array};
+    use std::sync::Arc;
+
+    let per_batch = rows / n_batches;
+    (0..n_batches)
+        .map(|batch| {
+            let numbers = batch * per_batch..(batch + 1) * per_batch;
+            let ids = StringArray::from_iter_values(numbers.clone().map(|row| row.to_string()));
+            let tags = numbers.clone().map(|row| format!("ACGT{row}"));
+            let sequences = StringArray::from_iter_values(tags);
+            let mut columns: Vec<(String, ArrayRef)> = vec![
+                ("id".to_string(), Arc::new(ids)),
+                ("sequence".to_string(), Arc::new(sequences)),
+            ];
+            for ind in 0..9_usize {
+                let depth = |row: usize| ((row * (ind + 3) + row / 7) % 13) as u16;
+                let depths = UInt16Array::from_iter_values(numbers.clone().map(depth));
+                columns.push((format!("ind{ind}"), Arc::new(depths)));
+            }
+            RecordBatch::try_from_iter(columns).unwrap()
+        })
+        .collect()
+}
+
+/// The parallel walks of a table in one batch, and in several, give the rows of the
+/// serial walk in its order.
+#[cfg(feature = "parallel")]
+#[test]
+fn parallel_walks_of_arrow_and_parquet_match_the_serial_walk() {
+    use crate::marker::Marker;
+
+    type Seen = (String, String, Vec<u16>, u32);
+    fn seen(marker: &Marker) -> Seen {
+        (
+            marker.id.clone(),
+            marker.sequence.clone(),
+            marker.individual_depths.clone(),
+            marker.n_individuals,
+        )
+    }
+    fn check<S: MarkerStream>(source: &S, rows: usize) {
+        let mut serial = Vec::new();
+        source.for_each(|marker| serial.push(seen(marker))).unwrap();
+        assert_eq!(serial.len(), rows);
+        let ids: Vec<String> = (0..rows).map(|row| row.to_string()).collect();
+        assert!(serial.iter().map(|row| &row.0).eq(&ids));
+
+        let all = source.par_filter_map_collect(|m| Some(seen(m))).unwrap();
+        assert!(all == serial);
+
+        let kept: Vec<Seen> = serial.iter().filter(|row| row.3 == 4).cloned().collect();
+        assert!(!kept.is_empty() && kept.len() < rows);
+        let collected = source
+            .par_filter_map_collect(|m| (m.n_individuals == 4).then(|| seen(m)))
+            .unwrap();
+        assert!(collected == kept);
+        let filtered = source
+            .par_filter_map_presence(
+                |presence, n| (presence.count_total() == 4).then_some(n),
+                |n, marker| {
+                    assert_eq!(n, 4);
+                    seen(marker)
+                },
+            )
+            .unwrap();
+        assert!(filtered == kept);
+
+        let total: u64 = serial.iter().map(|row| u64::from(row.3)).sum();
+        let folded = source
+            .par_fold_reduce(
+                0_u64,
+                |sum, marker| *sum += u64::from(marker.n_individuals),
+                |a, b| a + b,
+            )
+            .unwrap();
+        assert_eq!(folded, total);
+    }
+
+    for n_batches in [1, 3] {
+        let rows = 30_000;
+        let batches = long_table(rows, n_batches);
+        let arrow = ArrowMarkerSource::from_batches(batches, None, 6).unwrap();
+        check(&arrow, rows);
+        let spilled = ParquetMarkerSource::spill_from_arrow(&arrow).unwrap();
+        check(&spilled, rows);
+    }
+}
+
 /// Text and depth of a cell of each type: nulls, negative, broken and too large values, and
 /// types that hold neither.
 #[test]
