@@ -45,6 +45,8 @@ const END_SHARE: f64 = 0.97;
 /// Negative binomial size while the axes are learned.
 const PANEL_SIZE: f64 = 20.0;
 /// Negative binomial sizes over which the test averages.
+///
+/// cbindgen:ignore
 pub const SIZES: [f64; 3] = [3.0, 10.0, 40.0];
 /// An axis has to be this many times as strong as the strongest one of shuffled data.
 const ABOVE_CHANCE: f64 = 1.1;
