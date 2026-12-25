@@ -82,6 +82,19 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: cargo test -p rsx-cli --no-default-features
 
+  benchmark-scripts:
+    name: benchmark scripts
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: prefix-dev/setup-pixi@a0af7a228712d6121d37aba47adf55c1332c9c2e # v0.9.4
+        with:
+          cache: false
+          environments: benchmark
+          locked: false
+      - name: Test the scripts, and the numbers of the manual against the raw results
+        run: pixi run -e benchmark test-benchmarks
+
   msrv:
     name: MSRV 1.88
     runs-on: ubuntu-22.04
