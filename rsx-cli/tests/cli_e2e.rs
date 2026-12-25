@@ -475,6 +475,41 @@ fn novel_algorithm_cli_commands_run_end_to_end() {
     assert!(cmh_body.contains("#source:rsx-cmh"));
     assert!(cmh_body.contains("y_0"), "{cmh_body}");
 
+    // 2b. carriage: too few common markers for axes, so it runs on the size factors
+    let carriage_out = dir.path().join("carriage.tsv");
+    let carriers_out = dir.path().join("carriers.tsv");
+    let exposure_out = dir.path().join("exposure.tsv");
+    succeed(&[
+        "carriage",
+        "-t",
+        path_str(&markers),
+        "-p",
+        path_str(&popmap_strata),
+        "-o",
+        path_str(&carriage_out),
+        "--carriers",
+        path_str(&carriers_out),
+        "--exposure",
+        path_str(&exposure_out),
+        "-G",
+        "M,F",
+    ]);
+    let carriage_body = std::fs::read_to_string(&carriage_out).unwrap();
+    assert!(carriage_body.contains("#source:rsx-carriage"));
+    assert!(carriage_body.contains("n_strata:2"), "{carriage_body}");
+    let hits: Vec<&str> = carriage_body
+        .lines()
+        .skip(2)
+        .map(|line| line.split('\t').next().unwrap())
+        .collect();
+    // The male markers, and none that everybody carries
+    assert_eq!(hits, ["y_0", "y_1", "y_2", "y_3", "y_4", "y_5", "gam_y"]);
+    let carriers_body = std::fs::read_to_string(&carriers_out).unwrap();
+    assert_eq!(carriers_body.lines().count(), hits.len() + 1);
+    let exposure_body = std::fs::read_to_string(&exposure_out).unwrap();
+    assert!(exposure_body.starts_with("individual\tsize_factor\n"));
+    assert_eq!(exposure_body.lines().count(), 17);
+
     // 3. assoc
     let assoc_out = dir.path().join("assoc.tsv");
     succeed(&[

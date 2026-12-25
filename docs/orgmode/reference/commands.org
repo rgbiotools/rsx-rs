@@ -317,6 +317,86 @@ rsx cmh -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <cmh.tsv> \
 Uses precomputed per-stratum bitset masks (=popcount(row & mask)=) to
 evaluate all strata in a single parallel pass without hash lookups.
 
+* carriage
+
+Tests whether the groups differ in who /carries/ a marker. The other tests take
+a marker without reads for a missing marker. That is wrong in shallow
+individuals, and in libraries that lose fragments of some lengths: when a group
+goes with such a library, lost markers look linked to the group, and linked
+markers are missed.
+
+#+begin_src bash
+rsx carriage -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <carriage.tsv> \
+  [-G M,F] [-d 1] [-q 0.05] [--carriers <file>] [--exposure <file>] \
+  [--screen 0.1] [--max-axes 10] [--panel-size 16000] [--tested-only] [--all]
+#+end_src
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =-p=, =--popmap= | | 2-col =individual\tgroup= or 3-col =individual\tgroup\tstratum= |
+| =--strata= | | Optional separate 2-col =individual\tstratum= TSV |
+| =-d=, =--min-depth= | 1 | Depth at or above which an individual counts in =n_tested= and ={G}_Present=; the model uses the depth itself |
+| =-q=, =--threshold= | 0.05 | Level for the Bonferroni-corrected p-value (=Signif=) and for the BH q-value (rows written) |
+| =--carriers= | | Write the probability that each individual carries each reported marker |
+| =--exposure= | | Write the size factor and the axes of each individual |
+| =--screen= | 0.1 | Fit only markers for which a plain test gives a lower p-value. The others count as tested, with a p-value of 1; use 1 to fit all |
+| =--max-axes= | 10 | Most axes of exposure to learn; 0 uses size factors alone |
+| =--panel-size= | 16000 | Most markers from which the exposure is learned |
+| =--tested-only= | false | Leave out the individuals of neither group |
+| =--all= | false | Write every fitted marker |
+
+The command first learns the /exposure/ from markers that nearly every
+individual shows: a size factor for each individual, and axes along which the
+libraries differ. It needs no names of libraries and no fragment lengths. The
+expected depth of marker \(m\) in a carrier \(i\) is
+
+\[ \log \mu_{im} = \log s_i + a_m + v_i \cdot w_m \]
+
+with the size factor \(s_i\), the depth \(a_m\) and the loads \(w_m\) of the marker,
+and the place \(v_i\) of the individual on the axes. Reads of carriers follow a
+negative binomial distribution; the others show stray reads only. The likelihood
+of an individual sums over both cases, with the probability of carriage
+\(\operatorname{logit} p_i = \alpha_{k(i)} + \beta g_i\) for its stratum \(k\) and
+group \(g\). It can have more than one peak, so Newton's method climbs it from
+several starts. The likelihood ratio (=LR=) of \(\beta \ne 0\) has one degree of
+freedom.
+
+Individuals of the table that are in neither group take part too, with \(g = 0\)
+and a frequency of carriage of their own. They add nothing to the difference
+between the groups, but they show what a library does to a marker. So leave
+individuals without a known group in the table, and give them a stratum when
+the others have one. =--tested-only= leaves them out.
+
+| Column | Meaning |
+|--------+---------|
+| ={G}_Present= | Individuals of the group with at least =--min-depth= reads |
+| ={G}_Carriers= | Expected number of carriers in the group |
+| =Unsure= | Sum of \(4 p_i (1 - p_i)\): 0 when the carriage of every individual is known, and 1 more for each individual at even odds |
+| =Depth= | Expected depth of a carrier with a size factor of 1 |
+| =Log_OR= | \(\beta\), the log odds ratio of carriage, positive for the first group |
+| =P=, =CorrectedP=, =Q= | p-value, Bonferroni-corrected, and BH q-value |
+| =Complete_LR=, =Complete_P= | Test against complete linkage, where all of one group and none of the other carry the marker. A low p-value speaks against it. All parameters lie at a bound there, so the p-value is conservative |
+
+The RAD reads of 169 brown trout from Iceland (PRJNA788782 and PRJNA996765) show
+the effect. Four of their libraries keep few fragments of 350 bases and more.
+
+| Comparison | Markers | =signif= | =carriage= |
+|------------+---------+--------+----------|
+| Males and females of four lakes, after Bonferroni correction | 432,469 | 113 | 260 |
+| - of these on the sex chromosome, of those placed | | 99 of 100 | 221 of 223 |
+| Females only, these four libraries against the others, \(p < 10^{-6}\) | | | |
+| - markers that every individual should have | 16,289 | 1,419 | 0 |
+| - a sample of other markers | 40,000 | 977 | 11 |
+
+The last row is not perfect. Among markers that are polymorphic and lost as well,
+about ten times as many p-values lie below \(10^{-4}\) as chance would give, so keep
+libraries and groups apart when you plan the sequencing.
+
+A marker that is polymorphic for other reasons than the library is tested like
+in any other test: differences in ancestry between the groups need =--strata=.
+The exposure comes from common markers, so a library that differs only in rare
+fragments is not seen.
+
 * assoc
 
 Population-structure-adjusted Rao efficient score test using leading sample
@@ -420,11 +500,11 @@ rsx mcp
 #+end_src
 
 Speaks newline-delimited JSON-RPC 2.0 on =stdin=/=stdout= (MCP =2025-11-25=)
-and exposes 17 tools (=rsx_version=, =rsx_inspect_popmap=,
+and exposes 18 tools (=rsx_version=, =rsx_inspect_popmap=,
 =rsx_inspect_markers_header=, =rsx_validate_profile=, =rsx_run_freq=,
 =rsx_run_depth=, =rsx_run_distrib=, =rsx_run_signif=, =rsx_run_triage=,
-=rsx_run_pca=, =rsx_run_dosage=, =rsx_run_cmh=, =rsx_run_assoc=,
-=rsx_run_sexcheck=, =rsx_run_windows=, =rsx_run_alleles=, =rsx_run_discover=),
+=rsx_run_pca=, =rsx_run_dosage=, =rsx_run_cmh=,
+=rsx_run_carriage=, =rsx_run_assoc=, =rsx_run_sexcheck=, =rsx_run_windows=, =rsx_run_alleles=, =rsx_run_discover=),
 documentation resources, and guided analysis prompts.
 
 #+begin_export rst
@@ -444,7 +524,7 @@ rsx cite --command windows --format bibtex
 
 | Flag | Default | Description |
 |------+---------+-------------|
-| =-c=, =--command= | =rsx= | Resolve citations for any of the 17 analysis commands (=process=, =signif=, =dosage=, =cmh=, =assoc=, =sexcheck=, =windows=, =alleles=, =discover=, ...) |
+| =-c=, =--command= | =rsx= | Resolve citations for any of the 18 analysis commands (=process=, =signif=, =dosage=, =cmh=, =carriage=, =assoc=, =sexcheck=, =windows=, =alleles=, =discover=, ...) |
 | =--test= | command default | Association test (=chisq=, =fisher=, =gtest=) |
 | =--correction= | command default | Multiple-testing correction (=bonferroni=, =fdr=, =none=) |
 | =--bayes= | false | Include Bayes-factor citation |

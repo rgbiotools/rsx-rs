@@ -606,6 +606,10 @@ pub fn for_methods(
             push_unique(&mut entries, &MANN_WHITNEY_PAPER);
             push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
         }
+        "carriage" => {
+            push_unique(&mut entries, &DEMPSTER_EM_PAPER);
+            push_unique(&mut entries, &BENJAMINI_HOCHBERG_PAPER);
+        }
         "cmh" => {
             push_unique(&mut entries, &COCHRAN_1954_PAPER);
             push_unique(&mut entries, &MANTEL_HAENSZEL_PAPER);
@@ -875,6 +879,11 @@ mod tests {
         assert!(cmh_keys.contains(&COCHRAN_1954_PAPER.key));
         assert!(cmh_keys.contains(&MANTEL_HAENSZEL_PAPER.key));
         assert!(cmh_keys.contains(&TARONE_HETEROGENEITY_PAPER.key));
+
+        let carriage = for_methods("carriage", None, None, false);
+        let carriage_keys: Vec<&str> = carriage.entries.iter().map(|e| e.key).collect();
+        assert!(carriage_keys.contains(&DEMPSTER_EM_PAPER.key));
+        assert!(carriage_keys.contains(&BENJAMINI_HOCHBERG_PAPER.key));
 
         let assoc = for_methods("assoc", None, None, false);
         let assoc_keys: Vec<&str> = assoc.entries.iter().map(|e| e.key).collect();
