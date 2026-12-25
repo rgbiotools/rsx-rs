@@ -73,7 +73,8 @@ def table_columns(df: Any) -> NWDataFrame:
     dropped. An index with a name is data and gives the first columns, one for each named level,
     so that `df.set_index("id")` is the same table as `df`. An index with the name of a column
     repeats that column and is dropped. This also holds for the columns that an index has become
-    in a pyarrow table, or in another frame made from one.
+    in a pyarrow table. Other frames do not record which columns were an index, so there only
+    the row labels are known, by the name that pyarrow gives them.
     """
     native = nw.to_native(df, pass_through=True)
     named: list[str] = []
