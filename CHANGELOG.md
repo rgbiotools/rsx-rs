@@ -4,6 +4,20 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Added
+- `signif`, `distrib` and `triage` tell when a study could not have found anything. The new
+  field `smallest_p` at the end of the `#source` line is the p-value of a perfect marker, in every
+  individual of one group and in none of the other. When it does not pass the corrected limit,
+  a warning says how many markers were tested, which p-value a perfect marker reaches, and how
+  many individuals of each group it needs. With 11 and 9 individuals and 311,313 markers no
+  marker can pass with the default test, so zero hits say nothing about the species. The column
+  names and the rows of the results do not change.
+- `rsxcore::smallest_p`: the smallest p-value of each test for two group sizes, the number of
+  tests among which it passes Bonferroni, the individuals needed for a number of markers, and
+  the number of perfect markers that the false discovery rate needs.
+- The FAQ answers "I found no marker. Does my species have no sex chromosome?" with a table of
+  the animals needed.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

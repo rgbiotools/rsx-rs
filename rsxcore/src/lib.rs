@@ -40,6 +40,7 @@ pub mod ozaki_exact;
 pub mod ozaki_ii;
 pub mod popmap;
 pub mod run_profile;
+pub mod smallest_p;
 pub mod source;
 pub mod stats;
 pub mod status;
