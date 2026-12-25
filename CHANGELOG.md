@@ -4,6 +4,23 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Manual page on the statistics** (`docs/orgmode/explanation/statistics.org`): for the
+  tests of one marker and of several populations, the corrections for many tests, the Bayes
+  factor, the directional posterior and the EM of `sexcheck`, it has the question, the
+  mathematics, the steps, an example to redo by hand, and the cases in which the method must
+  not be used. `rsxcore/tests/test_statistics_page.rs` works out every example and compares
+  it with the library and with the page.
+- **When a GPU helps** (`docs/orgmode/explanation/benchmarks.org`): measurements of an A100 and
+  an RTX 5070 with the time of each copy and of the calculation, next to the CPU of this
+  version. The raw files are in `benchmarks/results`, and `benchmarks/plot_cuda_benchmarks.py`
+  draws the figures from them. The older A100 file and its figures are gone.
+
+### Fixed
+- The manual named columns of `sexcheck` that the command does not write, said that the CUDA
+  backend computes the chi-squared test only, and said that `cmh` applies the correction of
+  Tarone. The command computes the plain Breslow-Day sum.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

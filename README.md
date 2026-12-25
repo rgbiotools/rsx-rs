@@ -296,7 +296,7 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `cmh` | TSV | Population-stratified Cochran–Mantel–Haenszel test across strata (`popmap` 3rd column): `CMH_Stat`, `P`, `CorrectedP`, `Common_OR`, `BD_Stat`, `BD_P`, `Heterogeneous`. |
 | `carriage` | TSV | Association with who *carries* a marker, for libraries that differ in depth or lose fragments: `{G}_Present`, `{G}_Carriers`, `Unsure`, `Depth`, `Log_OR`, `LR`, `P`, `CorrectedP`, `Q`, `Signif`, `Complete_LR`, `Complete_P`. |
 | `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `Score`, `Score_Stat`, `P`, `CorrectedP`, `Naive_P`, `Effect_Direction`. |
-| `sexcheck` | TSV | 3-component Directional Empirical Bayes EM (`XY` / `ZW` / `ESD` / `undetermined`) with per-individual `Post_Group1`, `Post_Group2`, `Inferred_Group`, `Concordant`, `Swap_Flag`. |
+| `sexcheck` | TSV | 3-component Directional Empirical Bayes EM (`XY` / `ZW` / `undifferentiated` / `bidirectional_sex_linked`), then for each individual `Reported_Group`, `Inferred_Group`, `Status`, `{G}_Markers_Present`, `LogLR_{G1}_vs_{G2}`, `Posterior_{G1}`. |
 | `windows` | TSV | `O(M)` sliding-window genomic SDR scanner over `map.tsv`: `ACAT_P`, `Fisher_P`, `CorrectedP`, `Kadane_Score`, `Signif`, and contig Kadane SDR peak spans. |
 | `alleles` | TSV | Exact Hamming-1 pigeonhole gametolog SNP clustering (`Shared_Seq`, `Alt_Seq`, `SNP_Pos`, `Ref_Base`, `Alt_Base`, `Hemi_Group`, `Allele_Class`). |
 | `discover` | TSV | Unsupervised popmap-free parallel bitset LD sex-cluster discovery (`Individual`, `PC1_Score`, `Cluster_Call`, `Cluster_Confidence`, optional `--markers-out`). |

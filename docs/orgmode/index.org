@@ -54,6 +54,12 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
 
       Streaming kernels, evidence layer, and how bindings sit on the C API.
 
+   .. grid-item-card:: The statistics
+      :link: explanation/statistics
+      :link-type: doc
+
+      Where each number comes from, with examples to redo by hand, and when not to trust it.
+
    .. grid-item-card:: MCP Server
       :link: howto/mcp
       :link-type: doc
@@ -144,6 +150,7 @@ rsx triage -t markers.tsv -p popmap.tsv -o triage.tsv -d 10 -G M,F
 
    news
    stats
+   explanation/statistics
    explanation/architecture
    explanation/benchmarks
    explanation/perf-audit-cachegrind

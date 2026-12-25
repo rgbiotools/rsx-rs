@@ -68,7 +68,8 @@ testing universe. Empty cells have zero multiplicity and cannot be significant.
 
 * signif
 
-Extract markers significantly associated with a group.
+Extract markers significantly associated with a group. The three tests, the corrections
+and the Bayesian columns are explained in :doc:`../explanation/statistics`.
 
 #+begin_src bash
 rsx signif -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0.05] \
@@ -99,8 +100,9 @@ Bonferroni/none for FASTA).
 group as the enriched sex-linked group. FASTA output with =-a= emits marker
 sequences and does not include table-only Bayesian columns.
 
-The CUDA backend is available in builds made with =--features cuda= and is
-restricted to =--test chisq=. It sends two =u32= counts per marker to the
+The CUDA backend is available in builds made with =--features cuda= and computes all
+three tests. For one run it is slower than the CPU; see "When a GPU helps" in
+:doc:`../explanation/benchmarks`. It sends two =u32= counts per marker to the
 device and returns one =f64= p-value (8 bytes in each direction per marker).
 Backend selection never falls back silently. The host holds the count and
 p-value vectors (16 bytes per marker); FDR additionally holds the q-value
@@ -298,7 +300,8 @@ Classifies hits as =X_like_g1_2x=, =X_like_g2_2x=, or =dosage_biased=.
 * cmh
 
 Population-stratified Cochran–Mantel–Haenszel test with common odds ratio and
-Breslow–Day / Tarone homogeneity testing across subpopulations or batches.
+the Breslow–Day test of whether the odds ratio is the same in all subpopulations or
+batches. Both are explained in :doc:`../explanation/statistics`.
 
 #+begin_src bash
 rsx cmh -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <cmh.tsv> \
@@ -464,18 +467,32 @@ variance-inflation collinearity guard).
 
 * sexcheck
 
-Infer the sex-determination system (=XY=, =ZW=, or =undifferentiated=) via a
-3-component Directional Empirical Bayes EM model and flag mislabelled or
-sex-reversed individuals via per-sample log-likelihood ratios (LLR).
+Infer the sex-determination system (=XY=, =ZW=, =undifferentiated=, or
+=bidirectional_sex_linked=) via a 3-component Directional Empirical Bayes EM model and
+flag mislabelled or sex-reversed individuals via per-sample log-likelihood ratios. Where
+the numbers come from, and when not to trust them, is in
+:doc:`../explanation/statistics`.
 
 #+begin_src bash
 rsx sexcheck -t <table.tsv> -p <popmap.tsv> -o <sexcheck.tsv> [-d 1] [-G M,F] \
   [--posterior-threshold 0.9] [--linked-probability 0.9] [--min-informative 3]
 #+end_src
 
-Prints the inferred system summary to =stderr= and writes per-individual
-=Reported_Group=, =Inferred_Group=, =LLR_Group1_vs_Group2=, =N_G1_Hits=,
-=N_G2_Hits=, and =Flag= (=OK= / =SWAP_OR_SEX_REVERSAL= / =AMBIGUOUS=) to TSV.
+Prints the inferred system to =stderr=. The first line of the TSV has it too, with
+=pi_g1= and =pi_g2=, the shares of markers that follow the first and the second group,
+and the numbers of markers counted for each. Then follows one row for each individual:
+
+| Column | Meaning |
+|--------+---------|
+| =Reported_Group= | Group in the popmap, or =unassigned= |
+| =Inferred_Group= | Group by the counted markers, =ambiguous=, or =undetermined= when there are fewer than =--min-informative= |
+| =Status= | =concordant=, =discordant_swap=, =ambiguous=, =undetermined= or =unassigned= |
+| ={G}_Markers_Present= | Counted markers of each group that the individual carries |
+| =LogLR_{G1}_vs_{G2}= | Log-likelihood ratio of the first group against the second |
+| =Posterior_{G1}= | Probability of the first group |
+
+With group names other than those of males and females, the system is
+=<group>-heterogametic=.
 
 * windows
 
