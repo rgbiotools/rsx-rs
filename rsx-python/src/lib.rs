@@ -128,8 +128,8 @@ fn process(
     min_depth: u16,
     kmer_dedup: Option<usize>,
 ) -> PyResult<()> {
-    Python::with_gil(|py| {
-        py.allow_threads(|| {
+    Python::attach(|py| {
+        py.detach(|| {
             rsx_core::commands::process::run(&rsx_core::commands::process::ProcessParams {
                 input_dir_path: input_dir.to_string(),
                 output_file_path: output_file.to_string(),
@@ -262,8 +262,8 @@ fn signif(
         .map_err(PyrsxError::new_err)?;
     let tm = rsx_core::test_method::TestMethod::parse_str(test).map_err(PyrsxError::new_err)?;
 
-    Python::with_gil(|py| {
-        py.allow_threads(|| {
+    Python::attach(|py| {
+        py.detach(|| {
             rsx_core::commands::signif::run(&rsx_core::commands::signif::SignifParams {
                 markers_table_path: table_path.to_string(),
                 popmap_file_path: popmap_path.to_string(),
@@ -429,8 +429,8 @@ fn merge(
     buffer_size: usize,
     output_parquet: bool,
 ) -> PyResult<()> {
-    Python::with_gil(|py| {
-        py.allow_threads(|| {
+    Python::attach(|py| {
+        py.detach(|| {
             rsx_core::commands::merge::run(&rsx_core::commands::merge::MergeParams {
                 input_files,
                 output_file_path: output_file.to_string(),
@@ -450,8 +450,8 @@ fn pca(
     min_depth: u16,
     n_components: Option<usize>,
 ) -> PyResult<()> {
-    Python::with_gil(|py| {
-        py.allow_threads(|| {
+    Python::attach(|py| {
+        py.detach(|| {
             rsx_core::commands::pca::run(&rsx_core::commands::pca::PcaParams {
                 markers_table_path: table_path.to_string(),
                 output_dir: output_dir.to_string(),
@@ -584,7 +584,7 @@ fn scalar_to_string(array: &dyn arrow::array::Array, row: usize) -> String {
 /// See `_read_core_tsv` in `python/pyrsx/api/markers.py` for the matching
 /// pure-Python helper used by the path-backed high-level `MarkerTable`
 /// methods, and `_adapters.py` for the to/from narwhals conversions.
-fn read_tsv_to_pyarrow_table(py: Python<'_>, path: &str) -> PyResult<PyObject> {
+fn read_tsv_to_pyarrow_table(py: Python<'_>, path: &str) -> PyResult<Py<PyAny>> {
     use std::io::BufRead;
 
     let file = std::fs::File::open(path)
@@ -631,7 +631,7 @@ fn read_tsv_to_pyarrow_table(py: Python<'_>, path: &str) -> PyResult<PyObject> {
 
 /// Build a `pyarrow.Table` from RecordBatches via Arrow IPC. Pure RAM,
 /// never touches disk.
-fn batches_to_pyarrow_table(py: Python<'_>, batches: &[RecordBatch]) -> PyResult<PyObject> {
+fn batches_to_pyarrow_table(py: Python<'_>, batches: &[RecordBatch]) -> PyResult<Py<PyAny>> {
     if batches.is_empty() {
         let pyarrow = py.import("pyarrow")?;
         let empty = pyo3::types::PyDict::new(py);
@@ -661,7 +661,7 @@ fn batches_to_ipc_bytes(batches: &[&RecordBatch]) -> PyResult<Vec<u8>> {
     Ok(buf)
 }
 
-fn ipc_bytes_to_pyarrow_table(py: Python<'_>, bytes: &[u8]) -> PyResult<PyObject> {
+fn ipc_bytes_to_pyarrow_table(py: Python<'_>, bytes: &[u8]) -> PyResult<Py<PyAny>> {
     let pyarrow = py.import("pyarrow")?;
     if bytes.is_empty() {
         let empty = pyo3::types::PyDict::new(py);
@@ -708,7 +708,7 @@ fn triage_to_arrow(
     posterior_null_probability: Option<f64>,
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let params = rsx_core::commands::triage::TriageParams {
         markers_table_path: table_path.to_string(),
         popmap_file_path: popmap_path.to_string(),
@@ -763,7 +763,7 @@ fn pca_to_arrow(
     table_path: &str,
     min_depth: u16,
     n_components: Option<usize>,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let params = rsx_core::commands::pca::PcaParams {
         markers_table_path: table_path.to_string(),
         output_dir: String::new(),
@@ -841,7 +841,7 @@ fn triage_to_arrow_from_arrow(
     posterior_null_probability: Option<f64>,
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
     let source = MarkerTableSource::from_arrow_ipc(
         markers_ipc,
@@ -906,7 +906,7 @@ fn pca_to_arrow_from_arrow(
     markers_ipc: &[u8],
     min_depth: u16,
     n_components: Option<usize>,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let source = MarkerTableSource::from_arrow_ipc(markers_ipc, None, min_depth, cmd_overhead::PCA)
         .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
 
@@ -945,7 +945,7 @@ fn pca_to_arrow_from_arrow(
 /// path-backed `MarkerTable`).
 #[pyfunction]
 #[pyo3(signature = (markers_ipc, min_depth=1))]
-fn freq_from_arrow(py: Python<'_>, markers_ipc: &[u8], min_depth: u16) -> PyResult<PyObject> {
+fn freq_from_arrow(py: Python<'_>, markers_ipc: &[u8], min_depth: u16) -> PyResult<Py<PyAny>> {
     let source =
         MarkerTableSource::from_arrow_ipc(markers_ipc, None, min_depth, cmd_overhead::FREQ)
             .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
@@ -960,7 +960,7 @@ fn freq_from_arrow(py: Python<'_>, markers_ipc: &[u8], min_depth: u16) -> PyResu
         min_depth,
     };
 
-    py.allow_threads(|| {
+    py.detach(|| {
         rsx_core::commands::freq::run_with_source(&source, &params)
             .map_err(|e| PyrsxError::new_err(e.to_string()))
     })?;
@@ -980,7 +980,7 @@ fn depth_from_arrow(
     markers_ipc: &[u8],
     popmap_ipc: &[u8],
     min_frequency: f32,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
     // depth reads `individual_depths`; min_depth=1 matches the file-based
     // behaviour where the parser stores raw depths and the command does
@@ -1003,7 +1003,7 @@ fn depth_from_arrow(
         // RAM (or is paged via Parquet, which is roughly the same cost).
         streaming: false,
     };
-    py.allow_threads(|| {
+    py.detach(|| {
         rsx_core::commands::depth::run_with_source(&source, &popmap, &params)
             .map_err(|e| PyrsxError::new_err(e.to_string()))
     })?;
@@ -1043,7 +1043,7 @@ fn distrib_from_arrow(
     posterior_null_probability: Option<f64>,
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
     let source = MarkerTableSource::from_arrow_ipc(
         markers_ipc,
@@ -1103,7 +1103,7 @@ fn distrib_from_arrow(
         group1: group1.to_string(),
         group2: group2.to_string(),
     };
-    py.allow_threads(|| {
+    py.detach(|| {
         rsx_core::commands::distrib::run_with_source(&source, &popmap, &params)
             .map_err(|e| PyrsxError::new_err(e.to_string()))
     })?;
@@ -1144,7 +1144,7 @@ fn signif_from_arrow(
     posterior_null_probability: Option<f64>,
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
     let source = MarkerTableSource::from_arrow_ipc(
         markers_ipc,
@@ -1205,7 +1205,7 @@ fn signif_from_arrow(
         group1: group1.to_string(),
         group2: group2.to_string(),
     };
-    py.allow_threads(|| {
+    py.detach(|| {
         rsx_core::commands::signif::run_with_source(&source, &popmap, &params)
             .map_err(|e| PyrsxError::new_err(e.to_string()))
     })?;
@@ -1217,7 +1217,8 @@ fn signif_from_arrow(
 // PyO3 module registration
 // --------------------------------------------------------------------------- //
 
-#[pymodule]
+// The bindings are not tested without the GIL, so a free-threaded interpreter turns it on.
+#[pymodule(gil_used = true)]
 fn pyrsx(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(process, m)?)?;
     m.add_function(wrap_pyfunction!(distrib, m)?)?;
