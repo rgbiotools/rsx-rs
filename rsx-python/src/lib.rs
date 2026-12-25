@@ -46,7 +46,7 @@ use pyo3::prelude::*;
 // Registered in the module below so Python users see pyrsx.PyrsxError.
 pyo3::create_exception!(pyrsx, PyrsxError, PyRuntimeError);
 use rsx_core::popmap::Popmap;
-use rsx_core::source::MarkerTableSource;
+use rsx_core::source::{MarkerTableSource, text_column};
 use tempfile::NamedTempFile;
 
 /// One posterior prevalence prior as it crosses the Python boundary.
@@ -497,16 +497,20 @@ fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<(Popmap, NamedTempFile)> {
         .map_err(|e| PyrsxError::new_err(format!("create popmap tsv: {e}")))?;
     let mut w = std::io::BufWriter::new(file);
 
+    let mut first_row = 0;
     for batch in reader {
         let batch = batch.map_err(|e| PyrsxError::new_err(format!("popmap batch: {e}")))?;
-        let ind = batch.column(0);
-        let grp = batch.column(1);
-        for row in 0..batch.num_rows() {
-            let i = scalar_to_string(ind.as_ref(), row);
-            let g = scalar_to_string(grp.as_ref(), row);
-            writeln!(w, "{i}\t{g}")
+        let text = |index: usize| {
+            text_column(schema.field(index).name(), batch.column(index), first_row)
+                .map_err(|e| PyrsxError::new_err(format!("popmap: {e}")))
+        };
+        // A missing name is written as an empty one
+        for (individual, group) in text(0)?.iter().zip(text(1)?.iter()) {
+            let (individual, group) = (individual.unwrap_or(""), group.unwrap_or(""));
+            writeln!(w, "{individual}\t{group}")
                 .map_err(|e| PyrsxError::new_err(format!("write popmap row: {e}")))?;
         }
+        first_row += batch.num_rows();
     }
     w.flush()
         .map_err(|e| PyrsxError::new_err(format!("flush popmap tsv: {e}")))?;
@@ -515,30 +519,6 @@ fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<(Popmap, NamedTempFile)> {
     let popmap = Popmap::from_file(tmp.path())
         .map_err(|e| PyrsxError::new_err(format!("read popmap: {e}")))?;
     Ok((popmap, tmp))
-}
-
-/// A cell of a string or integer column as text. Nulls and other types give an empty string.
-fn scalar_to_string(array: &dyn arrow::array::Array, row: usize) -> String {
-    use arrow::array::AsArray;
-    use arrow::datatypes::{Int32Type, Int64Type, UInt32Type, UInt64Type};
-
-    if array.is_null(row) {
-        String::new()
-    } else if let Some(values) = array.as_string_opt::<i32>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_string_opt::<i64>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_primitive_opt::<Int32Type>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_primitive_opt::<Int64Type>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_primitive_opt::<UInt32Type>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_primitive_opt::<UInt64Type>() {
-        values.value(row).to_string()
-    } else {
-        String::new()
-    }
 }
 
 /// Read an output TSV produced by a low-level rsx command and return it

@@ -254,118 +254,125 @@ fn arrow_columnar_freq_matches_marker_stream_and_is_faster() {
     );
 }
 
-/// Text and depth of a cell of each type: nulls, negative, broken and too large values, and
-/// types that hold neither.
+/// Text and depth of the cells of each type: nulls, negative, broken and too large values. An
+/// expected error is the first row with a value that cannot be kept.
 #[test]
 fn cells_of_every_type_are_read_as_text_and_depth() {
-    use arrow::array::*;
-    use std::sync::Arc;
+    use arrow::array::{Float32Array, LargeStringArray, UInt8Array};
 
-    let check = |column: ArrayRef, expected: &[(&str, u16)]| {
-        let kind = column.data_type().clone();
+    let check = |column: ArrayRef, texts: Result<&[&str], usize>, depths: Result<&[u16], usize>| {
+        let kind = column.data_type();
         let sequence: ArrayRef = Arc::new(StringArray::from(vec!["ACGT"; column.len()]));
-        let batch = RecordBatch::try_from_iter_with_nullable([
-            ("id", Arc::clone(&column), true),
-            ("sequence", sequence, false),
-            ("ind", column, true),
-        ])
-        .unwrap();
-        let source = ArrowMarkerSource::from_batches(vec![batch], None, 1).unwrap();
-        let mut cells = Vec::new();
-        source
-            .for_each(|marker| cells.push((marker.id.clone(), marker.individual_depths[0])))
-            .unwrap();
-        let expected: Vec<(String, u16)> = expected
-            .iter()
-            .map(|&(text, depth)| (text.to_owned(), depth))
-            .collect();
-        assert_eq!(cells, expected, "{kind}");
-
-        let present = expected.iter().filter(|cell| cell.1 >= 1).count() as u32;
-        let frequency = source.freq_histogram_columnar(1).unwrap().unwrap();
-        assert_eq!(
-            frequency,
-            [expected.len() as u32 - present, present],
-            "{kind}"
-        );
+        match (cells(&column, &sequence, &sequence), texts) {
+            (Ok(read), Ok(texts)) => {
+                let read: Vec<&str> = read.iter().map(|cell| cell.0.as_str()).collect();
+                assert_eq!(read, texts, "{kind}");
+            }
+            (Err(error), Err(row)) => {
+                assert!(
+                    error.contains(&format!("column \"id\", row {row} ")),
+                    "{error}"
+                );
+            }
+            (read, _) => panic!("{kind} as text: {read:?}"),
+        }
+        match (cells(&sequence, &sequence, &column), depths) {
+            (Ok(read), Ok(depths)) => {
+                let read: Vec<u16> = read.iter().map(|cell| cell.2).collect();
+                assert_eq!(read, depths, "{kind}");
+            }
+            (Err(error), Err(row)) => {
+                assert!(
+                    error.contains(&format!("column \"ind\", row {row} ")),
+                    "{error}"
+                );
+            }
+            (read, _) => panic!("{kind} as depth: {read:?}"),
+        }
     };
 
     check(
         Arc::new(Int8Array::from(vec![None, Some(-3), Some(7), Some(127)])),
-        &[("", 0), ("-3", 0), ("7", 7), ("127", 127)],
+        Ok(&["", "-3", "7", "127"]),
+        Err(1),
     );
     check(
-        Arc::new(Int16Array::from(vec![None, Some(-3), Some(i16::MAX)])),
-        &[("", 0), ("-3", 0), ("32767", 32767)],
+        Arc::new(Int16Array::from(vec![None, Some(i16::MAX), Some(-3)])),
+        Ok(&["", "32767", "-3"]),
+        Err(2),
     );
     check(
         Arc::new(Int32Array::from(vec![None, Some(i32::MIN), Some(70_000)])),
-        &[("", 0), ("-2147483648", 0), ("70000", u16::MAX)],
+        Ok(&["", "-2147483648", "70000"]),
+        Err(1),
     );
     check(
-        Arc::new(Int64Array::from(vec![None, Some(-3), Some(i64::MAX)])),
-        &[("", 0), ("-3", 0), ("9223372036854775807", u16::MAX)],
+        Arc::new(Int64Array::from(vec![None, Some(65_535), Some(i64::MAX)])),
+        Ok(&["", "65535", "9223372036854775807"]),
+        Err(2),
     );
     check(
         Arc::new(UInt8Array::from(vec![None, Some(0), Some(255)])),
-        &[("", 0), ("0", 0), ("255", 255)],
+        Ok(&["", "0", "255"]),
+        Ok(&[0, 0, 255]),
     );
     check(
         Arc::new(UInt16Array::from(vec![None, Some(0), Some(u16::MAX)])),
-        &[("", 0), ("0", 0), ("65535", u16::MAX)],
+        Ok(&["", "0", "65535"]),
+        Ok(&[0, 0, u16::MAX]),
     );
     check(
         Arc::new(UInt32Array::from(vec![None, Some(9), Some(70_000)])),
-        &[("", 0), ("9", 9), ("70000", u16::MAX)],
+        Ok(&["", "9", "70000"]),
+        Err(2),
     );
     check(
         Arc::new(UInt64Array::from(vec![None, Some(9), Some(u64::MAX)])),
-        &[("", 0), ("9", 9), ("18446744073709551615", u16::MAX)],
+        Ok(&["", "9", "18446744073709551615"]),
+        Err(2),
     );
-    let floats = [
-        ("", 0),
-        ("-3", 0),
-        ("0", 0),
-        ("7", 7),
-        ("65535", u16::MAX),
-        ("1000000000", u16::MAX),
-        ("", 0),
-        ("", 0),
-    ];
     check(
         Arc::new(Float32Array::from(vec![
             None,
-            Some(-3.0),
-            Some(0.4),
-            Some(6.5),
-            Some(65_534.7),
-            Some(1e9),
+            Some(-0.0),
             Some(f32::NAN),
-            Some(f32::INFINITY),
+            Some(65_535.0),
+            Some(-3.0),
+            Some(1e9),
+            Some(0.4),
         ])),
-        &floats,
+        Err(6),
+        Err(4),
     );
     check(
         Arc::new(Float64Array::from(vec![
             None,
-            Some(-3.0),
-            Some(0.4),
-            Some(6.5),
-            Some(65_534.7),
-            Some(1e9),
+            Some(-0.0),
             Some(f64::NAN),
+            Some(65_534.7),
+            Some(6.5),
             Some(f64::INFINITY),
         ])),
-        &floats,
+        Err(3),
+        Err(3),
+    );
+    check(
+        Arc::new(Float64Array::from(vec![
+            None,
+            Some(-0.0),
+            Some(f64::NAN),
+            Some(65_535.0),
+        ])),
+        Ok(&["", "0", "", "65535"]),
+        Ok(&[0, 0, 0, u16::MAX]),
     );
     let texts = vec![None, Some("7"), Some(" 12 "), Some("x"), Some("70000")];
-    let read = [("", 0), ("7", 7), (" 12 ", 12), ("x", 0), ("70000", 65535)];
-    check(Arc::new(StringArray::from(texts.clone())), &read);
-    check(Arc::new(LargeStringArray::from(texts)), &read);
-    check(
-        Arc::new(BooleanArray::from(vec![None, Some(true)])),
-        &[("", 0), ("", 0)],
+    let (text, depth) = (
+        Ok(&["", "7", " 12 ", "x", "70000"][..]),
+        Ok(&[0, 7, 12, 0, 65535][..]),
     );
+    check(Arc::new(StringArray::from(texts.clone())), text, depth);
+    check(Arc::new(LargeStringArray::from(texts)), text, depth);
 }
 
 /// Id, sequence and depth of each marker of a table with one individual, `ind`. The table in
@@ -382,8 +389,9 @@ fn cells(
     ])
     .unwrap();
     // The second batch shows that rows are counted over the whole table
+    let rest = batch.num_rows() - 2;
     let source =
-        ArrowMarkerSource::from_batches(vec![batch.slice(0, 2), batch.slice(2, 2)], None, 1)
+        ArrowMarkerSource::from_batches(vec![batch.slice(0, 2), batch.slice(2, rest)], None, 1)
             .map_err(|error| error.to_string())?;
     let mut in_memory = Vec::new();
     source

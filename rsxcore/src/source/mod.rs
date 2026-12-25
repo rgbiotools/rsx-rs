@@ -18,6 +18,8 @@ use crate::marker::Marker;
 #[cfg(feature = "arrow-input")]
 pub mod arrow_source;
 #[cfg(feature = "arrow-input")]
+mod columns;
+#[cfg(feature = "arrow-input")]
 pub mod estimator;
 #[cfg(feature = "arrow-input")]
 pub mod parquet_source;
@@ -28,6 +30,9 @@ mod tests;
 /// In-memory Arrow marker source.
 #[cfg(feature = "arrow-input")]
 pub use arrow_source::ArrowMarkerSource;
+/// Text of an Arrow column of any string, number or dictionary type.
+#[cfg(feature = "arrow-input")]
+pub use columns::text_column;
 /// Working-set estimate and the Arrow or Parquet source selected from it.
 #[cfg(feature = "arrow-input")]
 pub use estimator::{

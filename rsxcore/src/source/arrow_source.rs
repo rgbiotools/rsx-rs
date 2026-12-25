@@ -9,16 +9,11 @@
 //! produces so the existing command logic does not have to care which
 //! source it received.
 
-use std::borrow::Cow;
 use std::io;
 use std::sync::Arc;
 
-use arrow::array::{
-    Array, ArrowPrimitiveType, AsArray, Float32Array, Float64Array, GenericStringArray, Int8Array,
-    Int16Array, Int32Array, Int64Array, LargeStringArray, OffsetSizeTrait, PrimitiveArray,
-    StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
-};
-use arrow::datatypes::SchemaRef;
+use arrow::array::{Array, ArrayRef, AsArray, StringViewArray};
+use arrow::datatypes::{DataType, Field, Schema, SchemaRef, UInt16Type};
 use arrow::record_batch::RecordBatch;
 
 use crate::io::table_io::TableHeader;
@@ -26,6 +21,7 @@ use crate::marker::Marker;
 use crate::popmap::Popmap;
 
 use super::MarkerStream;
+use super::columns::{depth_column, text_column};
 
 /// In-memory Arrow source. Holds Arc'd RecordBatches so cloning is cheap
 /// (parallel iteration shares the underlying buffers).
@@ -33,12 +29,18 @@ pub struct ArrowMarkerSource {
     header: TableHeader,
     groups: Vec<String>,
     min_depth: u16,
+    /// Id and sequence as string views, and each depth column as `UInt16` without nulls
     batches: Arc<[RecordBatch]>,
 }
 
 impl ArrowMarkerSource {
     /// Build a source from already-decoded RecordBatches.
     /// All batches must share the same schema (id, sequence, ind1, …, indN).
+    ///
+    /// Ids and sequences are strings, numbers or dictionaries of them. Depths are whole numbers
+    /// from 0 to 65535 of an integer or floating-point type, or strings of digits. A null is empty
+    /// text or a depth of 0. An error names the column of any other type, and the column and row
+    /// of a number that is not a depth.
     pub fn from_batches(
         batches: Vec<RecordBatch>,
         popmap: Option<&Popmap>,
@@ -80,11 +82,21 @@ impl ArrowMarkerSource {
             Vec::new()
         };
 
+        let mut first_row = 0;
+        let batches: Result<Vec<RecordBatch>, ArrowSourceError> = batches
+            .into_iter()
+            .map(|batch| {
+                let converted = convert(&batch, first_row);
+                first_row += batch.num_rows();
+                converted
+            })
+            .collect();
+
         Ok(Self {
             header,
             groups,
             min_depth,
-            batches: batches.into(),
+            batches: batches?.into(),
         })
     }
 
@@ -114,7 +126,8 @@ impl ArrowMarkerSource {
         self.header.n_individuals
     }
 
-    /// Borrow the underlying batches (e.g. for re-spilling to Parquet).
+    /// Borrow the converted batches (e.g. for spilling to Parquet): id and sequence as string
+    /// views, and depths as `UInt16` without nulls.
     pub fn batches(&self) -> &[RecordBatch] {
         &self.batches
     }
@@ -132,19 +145,17 @@ impl ArrowMarkerSource {
     {
         let mut marker = Marker::new(n_individuals);
         for batch in batches {
-            let cols: Vec<Column> = batch
-                .columns()
-                .iter()
-                .map(|c| Column::new(c.as_ref()))
-                .collect();
+            let ids = batch.column(0).as_string_view();
+            let sequences = batch.column(1).as_string_view();
+            let depths = depth_values(batch);
 
             for row in 0..batch.num_rows() {
                 marker.reset(false);
-                marker.id.push_str(&cols[0].text(row));
-                marker.sequence.push_str(&cols[1].text(row));
+                marker.id.push_str(text(ids, row));
+                marker.sequence.push_str(text(sequences, row));
 
-                for ind_idx in 0..n_individuals as usize {
-                    let depth = cols[ind_idx + 2].depth(row);
+                for (ind_idx, column) in depths.iter().enumerate() {
+                    let depth = column[row];
                     marker.individual_depths[ind_idx] = depth;
                     if depth >= min_depth {
                         marker.presence.set(ind_idx);
@@ -196,47 +207,15 @@ impl MarkerStream for ArrowMarkerSource {
         let n_ind = self.header.n_individuals as usize;
         let mut frequency = vec![0u32; n_ind + 1];
         for batch in self.batches.iter() {
-            let n_rows = batch.num_rows();
-            if n_rows == 0 {
-                continue;
+            // Walk each column contiguously and accumulate one presence count per row.
+            let mut row_counts = vec![0u16; batch.num_rows()];
+            for column in depth_values(batch) {
+                for (count, depth) in row_counts.iter_mut().zip(column) {
+                    *count += u16::from(*depth >= min_depth);
+                }
             }
-
-            let typed_depth_cols: Option<Vec<&UInt16Array>> = (0..n_ind)
-                .map(|i| {
-                    batch
-                        .column(i + 2)
-                        .as_any()
-                        .downcast_ref::<UInt16Array>()
-                        .filter(|column| column.null_count() == 0)
-                })
-                .collect();
-
-            if let Some(depth_cols) = typed_depth_cols {
-                // Canonical marker tables store u16 depths without nulls. Walk
-                // each Arrow value buffer contiguously and accumulate one
-                // presence count per row, avoiding a type dispatch per cell.
-                let mut row_counts = vec![0u16; n_rows];
-                for column in depth_cols {
-                    for (count, depth) in row_counts.iter_mut().zip(column.values().iter()) {
-                        *count += u16::from(*depth >= min_depth);
-                    }
-                }
-                for present in row_counts {
-                    frequency[present as usize] += 1;
-                }
-            } else {
-                // Mixed, nullable, and non-u16 inputs retain the saturating
-                // conversion contract shared with Marker materialisation.
-                let depth_cols: Vec<Column> = (0..n_ind)
-                    .map(|i| Column::new(batch.column(i + 2).as_ref()))
-                    .collect();
-                for row in 0..n_rows {
-                    let present = depth_cols
-                        .iter()
-                        .filter(|column| column.depth(row) >= min_depth)
-                        .count();
-                    frequency[present] += 1;
-                }
+            for present in row_counts {
+                frequency[present as usize] += 1;
             }
         }
         Some(Ok(frequency))
@@ -292,6 +271,42 @@ impl MarkerStream for ArrowMarkerSource {
     }
 }
 
+/// A batch with the types that the source reads. `first_row` is the number of rows before it.
+fn convert(batch: &RecordBatch, first_row: usize) -> Result<RecordBatch, ArrowSourceError> {
+    let schema = batch.schema();
+    let mut fields = Vec::with_capacity(batch.num_columns());
+    let mut columns: Vec<ArrayRef> = Vec::with_capacity(batch.num_columns());
+    for (index, (field, column)) in schema.fields().iter().zip(batch.columns()).enumerate() {
+        let name = field.name();
+        if index < 2 {
+            columns.push(Arc::new(text_column(name, column, first_row)?));
+            fields.push(Field::new(name, DataType::Utf8View, true));
+        } else {
+            columns.push(Arc::new(depth_column(name, column, first_row)?));
+            fields.push(Field::new(name, DataType::UInt16, false));
+        }
+    }
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
+        .map_err(|error| ArrowSourceError::Convert(error.to_string()))
+}
+
+/// Depths of each individual in a converted batch.
+fn depth_values(batch: &RecordBatch) -> Vec<&[u16]> {
+    let columns = batch.columns().iter().skip(2);
+    columns
+        .map(|column| &column.as_primitive::<UInt16Type>().values()[..])
+        .collect()
+}
+
+/// Text of a cell, which is empty for a null.
+fn text(values: &StringViewArray, row: usize) -> &str {
+    if values.is_null(row) {
+        ""
+    } else {
+        values.value(row)
+    }
+}
+
 /// Failure while reading an in-memory Arrow marker source.
 #[derive(Debug)]
 pub enum ArrowSourceError {
@@ -305,6 +320,40 @@ pub enum ArrowSourceError {
     TooManyIndividuals(usize),
     /// The Arrow IPC stream could not be decoded.
     IpcRead(String),
+    /// A column cannot be converted to the type that the source reads.
+    Convert(String),
+    /// A text column has a type that holds neither text nor numbers.
+    TextType {
+        /// Name of the column
+        column: String,
+        /// Its type
+        data_type: DataType,
+    },
+    /// A number in a text column has a fraction or is infinite.
+    TextValue {
+        /// Name of the column
+        column: String,
+        /// Row in the table, from 0
+        row: usize,
+        /// The number
+        value: String,
+    },
+    /// A depth column has a type that does not hold depths.
+    DepthType {
+        /// Name of the column
+        column: String,
+        /// Its type
+        data_type: DataType,
+    },
+    /// A number in a depth column is negative, above 65535 or not whole.
+    DepthValue {
+        /// Name of the column
+        column: String,
+        /// Row in the table, from 0
+        row: usize,
+        /// The number
+        value: String,
+    },
 }
 
 impl std::fmt::Display for ArrowSourceError {
@@ -324,125 +373,26 @@ impl std::fmt::Display for ArrowSourceError {
                 u16::MAX
             ),
             Self::IpcRead(s) => write!(f, "Arrow IPC read failed: {s}"),
+            Self::Convert(s) => write!(f, "Arrow column conversion failed: {s}"),
+            Self::TextType { column, data_type } => write!(
+                f,
+                "column \"{column}\" has the type {data_type}; text must be strings, whole numbers or categories of them"
+            ),
+            Self::TextValue { column, row, value } => write!(
+                f,
+                "column \"{column}\", row {row} (the first is 0): {value} is not a whole number; store it as a string to keep it as text"
+            ),
+            Self::DepthType { column, data_type } => write!(
+                f,
+                "column \"{column}\" has the type {data_type}; depths must be integers, whole floating-point numbers or strings of digits"
+            ),
+            Self::DepthValue { column, row, value } => write!(
+                f,
+                "column \"{column}\", row {row} (the first is 0): {value} is not a depth, which is a whole number from 0 to {}",
+                u16::MAX
+            ),
         }
     }
 }
 
 impl std::error::Error for ArrowSourceError {}
-
-/// A column with its type resolved, so that reading a cell needs no test of the type.
-enum Column<'a> {
-    Int8(&'a Int8Array),
-    Int16(&'a Int16Array),
-    Int32(&'a Int32Array),
-    Int64(&'a Int64Array),
-    UInt8(&'a UInt8Array),
-    UInt16(&'a UInt16Array),
-    UInt32(&'a UInt32Array),
-    UInt64(&'a UInt64Array),
-    Float32(&'a Float32Array),
-    Float64(&'a Float64Array),
-    Utf8(&'a StringArray),
-    LargeUtf8(&'a LargeStringArray),
-    /// Any other type, whose cells read as nulls.
-    Other,
-}
-
-impl<'a> Column<'a> {
-    fn new(array: &'a dyn Array) -> Self {
-        (array.as_primitive_opt().map(Self::Int8))
-            .or_else(|| array.as_primitive_opt().map(Self::Int16))
-            .or_else(|| array.as_primitive_opt().map(Self::Int32))
-            .or_else(|| array.as_primitive_opt().map(Self::Int64))
-            .or_else(|| array.as_primitive_opt().map(Self::UInt8))
-            .or_else(|| array.as_primitive_opt().map(Self::UInt16))
-            .or_else(|| array.as_primitive_opt().map(Self::UInt32))
-            .or_else(|| array.as_primitive_opt().map(Self::UInt64))
-            .or_else(|| array.as_primitive_opt().map(Self::Float32))
-            .or_else(|| array.as_primitive_opt().map(Self::Float64))
-            .or_else(|| array.as_string_opt().map(Self::Utf8))
-            .or_else(|| array.as_string_opt().map(Self::LargeUtf8))
-            .unwrap_or(Self::Other)
-    }
-
-    /// A cell as a depth.
-    ///
-    /// - Integers saturate at the bounds of `u16` (matches the TSV parser).
-    /// - Floats round and saturate; NaN and infinity count as 0.
-    /// - Strings parse as decimal; junk counts as 0.
-    /// - Nulls and cells of any other type count as 0.
-    fn depth(&self, row: usize) -> u16 {
-        let depth = match *self {
-            Self::Int8(values) => number(values, row).map(|v| saturated(v.into())),
-            Self::Int16(values) => number(values, row).map(|v| saturated(v.into())),
-            Self::Int32(values) => number(values, row).map(|v| saturated(v.into())),
-            Self::Int64(values) => number(values, row).map(saturated),
-            Self::UInt8(values) => number(values, row).map(u16::from),
-            Self::UInt16(values) => number(values, row),
-            Self::UInt32(values) => number(values, row).map(|v| saturated(v.into())),
-            Self::UInt64(values) => {
-                number(values, row).map(|v| u16::try_from(v).unwrap_or(u16::MAX))
-            }
-            Self::Float32(values) => number(values, row).map(|v| rounded(v.into())),
-            Self::Float64(values) => number(values, row).map(rounded),
-            Self::Utf8(values) => string(values, row).map(parsed),
-            Self::LargeUtf8(values) => string(values, row).map(parsed),
-            Self::Other => None,
-        };
-        depth.unwrap_or(0)
-    }
-
-    /// A cell as a TSV-safe string: floats without their fraction, and nothing for a null, for
-    /// a float that is not finite and for a cell of any other type.
-    fn text(&self, row: usize) -> Cow<'a, str> {
-        let text = match *self {
-            Self::Int8(values) => number(values, row).map(|v| v.to_string()),
-            Self::Int16(values) => number(values, row).map(|v| v.to_string()),
-            Self::Int32(values) => number(values, row).map(|v| v.to_string()),
-            Self::Int64(values) => number(values, row).map(|v| v.to_string()),
-            Self::UInt8(values) => number(values, row).map(|v| v.to_string()),
-            Self::UInt16(values) => number(values, row).map(|v| v.to_string()),
-            Self::UInt32(values) => number(values, row).map(|v| v.to_string()),
-            Self::UInt64(values) => number(values, row).map(|v| v.to_string()),
-            Self::Float32(values) => number(values, row).and_then(|v| whole(v.into())),
-            Self::Float64(values) => number(values, row).and_then(whole),
-            Self::Utf8(values) => return string(values, row).unwrap_or("").into(),
-            Self::LargeUtf8(values) => return string(values, row).unwrap_or("").into(),
-            Self::Other => None,
-        };
-        text.unwrap_or_default().into()
-    }
-}
-
-/// Number in a cell, or none if the cell is null.
-fn number<T: ArrowPrimitiveType>(values: &PrimitiveArray<T>, row: usize) -> Option<T::Native> {
-    values.is_valid(row).then(|| values.value(row))
-}
-
-/// String in a cell, or none if the cell is null.
-fn string<O: OffsetSizeTrait>(values: &GenericStringArray<O>, row: usize) -> Option<&str> {
-    values.is_valid(row).then(|| values.value(row))
-}
-
-fn saturated(depth: i64) -> u16 {
-    u16::try_from(depth.max(0)).unwrap_or(u16::MAX)
-}
-
-/// The conversion of the rounded number saturates at the bounds of `u16`.
-fn rounded(depth: f64) -> u16 {
-    if depth.is_finite() {
-        depth.round() as u16
-    } else {
-        0
-    }
-}
-
-fn parsed(depth: &str) -> u16 {
-    crate::io::table_io::fast_parse_u16(depth.trim().as_bytes())
-}
-
-fn whole(value: f64) -> Option<String> {
-    value
-        .is_finite()
-        .then(|| (value.round() as i64).to_string())
-}

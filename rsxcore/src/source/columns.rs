@@ -1,0 +1,193 @@
+// GPL-3.0-or-later
+// Copyright 2024--present rsx-rs developers
+
+//! Columns of an Arrow table as text and as depths.
+//!
+//! A column is converted once, when a source is built. After that every text column is a
+//! [`StringViewArray`] and every depth column a [`UInt16Array`], so reading a cell needs no
+//! test of the type. A column of a type that holds neither text nor depths, and a cell whose
+//! value cannot be kept, give an error that names them.
+
+use std::fmt::Display;
+
+use arrow::array::{Array, ArrayAccessor, AsArray, StringViewArray, UInt16Array};
+use arrow::compute::cast;
+use arrow::datatypes::{
+    ArrowPrimitiveType, DataType, Float16Type, Float32Type, Float64Type, Int8Type, Int16Type,
+    Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
+};
+
+use super::arrow_source::ArrowSourceError;
+
+/// A column as text. Nulls stay nulls.
+///
+/// - Strings, large strings and string views are taken as they are.
+/// - Integers and whole floating-point numbers give their digits, and NaN gives a null.
+/// - Dictionaries, such as the categories of pandas and polars, give the text or the number of
+///   the category of each cell.
+///
+/// `column` is the name for errors, and `first_row` the number of rows before this array.
+pub fn text_column(
+    column: &str,
+    array: &dyn Array,
+    first_row: usize,
+) -> Result<StringViewArray, ArrowSourceError> {
+    let converted = |array: &dyn Array, to: &DataType| {
+        cast(array, to).map_err(|error| ArrowSourceError::Convert(error.to_string()))
+    };
+    match array.data_type() {
+        DataType::Float16 => whole_numbers::<Float16Type>(column, array, first_row),
+        DataType::Float32 => whole_numbers::<Float32Type>(column, array, first_row),
+        DataType::Float64 => whole_numbers::<Float64Type>(column, array, first_row),
+        DataType::Dictionary(_, values) if !values.is_string() => {
+            text_column(column, &converted(array, values)?, first_row)
+        }
+        kind if kind.is_string()
+            || kind.is_integer()
+            || matches!(kind, DataType::Null | DataType::Dictionary(_, _)) =>
+        {
+            let text = converted(array, &DataType::Utf8View)?;
+            Ok(text.as_string_view().clone())
+        }
+        kind => Err(ArrowSourceError::TextType {
+            column: column.to_owned(),
+            data_type: kind.clone(),
+        }),
+    }
+}
+
+/// The digits of each number of a floating-point column.
+fn whole_numbers<T: ArrowPrimitiveType>(
+    column: &str,
+    array: &dyn Array,
+    first_row: usize,
+) -> Result<StringViewArray, ArrowSourceError>
+where
+    T::Native: Into<f64> + Display,
+{
+    let digits = |(row, value): (usize, Option<T::Native>)| {
+        let Some(value) = value else { return Ok(None) };
+        let number: f64 = value.into();
+        if number.is_nan() {
+            Ok(None)
+        } else if number.fract() == 0.0 {
+            // The sum turns -0 into 0
+            Ok(Some((number + 0.0).to_string()))
+        } else {
+            Err(ArrowSourceError::TextValue {
+                column: column.to_owned(),
+                row: first_row + row,
+                value: value.to_string(),
+            })
+        }
+    };
+    array
+        .as_primitive::<T>()
+        .iter()
+        .enumerate()
+        .map(digits)
+        .collect()
+}
+
+/// A column as depths, without nulls.
+///
+/// - Integers and whole floating-point numbers from 0 to 65535 are kept, and any other number is
+///   an error.
+/// - Strings are read like the fields of a marker table: digits, with more than 65535 counted as
+///   65535 and other text as 0.
+/// - Nulls and NaN count as 0.
+pub(super) fn depth_column(
+    column: &str,
+    array: &dyn Array,
+    first_row: usize,
+) -> Result<UInt16Array, ArrowSourceError> {
+    let place = Place { column, first_row };
+    match array.data_type() {
+        DataType::UInt16 if array.null_count() == 0 => Ok(array.as_primitive().clone()),
+        DataType::UInt16 => place.integers::<UInt16Type>(array),
+        DataType::UInt8 => place.integers::<UInt8Type>(array),
+        DataType::UInt32 => place.integers::<UInt32Type>(array),
+        DataType::UInt64 => place.integers::<UInt64Type>(array),
+        DataType::Int8 => place.integers::<Int8Type>(array),
+        DataType::Int16 => place.integers::<Int16Type>(array),
+        DataType::Int32 => place.integers::<Int32Type>(array),
+        DataType::Int64 => place.integers::<Int64Type>(array),
+        DataType::Float16 => place.floats::<Float16Type>(array),
+        DataType::Float32 => place.floats::<Float32Type>(array),
+        DataType::Float64 => place.floats::<Float64Type>(array),
+        DataType::Utf8 => place.depths(array.as_string::<i32>(), parsed),
+        DataType::LargeUtf8 => place.depths(array.as_string::<i64>(), parsed),
+        DataType::Utf8View => place.depths(array.as_string_view(), parsed),
+        DataType::Null => Ok(vec![0; array.len()].into()),
+        kind => Err(ArrowSourceError::DepthType {
+            column: column.to_owned(),
+            data_type: kind.clone(),
+        }),
+    }
+}
+
+/// Where the cells of an array are in the table.
+struct Place<'a> {
+    column: &'a str,
+    first_row: usize,
+}
+
+impl Place<'_> {
+    fn integers<T: ArrowPrimitiveType>(
+        &self,
+        array: &dyn Array,
+    ) -> Result<UInt16Array, ArrowSourceError>
+    where
+        T::Native: TryInto<u16> + Display,
+    {
+        self.depths(array.as_primitive::<T>(), |value| value.try_into().ok())
+    }
+
+    fn floats<T: ArrowPrimitiveType>(
+        &self,
+        array: &dyn Array,
+    ) -> Result<UInt16Array, ArrowSourceError>
+    where
+        T::Native: Into<f64> + Display,
+    {
+        self.depths(array.as_primitive::<T>(), |value| {
+            let depth: f64 = value.into();
+            if depth.is_nan() {
+                Some(0)
+            } else {
+                let fits = depth.fract() == 0.0 && (0.0..=f64::from(u16::MAX)).contains(&depth);
+                fits.then_some(depth as u16)
+            }
+        })
+    }
+
+    /// `depth` of each cell, or an error for the first cell without one.
+    fn depths<A: ArrayAccessor>(
+        &self,
+        values: A,
+        depth: impl Fn(A::Item) -> Option<u16>,
+    ) -> Result<UInt16Array, ArrowSourceError>
+    where
+        A::Item: Copy + Display,
+    {
+        let mut depths = Vec::with_capacity(values.len());
+        for row in 0..values.len() {
+            if values.is_null(row) {
+                depths.push(0);
+                continue;
+            }
+            let value = values.value(row);
+            let depth = depth(value).ok_or_else(|| ArrowSourceError::DepthValue {
+                column: self.column.to_owned(),
+                row: self.first_row + row,
+                value: value.to_string(),
+            })?;
+            depths.push(depth);
+        }
+        Ok(depths.into())
+    }
+}
+
+fn parsed(depth: &str) -> Option<u16> {
+    Some(crate::io::table_io::fast_parse_u16(depth.trim().as_bytes()))
+}
