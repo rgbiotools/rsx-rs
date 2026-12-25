@@ -29,6 +29,14 @@
 //! own and with `g_i = 0`. They say nothing about the difference between the groups, but
 //! they show what each library does to the marker. When one library goes with a group in a small
 //! sample, only they can tell a lost marker from a missing one.
+//!
+//! The model knows libraries that lose markers. It does not know a library with additional
+//! markers, nor a group that is one family. Both make many markers differ a little, so the
+//! command counts the rare p-values among markers that are no hits and warns about an excess.
+//!
+//! The parts are known: association with a copy number that is not observed (Barnes et al.
+//! 2008), read depth with learned factors of the libraries (Babadi et al. 2023), and factors
+//! learned from control features (Risso et al. 2014).
 
 use crate::commands::cmh::load_popmap_and_strata;
 use crate::exposure::{Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve};
@@ -60,6 +68,16 @@ const LEAST_DEPTH: f64 = -3.0;
 const DEPTH_ABOVE_READS: f64 = 3.0;
 /// Least reads of a carrier in the first guesses.
 const GUESSES: [f64; 2] = [2.0, 0.0];
+/// When the axes explain more than this share of the difference between the groups, lost markers
+/// pass for missing ones too often, and the command says so.
+const ENTANGLED: f64 = 0.8;
+/// A p-value below this is rare enough that few markers of a table have it by chance.
+const RARE: f64 = 1e-3;
+/// When markers that are no hits have a rare p-value this many times as often as by chance, the
+/// groups differ in more than one trait, and the command says so.
+const MANY_RARE: f64 = 6.0;
+/// Fewer markers than this say nothing about how often a rare p-value occurs.
+const LEAST_RARE: u64 = 10;
 const SETTLE_ROUNDS: usize = 12;
 const MAX_ROUNDS: usize = 80;
 const TOLERANCE: f64 = 1e-6;
@@ -236,6 +254,51 @@ fn add(sum: &mut [f64], weight: f64, row: &[f64]) {
 }
 
 impl Design {
+    /// Share of the difference between the groups that the axes explain, within the strata.
+    ///
+    /// The share is the adjusted `R^2` of a linear regression, so about zero when the libraries
+    /// were filled without regard to the group, and one when the library tells the group.
+    fn explained_by_axes(&self) -> f64 {
+        let (n, r) = (self.compared().count(), self.q - 1);
+        let free = n.saturating_sub(self.n_compared_strata);
+        // The contrast and the axes, without their means in the stratum
+        let mut rows: Vec<Vec<f64>> = (0..n)
+            .map(|i| {
+                let mut row = self.x[i * self.q..(i + 1) * self.q].to_vec();
+                row[0] = self.contrast[i];
+                row
+            })
+            .collect();
+        for stratum in 0..self.n_compared_strata {
+            let own = || (0..n).filter(|&i| self.stratum[i] == stratum);
+            let count = own().count() as f64;
+            let mut mean = vec![0.0; self.q];
+            own().for_each(|i| add(&mut mean, 1.0 / count, &rows[i]));
+            own().for_each(|i| add(&mut rows[i], -1.0, &mean));
+        }
+        let (mut total, mut cross, mut products) = (0.0, vec![0.0; r], vec![0.0; r * r]);
+        for row in &rows {
+            total += row[0] * row[0];
+            add(&mut cross, row[0], &row[1..]);
+            for a in 0..r {
+                add(&mut products[a * r..(a + 1) * r], row[a + 1], &row[1..]);
+            }
+        }
+        // Axes, which have a variance of one, can agree in the individuals of both groups
+        (0..r).for_each(|a| products[a * r + a] += 1e-9 * n as f64);
+        if r == 0 || total == 0.0 || cholesky(&mut products, r).is_none() {
+            return 0.0;
+        }
+        let mut slopes = cross.clone();
+        cholesky_solve(&products, &mut slopes, r);
+        if free <= r {
+            return 1.0;
+        }
+        let explained: f64 = cross.iter().zip(&slopes).map(|(c, s)| c * s).sum();
+        let rest = (1.0 - explained / total) * free as f64 / (free - r) as f64;
+        (1.0 - rest).clamp(0.0, 1.0)
+    }
+
     fn len(&self) -> usize {
         self.columns.len()
     }
@@ -912,6 +975,17 @@ fn compared_and_others(
     design
 }
 
+/// Number of markers with a rare p-value that are no hits, and how many times as many these are as
+/// chance gives. The hits stay out, so that a trait with many linked markers does not count.
+fn excess_of_rare(p_values: &[(f64, u64)], tested: u64, threshold: f64) -> (u64, f64) {
+    let rare = p_values
+        .iter()
+        .filter(|&&(p, _)| p < RARE && stats::bonferroni_correct(p, tested) >= threshold)
+        .map(|&(_, count)| count)
+        .sum();
+    (rare, rare as f64 / (RARE * tested.max(1) as f64))
+}
+
 /// Run `carriage` against an open marker stream, which has to store depths and sequences.
 pub fn run_with_source<S: MarkerStream>(
     source: &S,
@@ -928,13 +1002,23 @@ pub fn run_with_source<S: MarkerStream>(
 
     let exposure = Exposure::learn(source, &params.exposure)?;
     if exposure.n_axes == 0 {
-        log::warn!("carriage: no axes of exposure, only the size factors are in use");
+        eprintln!("warning: carriage: no axes of exposure, only the size factors are in use");
     }
 
     let design = compared_and_others(names, popmap, &groups, strata, &exposure, params);
     let totals = [0.5, -0.5].map(|sign| design.contrast.iter().filter(|&&g| g == sign).count());
     if totals.contains(&0) {
         return Err("carriage: the depth table needs individuals of both groups".into());
+    }
+
+    let explained = design.explained_by_axes();
+    if explained > ENTANGLED {
+        eprintln!(
+            "warning: carriage: the libraries explain {:.0}% of the difference between {} and {}, so a lost marker can hardly be told from a missing one. Individuals of neither group from the same libraries help when they are in the table. Check hits in other individuals",
+            100.0 * explained,
+            groups.group1,
+            groups.group2
+        );
     }
 
     let tested = AtomicU64::new(0);
@@ -982,16 +1066,26 @@ pub fn run_with_source<S: MarkerStream>(
     p_values.push((1.0, tested - rows.len() as u64));
     let q_values = stats::benjamini_hochberg_weighted(&p_values);
 
+    let (rare, excess) = excess_of_rare(&p_values, tested, params.threshold);
+    if rare >= LEAST_RARE && excess > MANY_RARE {
+        eprintln!(
+            "warning: carriage: {rare} markers that are no hits have a p-value below {RARE}, {excess:.0} times as many as by chance. {} and {} differ in more than one trait, such as the library or the family, and hits can come from that. Check where they lie in a genome",
+            groups.group1, groups.group2
+        );
+    }
+
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
     writeln!(
         output,
-        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};group1:{};group2:{};n_group1:{};n_group2:{};n_others:{};n_tested:{};n_fitted:{}",
+        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};axes_explain:{:.2};excess:{:.2};group1:{};group2:{};n_group1:{};n_group2:{};n_others:{};n_tested:{};n_fitted:{}",
         params.min_depth,
         design.n_compared_strata,
         Cg(params.threshold),
         Cg(params.screen),
         exposure.n_axes,
         exposure.n_panel,
+        explained,
+        excess,
         groups.group1,
         groups.group2,
         totals[0],
@@ -1431,6 +1525,44 @@ mod tests {
         }
         assert!(compared > 15);
         assert!(largest < 0.05, "{largest}");
+    }
+
+    /// Two libraries on one axis: the share that they explain follows the split of the groups.
+    #[test]
+    fn axes_explain_the_groups_that_they_follow() {
+        let groups: Vec<f64> = (0..80).map(|i| if i < 40 { 0.5 } else { -0.5 }).collect();
+        let explained = |first: usize, strata: &[usize]| {
+            let mut design = design(&groups, strata);
+            let x = (0..80).flat_map(|i| [1.0, if i % 40 < first { 1.0 } else { -1.0 }]);
+            let mut x: Vec<f64> = x.collect();
+            // The second group has the libraries the other way round
+            (40..80).for_each(|i| x[2 * i + 1] *= -1.0);
+            design.set_axes(x, 2);
+            design.explained_by_axes()
+        };
+        let one = [0; 80];
+        assert!(explained(40, &one) > 0.999);
+        assert_eq!(explained(20, &one), 0.0);
+        // Nine tenths against one tenth: the square of the correlation is 0.64
+        assert!((explained(36, &one) - 0.64).abs() < 0.01);
+        assert_eq!(design(&groups, &one).explained_by_axes(), 0.0);
+        // In strata that are a library each, nothing is left to explain
+        let library: Vec<usize> = (0..80)
+            .map(|i| usize::from((i % 40 < 36) == (i < 40)))
+            .collect();
+        assert!(explained(36, &library) < 1e-6);
+    }
+
+    #[test]
+    fn hits_are_no_excess_of_rare_p_values() {
+        // Ten by chance and thirty hits among ten thousand
+        let mut p_values = vec![(5e-4, 1); 10];
+        p_values.extend([(1e-9, 1); 30]);
+        p_values.push((1.0, 9960));
+        assert_eq!(excess_of_rare(&p_values, 10_000, 0.05), (10, 1.0));
+        p_values.extend([(5e-4, 1); 190]);
+        assert_eq!(excess_of_rare(&p_values, 10_000, 0.05), (200, 20.0));
+        assert_eq!(excess_of_rare(&[], 0, 0.05), (0, 0.0));
     }
 
     #[test]

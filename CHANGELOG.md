@@ -11,9 +11,14 @@ All notable changes to rsx-rs are documented here.
   carrier from markers that nearly every individual shows, sums the likelihood
   over carriers and others, and reports a likelihood ratio, the expected carriers of
   each group, and a test against complete linkage. Individuals of neither group
-  help to tell a marker that a library lost from a missing one. Strata, a table of
-  carriers, and the learned exposure are optional. Also available as the MCP tool
-  `rsx_run_carriage`.
+  help to tell a marker that a library lost from a missing one. The first line of the
+  result has the share of the difference between the groups that the libraries explain
+  (`axes_explain`) and how many times as many markers as by chance have a low p-value
+  without being hits (`excess`). The command warns when one of them is high, because
+  hits can then come from the library or from a family. Strata, a table of carriers, and
+  the learned exposure are optional.
+  Also available as the MCP tool `rsx_run_carriage`. The parts of the model come from
+  Barnes et al. (2008), GATK-gCNV (2023) and RUV (2014), which `rsx cite` lists.
 
 ### Fixed
 - Numbers below 1e-308 came out as `infe-316` instead of `1.2e-316`, in every

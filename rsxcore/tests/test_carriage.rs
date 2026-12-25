@@ -201,6 +201,11 @@ fn library_that_goes_with_the_sex_makes_no_false_markers() {
     carriage::run(&carriage).unwrap();
     let (comment, rows) = read(&folder.join("carriage.tsv"));
     assert!(comment.contains("n_tested:3620"), "{comment}");
+    // Three quarters of one sex and a quarter of the other: the libraries explain a quarter
+    let explained = comment.split("axes_explain:").nth(1).unwrap();
+    let explained: f64 = explained.split(';').next().unwrap().parse().unwrap();
+    assert!((0.1..0.45).contains(&explained), "{comment}");
+    assert!(comment.contains(";excess:"), "{comment}");
     let number = |row: &HashMap<String, String>, name: &str| row[name].parse::<f64>().unwrap();
 
     // Everybody carries the common markers, and the test finds that out
