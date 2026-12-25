@@ -138,7 +138,7 @@ fn bench_exact_association(c: &mut Criterion) {
             )
         })
     });
-    c.bench_function("bayes_lgamma_20", |b| {
+    c.bench_function("bayes_f64_20", |b| {
         b.iter(|| stats::bayes_factor_2x2(black_box(8), black_box(2), black_box(20), black_box(20)))
     });
     c.bench_function("bayes_integer_20", |b| {
