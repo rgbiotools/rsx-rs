@@ -39,8 +39,9 @@ All notable changes to rsx-rs are documented here.
   comment line states the number of common markers behind it (`n_common_tags`).
 - **`rsxcore::defaults` (`rsxcore/src/defaults.rs`)**: one public constant for the
   default of every setting. The command line, the MCP server and the Python module
-  read them, and tests compare the help of every command with the schemas of the
-  MCP tools and with the functions of the R and the Python package.
+  read them. Tests compare the help of every command with the command reference, and
+  with the MCP tool and the functions of the R and the Python package where the
+  command has them.
 - **More parameters for the MCP tools (`rsx-cli/src/mcp.rs`)**: `linked_probability`
   and `min_informative` of `rsx_run_sexcheck`, `max_bucket_size` of
   `rsx_run_alleles`, `min_frequency`, `max_frequency` and `max_candidates` of
@@ -52,14 +53,27 @@ All notable changes to rsx-rs are documented here.
   (`rsxcore/src/exposure.rs`, `rsxcore/src/commands/carriage.rs`)**: logarithms,
   log-gamma, compensated sums, the factorisation of symmetric matrices and the
   orthogonal axes.
-- **Results of `carriage` change once (`rsxcore/src/exposure.rs`)**: the axes of the
-  exposure lie along the principal directions of the loads. Their orientation was up to
-  rounding before, and it decides which markers the axes are learned from. The last bit
-  of a single number, or the mathematical library of another system, changed most
-  numbers of the result in the second or third digit. Of 432,469 markers of brown trout
-  259 are now hits (260 before), and with a place in the genome 221 of 223 lie on the sex
-  chromosome in both cases. The largest change among six other species is in common carp,
-  29 hits instead of 52. The tables of the command reference have the new numbers.
+- **Results of `carriage` change once (`rsxcore/src/exposure.rs`)**: the command
+  learns the exposure from other markers than 0.5.0, so carriers, odds ratios and
+  p-values differ in most rows, and not only in the last digit. The ends of each axis
+  of the exposure name these markers, and the direction of the axes was up to rounding
+  before: the last bit of a single number, or the mathematical library of another
+  system, gave other axes and another result. The axes now lie along the principal
+  directions of the loads, so that a table has one result. Hits after Bonferroni
+  correction:
+
+  | Data | Markers | 0.5.0 | Now |
+  |---|---|---|---|
+  | Brown trout, four lakes | 432,469 | 260 | 259 |
+  | Medaka | 345,711 | 278 | 282 |
+  | Atlantic cod | 124,995 | 19 | 19 |
+  | Tench | 123,714 | 8 | 8 |
+  | Marbled rockcod | 482,520 | 0 | 0 |
+  | Common carp | 115,088 | 52 | 29 |
+  | Ayu | 213,624 | 516 | 516 |
+
+  Of the hits in brown trout with a place in the genome, 221 of 223 lie on the sex
+  chromosome in both cases. The tables of the command reference have the new numbers.
 - **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
   logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
   beta function, Student's t, compensated sums, and the kernels of the Gram
@@ -68,14 +82,14 @@ All notable changes to rsx-rs are documented here.
   differ between systems. The functions of `rgsafemath-core` give the same bits
   everywhere. The names in `rsxcore::eft` and `rsxcore::ozaki_ii` stay. `clippy.toml`
   refuses the functions of the platform.
-- **What this changes in the output**: on a table of 432,469 markers no p-value
-  differs from 0.4.2. A Bayes factor or an eigenvalue of `pca` can differ in its
-  last printed digits, and a score that is zero but for rounding can take another
-  value of that size.
+- **What this changes in the output**: on three tables with 115,088 to 476,751
+  markers `signif`, `distrib`, `triage`, `cmh`, `assoc`, `dosage`, `alleles`,
+  `discover`, `map` and `windows` write the p-values of 0.5.0, digit for digit. A Bayes
+  factor or an eigenvalue of `pca` can differ in its last printed digits, and a score
+  that is zero but for rounding can take another value of that size.
 - **Fisher's exact test in floating point (`rsxcore/src/stats.rs`)**: the largest
   relative error on 23,820 tables is 5.0e-14 (1.5e-13 before). One table takes 1.4
-  to 1.8 times as long, which stays below 3 microseconds. No command became more
-  than 7 % slower.
+  to 1.8 times as long, which stays below 3 microseconds.
 - **Rust 1.89 is the oldest version that builds rsx**, because `rgsafemath-core`
   needs it.
 
