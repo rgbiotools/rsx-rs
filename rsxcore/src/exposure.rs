@@ -31,8 +31,8 @@ use crate::defaults::carriage as defaults;
 use crate::eft::{Sum2, dot2, sum_of, sum2};
 use crate::source::MarkerStream;
 use rgsafemath_core::{
-    SpdFactor, StorageOrder, exp_certified, ln_certified, ln_gamma_certified, ln1p_certified,
-    log_sum_exp_certified, mgs2_reorthogonalize,
+    SpdFactor, StorageOrder, exp_certified, exp_certified_slice, ln_certified, ln_gamma_certified,
+    ln1p_certified, log_sum_exp_certified, mgs2_reorthogonalize,
 };
 use std::io;
 
@@ -252,6 +252,13 @@ where
         .for_each(|(i, row)| f(i, row));
 }
 
+/// Exponential of every value.
+pub(crate) fn exp_of(values: &[f64]) -> Vec<f64> {
+    let mut out = vec![0.0; values.len()];
+    exp_certified_slice(values, &mut out);
+    out
+}
+
 /// Cholesky factor of a symmetric positive matrix in its lower triangle.
 /// Returns the logarithm of the determinant, or `None` when a pivot is not positive.
 ///
@@ -453,12 +460,17 @@ struct Factors {
 }
 
 impl Factors {
-    fn mean(&self, u: &[f64], i: usize) -> f64 {
-        let mut eta = self.offset[i] + u[0];
-        for (load, axis) in u[1..].iter().zip(&self.axes[i * self.r..(i + 1) * self.r]) {
-            eta += load * axis;
-        }
-        exp_certified(eta.clamp(-12.0, 12.0))
+    /// Expected depth in every individual of a marker with the depth and the loads `u`.
+    fn means(&self, u: &[f64]) -> Vec<f64> {
+        let eta = |(i, offset): (usize, &f64)| {
+            let mut eta = offset + u[0];
+            for (load, axis) in u[1..].iter().zip(&self.axes[i * self.r..(i + 1) * self.r]) {
+                eta += load * axis;
+            }
+            eta.clamp(-12.0, 12.0)
+        };
+        let logs: Vec<f64> = self.offset.iter().enumerate().map(eta).collect();
+        exp_of(&logs)
     }
 
     /// Newton steps for the depth and the loads `u` of a marker that everybody carries.
@@ -470,8 +482,7 @@ impl Factors {
         for _ in 0..steps {
             hess.fill(0.0);
             step.fill(0.0);
-            for i in 0..self.n {
-                let mean = self.mean(u, i);
+            for (i, &mean) in self.means(u).iter().enumerate() {
                 let ratio = 1.0 / (1.0 + mean / PANEL_SIZE);
                 x[1..].copy_from_slice(&self.axes[i * self.r..(i + 1) * self.r]);
                 accumulate(
@@ -507,8 +518,8 @@ impl Factors {
     /// Whether the axes explain the missing reads of a marker that everybody carries.
     fn explains_zeros(&self, y: &[f64], u: &[f64]) -> bool {
         let (mut found, mut expected) = (0.0, 0.0);
-        for (i, &depth) in y.iter().enumerate() {
-            let cost = (PANEL_SIZE * ln1p_certified(self.mean(u, i) / PANEL_SIZE)).min(27.6);
+        for (&depth, mean) in y.iter().zip(self.means(u)) {
+            let cost = (PANEL_SIZE * ln1p_certified(mean / PANEL_SIZE)).min(27.6);
             expected += exp_certified(-cost) * cost;
             if depth == 0.0 {
                 found += cost;
@@ -535,11 +546,15 @@ impl Factors {
                 for _ in 0..2 {
                     hess.fill(0.0);
                     step.fill(0.0);
-                    for (t, load) in u.chunks(q).enumerate() {
+                    let logs: Vec<f64> = (u.chunks(q))
+                        .map(|load| {
+                            x[1..].copy_from_slice(&load[1..]);
+                            let sum: f64 = own.iter().zip(&x).map(|(value, x)| value * x).sum();
+                            (load[0] + sum).clamp(-12.0, 12.0)
+                        })
+                        .collect();
+                    for ((t, load), &mean) in u.chunks(q).enumerate().zip(&exp_of(&logs)) {
                         x[1..].copy_from_slice(&load[1..]);
-                        let eta =
-                            load[0] + own.iter().zip(&x).map(|(value, x)| value * x).sum::<f64>();
-                        let mean = exp_certified(eta.clamp(-12.0, 12.0));
                         let ratio = 1.0 / (1.0 + mean / PANEL_SIZE);
                         let rest = ratio * (y[t * n + i] - mean);
                         accumulate(&mut hess, &mut step, &x, ratio * mean, rest);
@@ -864,8 +879,8 @@ impl Factors {
         let rows = (y.len() / n).min(8000);
         let mut rest = vec![0.0; rows * n];
         each_row(&mut rest, n, |t, out| {
-            for (i, cell) in out.iter_mut().enumerate() {
-                let mean = self.mean(&u[t * (r + 1)..(t + 1) * (r + 1)], i);
+            let means = self.means(&u[t * (r + 1)..(t + 1) * (r + 1)]);
+            for ((i, cell), mean) in out.iter_mut().enumerate().zip(means) {
                 let spread = (mean + mean * mean / PANEL_SIZE).sqrt();
                 *cell = ((y[t * n + i] - mean) / spread).clamp(-4.0, 4.0);
             }
@@ -892,9 +907,8 @@ fn size_weights(y: &[f64], u: &[f64], factors: &Factors) -> [f64; 3] {
     let mut likes = vec![0.0; y.len() / n * 3];
     each_row(&mut likes, 3, |t, out| {
         let mut sums = [Sum2::new(); 3];
-        for i in 0..n {
-            let depth = y[t * n + i];
-            let mean = factors.mean(&u[t * q..(t + 1) * q], i);
+        let means = factors.means(&u[t * q..(t + 1) * q]);
+        for (&depth, mean) in y[t * n..(t + 1) * n].iter().zip(means) {
             for ((sum, &size), constant) in sums.iter_mut().zip(&SIZES).zip(&constants) {
                 sum.add(ln_gamma_certified(depth + size) - constant);
                 sum.add(-(depth + size) * ln1p_certified(mean / size));
@@ -1112,11 +1126,11 @@ mod tests {
         };
         let mut u = vec![1.0, 0.3, -0.2, 2.0, -0.6, 0.9];
         let before: Vec<f64> = (0..10)
-            .map(|k| factors.mean(&u[k / 5 * 3..k / 5 * 3 + 3], k % 5))
+            .map(|k| factors.means(&u[k / 5 * 3..k / 5 * 3 + 3])[k % 5])
             .collect();
         factors.standardise(&mut u);
         for (k, value) in before.iter().enumerate() {
-            let after = factors.mean(&u[k / 5 * 3..k / 5 * 3 + 3], k % 5);
+            let after = factors.means(&u[k / 5 * 3..k / 5 * 3 + 3])[k % 5];
             assert!((after - value).abs() < 1e-9 * value);
         }
         for b in 0..2 {

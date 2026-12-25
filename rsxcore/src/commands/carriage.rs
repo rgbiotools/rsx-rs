@@ -43,7 +43,9 @@
 
 use crate::commands::cmh::load_popmap_and_strata;
 use crate::eft::{Sum2, dot2, sum_of};
-use crate::exposure::{Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve};
+use crate::exposure::{
+    Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve, exp_of,
+};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
@@ -483,11 +485,12 @@ impl Design {
                 (1.0 / (1.0 + up), -ln1p_certified(up), -ln1p_certified(down))
             })
             .collect();
+        let log_means: Vec<f64> = (0..self.len()).map(|i| self.log_mean(i, state)).collect();
+        let means = exp_of(&log_means);
         let mut total = Sum2::new();
         for (i, term) in terms.iter_mut().enumerate() {
             let y = reads.depth[i];
-            let eta = self.log_mean(i, state);
-            let mean = exp_certified(eta);
+            let (eta, mean) = (log_means[i], means[i]);
             let spread = ln1p_certified(mean / reads.size);
             let (share, ln_share, ln_rest) = shares[self.cell[i]];
             let with =
