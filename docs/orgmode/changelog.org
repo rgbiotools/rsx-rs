@@ -55,9 +55,14 @@ the library and CLI are versioned on
 - *0.2.10* -- Lockstep release restoring =rsx-cli= version parity, updated
   =Cargo.lock= and C headers (=rsx.h=), and citation links pointing to the
   published *BMC Bioinformatics* (2026) article (=10.1186/s12859-026-06628-4=).
-- *0.2.9* -- Optional =cuda= backend for =signif=, mathematical even-sample
-  medians in =depth=, =exploratory= fallback row in =triage=, and Sollya
-  panelled =erfc= precision suite.
+- *0.2.9* -- Sollya panelled =erfc= and its precision suite.
+- *0.2.8* -- The version that the paper names: CUDA kernels compiled for the
+  device that runs them, and association tests on the CPU without a choice of the
+  test for each marker. Tag only, without binaries or packages.
+- *0.2.7* -- Optional =cuda= backend for =signif=, =triage= and =pca=, TOML run
+  profiles, =--reproducibility-archive=, options for the Bayesian model,
+  mathematical even-sample medians in =depth=, and the =exploratory= fallback row
+  in =triage=. Tag only, without binaries or packages.
 - *0.2.6* -- Correctness patch: process header/errors, signif f64+FDR
   streaming, C UTF-8, write-error propagation, distrib CLI parity, full
   nextest CI.

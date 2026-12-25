@@ -270,17 +270,9 @@ All notable changes to rsx-rs are documented here.
 ## [0.2.9] - 2026-08-02
 
 ### Added
-- **CUDA / signif**: optional `cuda` feature and explicit
-  `signif --backend cuda` path for batched `f64` Yates chi-square p-values;
-  record setup, transfer, kernel, and return timings without silent fallback.
-
-### Fixed
-- **depth**: exact and streaming modes report the mathematical median for even
-  sample counts by averaging the two middle depths; half-integer medians are
-  preserved in TSV output.
-- **triage**: preserve the strongest marker as an explicitly non-call
-  `exploratory` row when every marker falls below the configured strict,
-  posterior, and Bayes-factor thresholds.
+- **stats**: `erfc_panelled`, a complementary error function on 24 centred
+  panels with coefficients that are already doubles, for equal p-values on every
+  platform. No command calls it; `chi_squared_p` stays with `libm`.
 
 ### Removed
 
@@ -297,6 +289,63 @@ All notable changes to rsx-rs are documented here.
 
 - `tests/test_precision.rs` asserts the shipped path tracks `erfc` to 1e-15 and
   stays inside [0, 1] across the same range the polynomial was fitted on.
+
+## [0.2.8] - 2026-07-29
+
+The version that the paper names. Only the tag exists: there are no binaries,
+and no packages on crates.io or PyPI.
+
+### Fixed
+- **CUDA**: compile the kernels for the compute capability of the device that
+  runs them. With the default target of some toolkits, the kernel of the Gram
+  matrix did not compile on an A100 under CUDA 12.2.
+
+### Changed
+- **Association tests on the CPU**: choose the test once for each batch and not
+  for each marker. Over ten million markers the batch call took 1.94 times as
+  long as the scalar test, and now takes 1.10 times as long. Speedups of a
+  device that were measured against the batch call of 0.2.7 are therefore too
+  high.
+- `rsxcore/examples/benchmark_cuda_coverage.rs` records raw times for every
+  kernel, in both transfer directions, with the name of the device.
+
+## [0.2.7] - 2026-07-29
+
+Only the tag exists: there are no binaries, and no packages on crates.io or
+PyPI.
+
+### Added
+- **CUDA backend** (optional `cuda` feature, `--backend cuda`): `signif` with the
+  chi-squared, Fisher and G-test and with the columns of `--bayes`, `triage` with
+  its p-value, Bayes factor and posterior, and the Gram matrix of `pca`. A run
+  without a device stops with an error and does not fall back to the CPU.
+- **Run profiles**: `--profile FILE` reads a whole invocation from TOML, flags on
+  the command line win, and `--write-hydrated-profile FILE` writes the resolved
+  one before the analysis. `pyrsx` has the same models and their JSON Schema.
+- **`--reproducibility-archive FILE`**: a zip archive that is written before the
+  analysis and completed after it, also when the run fails. It holds the
+  profile, the lock files, a software bill of materials, and the SHA256 of every
+  member and of the executable.
+- **Bayesian model**: the prior, the prevalences, the direction weight, and the
+  Beta shapes of `distrib`, `signif` and `triage` are options on the command
+  line, in Python, in R and in the C API. The prevalence of the posterior can be
+  fixed or follow a Beta distribution.
+- **depth**: `--streaming-mode` and `--streaming-threshold-bytes`.
+
+### Fixed
+- **depth**: exact and streaming modes report the mathematical median for even
+  sample counts by averaging the two middle depths; half-integer medians are
+  preserved in TSV output.
+- **distrib**: FDR counts every marker as one test, and no longer every cell of
+  the table.
+- **triage**: preserve the strongest marker as an explicitly non-call
+  `exploratory` row when every marker falls below the configured strict,
+  posterior, and Bayes-factor thresholds.
+
+### Changed
+- The `mpi` feature takes `mpi` 0.8.2 from crates.io, which knows the status
+  fields of OpenMPI 5, in place of a branch of its repository.
+- `rsxcore/include/rsx.h` is part of the repository.
 
 ## [0.2.6] - 2026-07-06
 
