@@ -42,8 +42,8 @@ and they take each individual as a separate witness, as if none were related.
 
 * Is one marker linked to sex?
 
-*The question.* A marker is in 9 of 10 males and in 1 of 10 females. Would a
-marker that has nothing to do with sex do this by chance?
+*The question.* A marker is in 9 of 10 males and in 1 of 10 females. How often does
+a marker that has nothing to do with sex do this by chance?
 
 *The mathematics.* The answer is a /p/-value: the probability of counts at least
 this uneven when carrying the marker has nothing to do with sex. =rsx= has three
@@ -168,18 +168,18 @@ small /p/-value here means that the link is not the same in every lake.
 | The sexes change places | 4 of 5, 1 of 5 | 1 of 5, 4 of 5 |
 
 - /A lake effect./ In one pot, 37 of 50 males and 13 of 50 females carry the marker:
-   \(\chi^2 = 21.16\) and \(p = 0.0000042\), a clear hit. But in lake A 90% of both
-   sexes carry it, and in lake B 10% of both. We expect \(40 \cdot 45 / 50 = 36\) and
-   \(10 \cdot 5 / 50 = 1\) male carriers and find 36 and 1. So \(\chi^2 = 0\) and
-   \(p = 1\).
+  \(\chi^2 = 21.16\) and \(p = 0.0000042\), a clear hit. But in lake A 90% of both
+  sexes carry it, and in lake B 10% of both. We expect \(40 \cdot 45 / 50 = 36\) and
+  \(10 \cdot 5 / 50 = 1\) male carriers and find 36 and 1. So \(\chi^2 = 0\) and
+  \(p = 1\).
 - /A shared link./ In each lake we expect 2.5 male carriers and find 4, with
-   \(V_k = 5^4 / (100 \cdot 9) = 25/36\). So \(\chi^2 = (3 - 1/2)^2 / (25/18) = 4.5\),
-   \(p = 0.034\), and the odds ratio is \(1.6 \cdot 2 / (0.1 \cdot 2) = 16\). The lakes
-   agree: \(\mathrm{BD} = 0\).
-- /The sexes change places./ The differences 1.5 and \(-1.5\) cancel, so \(\chi^2 = 0\) and the odds ratio is 1.
-   But the lakes disagree: every \(A_k\) is 2.5, \(B_k = 4 / 2.5\), and
-   \(\mathrm{BD} = 2 \cdot 1.5^2 \cdot 1.6 = 7.2\) with \(p = 0.0073\). The marker may be
-   linked to the X in one lake and to the Y in the other, so look at each lake.
+  \(V_k = 5^4 / (100 \cdot 9) = 25/36\). So \(\chi^2 = (3 - 1/2)^2 / (25/18) = 4.5\),
+  \(p = 0.034\), and the odds ratio is \(1.6 \cdot 2 / (0.1 \cdot 2) = 16\). The lakes
+  agree: \(\mathrm{BD} = 0\).
+- /The sexes change places./ The differences 1.5 and \(-1.5\) cancel, so \(\chi^2 = 0\) and
+  the odds ratio is 1. But the lakes disagree: every \(A_k\) is 2.5, \(B_k = 4 / 2.5\), and
+  \(\mathrm{BD} = 2 \cdot 1.5^2 \cdot 1.6 = 7.2\) with \(p = 0.0073\). The marker follows the
+  males in one lake and the females in the other, so look at each lake.
 
 *When not to use it.*
 
@@ -209,7 +209,7 @@ least one individual carries. There are two ways to be strict.
   \[ q_{(i)} = \min_{j \ge i} \, \min\!\left( 1, \frac{M \, p_{(j)}}{j} \right) \]
 
   When you keep every marker with \(q < 0.05\), at most 5% of your list is false on
-  average.
+  average. This holds for independent markers, and for neighbours that vary together.
 
 *The steps.*
 
@@ -477,7 +477,7 @@ labels agree with them. For the rockcod both shares sit at the lowest value that
   Private markers of a family look like markers of a Y. Three are enough for the answer.
 - When few markers carry it. We gave the 28 males of the tench random labels, "male" for some
   and "female" for others, 200 times for each of seven panel sizes from 4 + 4 to 14 + 14. The
-  answer has to be =undifferentiated=. It was =XY= or =ZW= in 4 of the 1,400 panels. So look at
+  right answer is =undifferentiated=. It was =XY= or =ZW= in 4 of the 1,400 panels. So look at
   the counted markers with =triage=, and at their places in a genome with =map=.
 - When one sex has fewer reads. A lost marker counts as a missing one, so a marker of both
   sexes can become a marker of the sex with more reads. Compare the sexes with =depth=.
@@ -566,7 +566,7 @@ follows from the prior that you set.
 - Bayes factors: Kass and Raftery (1995), https://doi.org/10.1080/01621459.1995.10476572
 - EM algorithm: Dempster, Laird and Rubin (1977),
   https://doi.org/10.1111/j.2517-6161.1977.tb01600.x
-- Hierarchical models in R: Buerkner (2017), https://doi.org/10.18637/jss.v080.i01
+- Hierarchical models in R: Bürkner (2017), https://doi.org/10.18637/jss.v080.i01
 - The public panels: Feron et al. (2021), https://doi.org/10.1111/1755-0998.13360
 
 The options of the commands are in :doc:`../reference/commands`, and the citations of the methods for
