@@ -139,7 +139,7 @@ def main() -> None:
             )
         )
     rows = [
-        dict(zip(COLUMNS, [labels, size, draw, answer["system"]]))
+        dict(zip(COLUMNS, [labels, size, draw, answer["sex_system"]]))
         | {field: answer[field] for field in FIELDS}
         for (labels, size, draw, _), answer in zip(drawn, answers, strict=True)
     ]
