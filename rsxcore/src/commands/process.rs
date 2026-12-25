@@ -189,72 +189,9 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
         retained.len()
     );
 
-    #[cfg(feature = "parallel")]
-    {
-        use rayon::prelude::*;
-        const FORMAT_CHUNK: usize = 4_096;
-        if retained.len() >= FORMAT_CHUNK * 2 {
-            let formatted_chunks: Vec<Vec<u8>> = retained
-                .par_chunks(FORMAT_CHUNK)
-                .enumerate()
-                .map(|(chunk_idx, chunk)| {
-                    let base_id = (chunk_idx * FORMAT_CHUNK) as u64;
-                    let mut sequence = Vec::with_capacity(256);
-                    let mut buf = Vec::with_capacity(chunk.len() * (64 + n_individuals * 3));
-                    for (offset, (packed_seq, depths)) in chunk.iter().enumerate() {
-                        unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
-                        push_u64(&mut buf, base_id + offset as u64);
-                        buf.push(b'\t');
-                        buf.extend_from_slice(&sequence);
-                        for &depth in depths {
-                            buf.push(b'\t');
-                            push_u16(&mut buf, depth);
-                        }
-                        buf.push(b'\n');
-                    }
-                    buf
-                })
-                .collect();
-            for chunk in formatted_chunks {
-                output.write_all(&chunk)?;
-            }
-        } else {
-            let mut sequence = Vec::with_capacity(256);
-            let mut line = Vec::with_capacity(1024);
-            for (id, (packed_seq, depths)) in (0_u64..).zip(retained.iter()) {
-                unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
-                line.clear();
-                push_u64(&mut line, id);
-                line.push(b'\t');
-                line.extend_from_slice(&sequence);
-                for &depth in depths {
-                    line.push(b'\t');
-                    push_u16(&mut line, depth);
-                }
-                line.push(b'\n');
-                output.write_all(&line)?;
-            }
-        }
-    }
-
-    #[cfg(not(feature = "parallel"))]
-    {
-        let mut sequence = Vec::with_capacity(256);
-        let mut line = Vec::with_capacity(1024);
-        for (id, (packed_seq, depths)) in (0_u64..).zip(retained.iter()) {
-            unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
-            line.clear();
-            push_u64(&mut line, id);
-            line.push(b'\t');
-            line.extend_from_slice(&sequence);
-            for &depth in depths {
-                line.push(b'\t');
-                push_u16(&mut line, depth);
-            }
-            line.push(b'\n');
-            output.write_all(&line)?;
-        }
-    }
+    write_rows(&mut output, &retained, n_individuals)?;
+    // Dropping the writer would hide an error of the last write.
+    output.flush()?;
 
     let elapsed = start.elapsed();
     let secs = elapsed.as_secs();
@@ -266,6 +203,84 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
     );
 
     Ok(())
+}
+
+/// Append one line of the marker table to `buf`. `sequence` is space to unpack the tag.
+fn push_row(
+    buf: &mut Vec<u8>,
+    sequence: &mut Vec<u8>,
+    id: u64,
+    (tag, depths): &(PackedDnaKey, Vec<u16>),
+) {
+    unpack_2bit_into(tag.as_slice(), sequence);
+    push_u64(buf, id);
+    buf.push(b'\t');
+    buf.extend_from_slice(sequence);
+    for &depth in depths {
+        buf.push(b'\t');
+        push_u16(buf, depth);
+    }
+    buf.push(b'\n');
+}
+
+/// Write the rows, numbered from 0.
+#[cfg(not(feature = "parallel"))]
+fn write_rows<W: Write>(
+    output: &mut W,
+    rows: &[(PackedDnaKey, Vec<u16>)],
+    n_individuals: usize,
+) -> std::io::Result<()> {
+    let mut sequence = Vec::with_capacity(256);
+    let mut line = Vec::with_capacity(256 + n_individuals * 3);
+    for (id, row) in (0_u64..).zip(rows) {
+        line.clear();
+        push_row(&mut line, &mut sequence, id, row);
+        output.write_all(&line)?;
+    }
+    Ok(())
+}
+
+/// Write the rows, numbered from 0. The threads format one window of the table while
+/// the window before it is written, so the text of two windows is in memory at most.
+#[cfg(feature = "parallel")]
+fn write_rows<W: Write + Send>(
+    output: &mut W,
+    rows: &[(PackedDnaKey, Vec<u16>)],
+    n_individuals: usize,
+) -> std::io::Result<()> {
+    use rayon::prelude::*;
+    const ROWS_PER_TASK: usize = 4_096;
+
+    let window = ROWS_PER_TASK * 4 * rayon::current_num_threads();
+    let format = |number: usize, rows: &[(PackedDnaKey, Vec<u16>)]| -> Vec<Vec<u8>> {
+        rows.par_chunks(ROWS_PER_TASK)
+            .enumerate()
+            .map(|(task, rows)| {
+                let first = (number * window + task * ROWS_PER_TASK) as u64;
+                let mut sequence = Vec::with_capacity(256);
+                let mut text = Vec::with_capacity(rows.len() * (64 + n_individuals * 3));
+                for (id, row) in (first..).zip(rows) {
+                    push_row(&mut text, &mut sequence, id, row);
+                }
+                text
+            })
+            .collect()
+    };
+
+    let mut windows = rows.chunks(window).enumerate();
+    let mut ready: Vec<Vec<u8>> = Vec::new();
+    loop {
+        let next = windows.next();
+        let (written, formatted) = rayon::join(
+            || ready.iter().try_for_each(|text| output.write_all(text)),
+            || next.map(|(number, rows)| format(number, rows)),
+        );
+        written?;
+        match formatted {
+            Some(texts) => ready = texts,
+            None => return Ok(()),
+        }
+    }
 }
 
 /// Keep one tag of each group of tags with the same k-mer signature: the one with
