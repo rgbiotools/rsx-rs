@@ -66,6 +66,17 @@ Correction note:
 The metadata header reports =n_markers= and =n_tests= from this marker-level
 testing universe. Empty cells have zero multiplicity and cannot be significant.
 
+The last field of the header, =smallest_p=, is the p-value of a perfect marker, in
+all individuals of one group and in none of the other. No marker has a smaller
+one in groups of these sizes. When it does not pass the corrected limit, the
+command prints a warning on stderr, with the number of individuals that a perfect
+marker needs. =signif= and =triage= do the same. The FAQ has a table of the
+animals needed.
+
+#+begin_export rst
+See :doc:`../howto/faq`, "I found no marker. Does my species have no sex chromosome?".
+#+end_export
+
 * signif
 
 Extract markers significantly associated with a group.
@@ -86,6 +97,10 @@ rsx signif -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0.
 
 Two-pass streaming for Bonferroni / none: pass 1 counts markers, pass 2 writes
 directly with O(n_individuals) working memory.
+
+The first line of the table ends with =smallest_p=, the p-value of a perfect
+marker, and a warning tells when no marker can pass (see =distrib=). FASTA has no
+such line, but the warning is the same.
 
 FDR correction (=--correction fdr=) stores all marker p-values (O(n_markers)
 floats) for Benjamini–Hochberg, then *re-streams* the table to write hits — it
@@ -123,6 +138,11 @@ P(sex-linked), and =Candidate_Class=. Classes are =strict+posterior=,
 =strict_only=, =posterior_only=, and =bayes_factor_only=. If no marker meets
 any configured call threshold, the table retains the highest-posterior marker
 as =exploratory=. This row is a ranked lead, not a sex-linked marker call.
+
+The strict call is the chi-squared test with Bonferroni. =smallest_p= in the first
+line is its p-value for a perfect marker. A warning tells when no marker can
+be a strict call with these group sizes (see =distrib=). The Bayesian calls do not
+depend on this limit.
 
 Interpretation is directional. A male-biased high-evidence marker is a
 putative Y-linked RAD marker; a female-biased high-evidence marker is a
