@@ -16,6 +16,7 @@ Available on crates.io (`rsx-cli`, `rsxcore`), PyPI (`pyrsx`), GitHub Releases, 
 - [R Integration (`rsxr`)](https://rsx.rgoswami.me/howto/r-integration.html): In-process `.Call` bindings and `marker_table` tibble verbs.
 - [MCP Server (`rsx mcp`)](https://rsx.rgoswami.me/howto/mcp.html): Stdio JSON-RPC 2.0 Model Context Protocol setup (17 tools), resources, prompts, and pairing with `ookcite-mcp`.
 - [Architecture](https://rsx.rgoswami.me/explanation/architecture.html): Zero-copy `mmap` streaming, rolling 2-bit k-mer LUT, flat two-tier histograms, contingency lattices, L1-tiled SYRK PCA, Ozaki slice arithmetic, and formal verification (`formal/`).
+- [The Statistics Behind the Commands](https://rsx.rgoswami.me/explanation/statistics.html): Question, mathematics, steps, an example to redo by hand, and the limits of the tests, the corrections, the Bayes factor, the posterior, and the EM of `sexcheck`.
 - [Benchmarks](https://rsx.rgoswami.me/explanation/benchmarks.html): Four-panel literature benchmarks (8.38x geometric-mean speedup over C++ RADSex), v0.4.0 HPC wave speedups (up to 139.8x), and 60k-marker timings for all 7 new algorithms.
 - [Project News](https://rsx.rgoswami.me/news.html): Releases, EESSI 2026.06 inclusion, and publications (Atom feed: https://rsx.rgoswami.me/feed.xml).
 - [Usage & Adoption Stats](https://rsx.rgoswami.me/stats.html): Live downloads across crates.io, PyPI, GitHub Releases, citations, EESSI HPC availability, and cookieless Antics docs traffic via Meerkat (`_static/stats.json`).

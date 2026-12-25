@@ -2,8 +2,9 @@
 // Copyright 2024--present rsx-rs developers
 
 //! `sexcheck` command: Empirical Bayes EM sex-determination system inference
-//! (`XY`, `ZW`, or undifferentiated/`ESD`) and per-individual mislabelled /
-//! sex-reversed sample detector.
+//! (`XY`, `ZW` or `undifferentiated`) and per-individual mislabelled /
+//! sex-reversed sample detector. `undifferentiated` means that too few markers follow the
+//! groups. It is not evidence of environmental sex determination.
 //!
 //! Operates in two bounded-memory streaming passes:
 //! 1. **Pass 1 (parallel fold/reduce)**: accumulates the compressed `(g1, g2)`
@@ -11,7 +12,7 @@
 //!    Directional Empirical Bayes EM mixture (`autosomal`, `group1-specific`,
 //!    `group2-specific`) to estimate `pi_g1`, `pi_g2`, and identify the
 //!    sex-determination system (`XY`, `ZW`, `<g1>-heterogametic`,
-//!    `<g2>-heterogametic`, or `undifferentiated/ESD`).
+//!    `<g2>-heterogametic`, `bidirectional_sex_linked` or `undifferentiated`).
 //! 2. **Pass 2 (parallel fold/reduce)**: scores every individual using the
 //!    exact log-likelihood ratio summed across all high-posterior sex-linked
 //!    markers, inferring genetic sex and flagging discordant / sex-reversed

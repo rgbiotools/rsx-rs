@@ -17,17 +17,46 @@ All notable changes to rsx-rs are documented here.
   the number of perfect markers that the false discovery rate needs.
 - The FAQ answers "I found no marker. Does my species have no sex chromosome?" with a table of
   the animals needed.
+- **Manual page on the statistics** (`docs/orgmode/explanation/statistics.org`): for the
+  tests of one marker and of several populations, the corrections for many tests, the Bayes
+  factor, the directional posterior and the EM of `sexcheck`, it has the question, the
+  mathematics, the steps, an example to redo by hand, and the cases in which the method must
+  not be used. `rsxcore/tests/test_statistics_page.rs` works out every example and compares
+  it with the library and with the page.
+- **When a GPU helps** (`docs/orgmode/explanation/benchmarks.org`): measurements of an A100 and
+  an RTX 5070 with the time of each copy and of the calculation, next to the CPU of this
+  version. The raw files are in `benchmarks/results`, and `benchmarks/plot_cuda_benchmarks.py`
+  draws the figures from them. The older A100 file and its figures are gone.
+- `benchmarks/sexcheck_panel_size.py` draws small panels from one table and asks `sexcheck` for
+  their system. The table on the statistics page comes from it.
+- `pixi run -e benchmark test-benchmarks` tests the benchmark scripts and compares the numbers
+  of the manual with the raw results. CI runs it.
+- `rsxcore::commands::pca::accumulate_gram_streaming` is public, so that a program can time or
+  use the pass over the markers alone.
 
 ### Changed
 - The release workflow installs `dist` from an archive with a pinned SHA256 and
   no longer runs a downloaded script.
 - `CITATION.cff` gives the paper as the preferred citation, and lists the Zenodo
   record of the paper as data and not as an identifier of the software.
+- **`cmh` applies the correction of Tarone (1985) to the Breslow-Day test**, as the notes for
+  0.4.0 and the citations say. Up to now it wrote the plain sum. `BreslowDay_Stat` becomes a
+  little smaller and `BreslowDay_P` a little larger when the differences between the strata do
+  not cancel, so a marker close to `--heterogeneity-threshold` can lose its flag. The other
+  columns stay the same.
+- The example `benchmark_cuda_coverage` writes two times for one CPU core: `cpu_s` works out
+  every marker anew, and `cpu_rsx_s` is the code of the commands. It does not write the name of
+  the host.
 
 ### Fixed
 - `benchmarks/check_literature_manifest.py` rejects an accession that is not a
   BioProject, also in a commented row, and `run_literature_benchmarks.py` skips
   commented rows.
+- The manual named columns of `sexcheck` that the command does not write, and said that the
+  CUDA backend computes the chi-squared test only. The table of outputs in the README named
+  columns that `dosage`, `cmh`, `assoc`, `windows`, `alleles` and `discover` do not write.
+- The help of `sexcheck` and of its MCP tool said that it infers environmental sex
+  determination. The answer `undifferentiated` means that too few markers follow the groups.
 
 ## [0.5.0] - 2026-12-25
 

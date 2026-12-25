@@ -49,7 +49,7 @@ rsx distrib -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0
 | =-S= | 0.05    | Significance threshold |
 | =--correction= | bonferroni | Multiple testing (see note below) |
 | =--test= | chisq | Statistical test: chisq, fisher, gtest |
-| =--bayes= | | Add Bayes Factor + posterior columns per cell |
+| =--bayes= | | Add Bayes Factor + posterior columns per cell (see "The Bayesian model") |
 | =-C= | false   | Legacy alias for =--correction none= |
 
 Correction note:
@@ -79,7 +79,8 @@ See :doc:`../howto/faq`, "I found no marker. Does my species have no sex chromos
 
 * signif
 
-Extract markers significantly associated with a group.
+Extract markers significantly associated with a group. The three tests, the corrections
+and the Bayesian columns are explained in :doc:`../explanation/statistics`.
 
 #+begin_src bash
 rsx signif -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0.05] \
@@ -92,7 +93,7 @@ rsx signif -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0.
 | =--correction= | bonferroni | Multiple testing: bonferroni, fdr, none          |
 | =--test=       | chisq      | Statistical test: chisq, fisher, gtest           |
 | =--backend=    | cpu        | P-value backend: cpu or cuda                     |
-| =--bayes=      |            | Add Bayes Factor + posterior P(sex-linked) cols  |
+| =--bayes=      |            | Add Bayes Factor + posterior P(sex-linked) cols (see "The Bayesian model") |
 | =-a=           |            | Output FASTA instead of table                    |
 
 Two-pass streaming for Bonferroni / none: pass 1 counts markers, pass 2 writes
@@ -114,8 +115,9 @@ Bonferroni/none for FASTA).
 group as the enriched sex-linked group. FASTA output with =-a= emits marker
 sequences and does not include table-only Bayesian columns.
 
-The CUDA backend is available in builds made with =--features cuda= and is
-restricted to =--test chisq=. It sends two =u32= counts per marker to the
+The CUDA backend is available in builds made with =--features cuda= and computes all
+three tests. For one run it is slower than the CPU; see "When a GPU helps" in
+:doc:`../explanation/benchmarks`. It sends two =u32= counts per marker to the
 device and returns one =f64= p-value (8 bytes in each direction per marker).
 Backend selection never falls back silently. The host holds the count and
 p-value vectors (16 bytes per marker); FDR additionally holds the q-value
@@ -148,6 +150,27 @@ Interpretation is directional. A male-biased high-evidence marker is a
 putative Y-linked RAD marker; a female-biased high-evidence marker is a
 putative W-linked RAD marker. Bayes-factor-only rows are not sex-linked
 marker calls unless the posterior and QC outputs also support them.
+
+* The Bayesian model
+
+=signif --bayes=, =distrib --bayes= and =triage= take these options for the posterior and
+the Bayes factor. What the numbers mean is in :doc:`../explanation/statistics`.
+
+| Flag | Default | Description |
+|------+---------+-------------|
+| =--prior-probability= | 0.01 | Share of linked markers that you expect before the data |
+| =--linked-probability= | 0.9 | Probability that an individual follows the pattern of a linked marker |
+| =--null-prevalence= | 0.5 | Probability that an individual carries a marker that is not linked |
+| =--group1-linked-weight= | 0.5 | Share of the linked markers that belong to the first group |
+| =--posterior-linked-family= | fixed | =fixed=, or =beta= for a range of probabilities in place of =--linked-probability= |
+| =--posterior-linked-probability= | | The fixed probability, when it is not that of =--linked-probability= |
+| =--posterior-linked-alpha=, =--posterior-linked-beta= | 1, 1 | Shapes of the Beta distribution; 1 and 1 is flat |
+| =--posterior-null-family= | fixed | =fixed=, or =beta= for a range of probabilities in place of =--null-prevalence= |
+| =--posterior-null-probability= | | The fixed probability, when it is not that of =--null-prevalence= |
+| =--posterior-null-alpha=, =--posterior-null-beta= | 1, 1 | Shapes of the Beta distribution |
+| =--bf-group1-alpha=, =--bf-group1-beta= | 1, 1 | Bayes factor: belief about the frequency in the first group |
+| =--bf-group2-alpha=, =--bf-group2-beta= | 1, 1 | The same for the second group |
+| =--bf-null-alpha=, =--bf-null-beta= | 1, 1 | The same for one frequency in both groups |
 
 * freq
 
@@ -318,7 +341,9 @@ Classifies hits as =X_like_g1_2x=, =X_like_g2_2x=, or =dosage_biased=.
 * cmh
 
 Population-stratified Cochran–Mantel–Haenszel test with common odds ratio and
-Breslow–Day / Tarone homogeneity testing across subpopulations or batches.
+the Breslow–Day test of whether the odds ratio is the same in all subpopulations or
+batches, with the correction of Tarone. Both are explained in
+:doc:`../explanation/statistics`.
 
 #+begin_src bash
 rsx cmh -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <cmh.tsv> \
@@ -333,6 +358,9 @@ rsx cmh -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <cmh.tsv> \
 | =--heterogeneity-threshold= | 0.01 | Breslow–Day homogeneity flag cutoff |
 | =--no-continuity= | false | Disable Yates 0.5 continuity correction on CMH \(\chi^2\) |
 | =--all= | false | Write all tested markers |
+
+Without =--all=, the output has the markers with =CMH_Q= below =-q=, and those with
+=Heterogeneous= equal to =True= whatever their =CMH_Q=.
 
 Uses precomputed per-stratum bitset masks (=popcount(row & mask)=) to
 evaluate all strata in a single parallel pass without hash lookups.
@@ -484,18 +512,32 @@ variance-inflation collinearity guard).
 
 * sexcheck
 
-Infer the sex-determination system (=XY=, =ZW=, or =undifferentiated=) via a
-3-component Directional Empirical Bayes EM model and flag mislabelled or
-sex-reversed individuals via per-sample log-likelihood ratios (LLR).
+Infer the sex-determination system (=XY=, =ZW=, =undifferentiated=, or
+=bidirectional_sex_linked=) via a 3-component Directional Empirical Bayes EM model and
+flag mislabelled or sex-reversed individuals via per-sample log-likelihood ratios. Where
+the numbers come from, and when not to trust them, is in
+:doc:`../explanation/statistics`.
 
 #+begin_src bash
 rsx sexcheck -t <table.tsv> -p <popmap.tsv> -o <sexcheck.tsv> [-d 1] [-G M,F] \
   [--posterior-threshold 0.9] [--linked-probability 0.9] [--min-informative 3]
 #+end_src
 
-Prints the inferred system summary to =stderr= and writes per-individual
-=Reported_Group=, =Inferred_Group=, =LLR_Group1_vs_Group2=, =N_G1_Hits=,
-=N_G2_Hits=, and =Flag= (=OK= / =SWAP_OR_SEX_REVERSAL= / =AMBIGUOUS=) to TSV.
+Prints the inferred system to =stderr=. The first line of the TSV has it too, with
+=pi_g1= and =pi_g2=, the shares of markers that follow the first and the second group,
+and the numbers of markers counted for each. Then follows one row for each individual:
+
+| Column | Meaning |
+|--------+---------|
+| =Reported_Group= | Group in the popmap, or =unassigned= |
+| =Inferred_Group= | Group by the counted markers, =ambiguous=, or =undetermined= when there are fewer than =--min-informative= |
+| =Status= | =concordant=, =discordant_swap=, =ambiguous=, =undetermined= or =unassigned= |
+| ={G}_Markers_Present= | Counted markers of each group that the individual carries |
+| =LogLR_{G1}_vs_{G2}= | Log-likelihood ratio of the first group against the second |
+| =Posterior_{G1}= | Probability of the first group |
+
+With group names other than those of males and females, the system is
+=<group>-heterogametic=.
 
 * windows
 

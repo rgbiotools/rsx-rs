@@ -450,8 +450,8 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "rsx_run_sexcheck",
-            "title": "Infer XY/ZW/ESD System & Flag Sex-Reversed Samples",
-            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer XY/ZW/undifferentiated sex determination and flag mislabelled or sex-reversed individuals.",
+            "title": "Infer XY/ZW System & Flag Sex-Reversed Samples",
+            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer an XY or ZW system, or undifferentiated when too few markers follow the groups, and flag mislabelled or sex-reversed individuals.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

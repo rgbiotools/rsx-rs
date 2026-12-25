@@ -3,6 +3,7 @@
 
 //! `pca` command: streaming PCA of the depth matrix.
 
+use crate::compute_backend::GramTotals;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::source::MarkerStream;
 use std::io::Write;
@@ -130,13 +131,14 @@ pub(crate) fn compute_pca_with_source<S: MarkerStream>(
 }
 
 /// Streaming contraction pass: uncentered Gram upper triangle + column sums.
-type GramStreamingAcc = (Vec<f64>, Vec<f64>, u64);
-
-fn accumulate_gram_streaming<S: MarkerStream>(
+///
+/// This is the pass over the markers that [`run`] makes for `n` individuals. On the CPU it
+/// adds integers, skips the zeros of sparse rows and shares the markers among the threads.
+pub fn accumulate_gram_streaming<S: MarkerStream>(
     source: &S,
     n: usize,
     backend: crate::compute_backend::PValueBackend,
-) -> Result<GramStreamingAcc, Box<dyn std::error::Error>> {
+) -> Result<GramTotals, Box<dyn std::error::Error>> {
     if backend == crate::compute_backend::PValueBackend::Cpu
         && let Some(exact) = accumulate_gram_cpu_exact(source, n)?
     {
@@ -164,7 +166,7 @@ fn accumulate_gram_streaming<S: MarkerStream>(
 fn accumulate_gram_cpu_exact<S: MarkerStream>(
     source: &S,
     n: usize,
-) -> Result<Option<GramStreamingAcc>, Box<dyn std::error::Error>> {
+) -> Result<Option<GramTotals>, Box<dyn std::error::Error>> {
     let acc = ExactGram::zeros(n);
     #[cfg(feature = "parallel")]
     let mut acc = source.par_fold_reduce(acc, ExactGram::fold, ExactGram::reduce)?;
