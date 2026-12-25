@@ -503,7 +503,10 @@ labels agree with them. For the rockcod both shares sit at the lowest value that
   | 12 + 12 | 195 | 0 | 5 |
   | 14 + 14 | 200 | 0 | 0 |
 
-  For a species with as few markers as the tench, take more than ten fish of each sex.
+  For a species with as few markers as the tench, take more than ten fish of each sex. And
+  look at the counts: in three of the panels of 12 + 12, the answer was =ZW=, because the
+  females drawn for them shared 38 to 76 markers that the males lack, more than the six
+  markers of the Y. Related females would do the same.
 
 *When not to trust the sex of an individual.*
 
