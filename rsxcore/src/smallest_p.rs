@@ -137,21 +137,24 @@ impl Comparison<'_> {
             1 => String::new(),
             _ => format!(" ({} divided by {n_tests} markers)", Cg(self.level)),
         };
-        let consequence = match self.correction {
-            CorrectionMethod::Fdr => {
-                match separations_needed(self.method, n1, n2, n_tests, self.level) {
-                    Some(k) => format!("Nothing passes unless {k} markers are as good as that"),
-                    None => "No marker can pass".into(),
-                }
-            }
-            CorrectionMethod::Bonferroni | CorrectionMethod::None => "No marker can pass".into(),
+        // Under FDR the limit rises with the number of good markers, so together they can pass
+        let together = match self.correction {
+            CorrectionMethod::Fdr => separations_needed(self.method, n1, n2, n_tests, self.level),
+            CorrectionMethod::Bonferroni | CorrectionMethod::None => None,
+        };
+        let (marker, consequence) = match together {
+            Some(k) => (
+                "one marker alone",
+                format!("Nothing passes unless {k} markers are as good as that"),
+            ),
+            None => ("a marker", "No marker can pass".into()),
         };
         let remedy = match animals_needed(self.method, n_tests, self.level) {
             Some(n) => format!("One perfect marker passes with at least {n} {g1} and {n} {g2}"),
             None => "No number of animals is enough, because p-values stop at 1e-16".into(),
         };
         Some(format!(
-            "{} markers were tested in {n1} {g1} and {n2} {g2}. A perfect marker, in all of one group and none of the other, reaches p = {} in {test}, but one marker alone passes only below {}{corrected}. {consequence}, so finding none does not mean that the species has no sex chromosome. {remedy}",
+            "{} markers were tested in {n1} {g1} and {n2} {g2}. A perfect marker, in all of one group and none of the other, reaches p = {} in {test}, but {marker} passes only below {}{corrected}. {consequence}, so finding none does not mean that the species has no sex chromosome. {remedy}",
             self.n_markers,
             Cg(p),
             Cg(limit),

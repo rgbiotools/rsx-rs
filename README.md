@@ -145,7 +145,7 @@ M	F	Markers	P	CorrectedP	Signif	Bias
 The full table has 35 cells (every pair with a defined test, including cells whose marker count is 0). None of them pass Bonferroni on this panel, and none can. `smallest_p` in the first line is the p-value of a perfect marker, in all individuals of one group and in none of the other. When it does not pass the corrected limit, `distrib`, `signif` and `triage` print a warning on stderr:
 
 ```text
-warning: distrib: 469 markers were tested in 5 M and 5 F. A perfect marker, in all of one group and none of the other, reaches p = 0.011412 in the chi-squared test with Yates' correction, but one marker alone passes only below 0.00010661 (0.05 divided by 469 markers). No marker can pass, so finding none does not mean that the species has no sex chromosome. One perfect marker passes with at least 10 M and 10 F
+warning: distrib: 469 markers were tested in 5 M and 5 F. A perfect marker, in all of one group and none of the other, reaches p = 0.011412 in the chi-squared test with Yates' correction, but a marker passes only below 0.00010661 (0.05 divided by 469 markers). No marker can pass, so finding none does not mean that the species has no sex chromosome. One perfect marker passes with at least 10 M and 10 F
 ```
 
 `signif` with the default correction (`bonferroni`) and `--bayes` writes the header and no data rows:
