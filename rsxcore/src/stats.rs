@@ -266,7 +266,11 @@ pub(crate) fn fisher_probability(
     };
     let [a, b, c, d] = [n_g1, b, n_g2, d].map(u64::from);
     // The two group orders must evaluate the same products in the same order.
-    let [a, b, c, d] = if (a, b) <= (c, d) { [a, b, c, d] } else { [c, d, a, b] };
+    let [a, b, c, d] = if (a, b) <= (c, d) {
+        [a, b, c, d]
+    } else {
+        [c, d, a, b]
+    };
 
     let observed = exp_certified(special::ln_hypergeometric(a, b, c, d));
     // No table of the sum is more likely than the observed one
@@ -296,9 +300,8 @@ pub(crate) fn fisher_probability(
             grow2 += 1.0;
             let step = shrink1 * shrink2 / (grow1 * grow2);
             if wide {
-                (relative, residual) = special::fisher_step(
-                    (relative, residual), [shrink1, shrink2], [grow1, grow2],
-                );
+                (relative, residual) =
+                    special::fisher_step((relative, residual), [shrink1, shrink2], [grow1, grow2]);
             } else {
                 relative *= step;
             }
@@ -1920,9 +1923,9 @@ mod tests {
             (4_000_000_000, 18, 0.999_678_857_667_763_3),
             (1_000_000, 2, 0.997_743_244_674_811_2),
         ] {
-            let p = g_test(n/2, n/2 + extra, n, n);
+            let p = g_test(n / 2, n / 2 + extra, n, n);
             assert!((p - expected).abs() < 2e-15, "{n} {extra}: {p}");
-            assert_eq!(p, g_test(n/2 + extra, n/2, n, n));
+            assert_eq!(p, g_test(n / 2 + extra, n / 2, n, n));
         }
     }
 
@@ -1930,8 +1933,20 @@ mod tests {
     fn fisher_tails_keep_their_relative_accuracy_in_both_orders() {
         // Sum the two tails from their first admissible tables at 90 digits.
         for (a, c, n, m, expected) in [
-            (1_892_248_690, 789_836_782, 3_057_917_462, 1_276_145_584, 8.975_604_985_843_787e-14),
-            (1_037_373_975, 900_983_610, 3_773_055_587, 3_276_060_179, 2.954_971_596_936_830_3e-13),
+            (
+                1_892_248_690,
+                789_836_782,
+                3_057_917_462,
+                1_276_145_584,
+                8.975_604_985_843_787e-14,
+            ),
+            (
+                1_037_373_975,
+                900_983_610,
+                3_773_055_587,
+                3_276_060_179,
+                2.954_971_596_936_830_3e-13,
+            ),
             (1, 38, 23, 40, 1.147_739_982_797_646_2e-13),
         ] {
             let p = fisher_exact(a, c, n, m);

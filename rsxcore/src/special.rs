@@ -170,9 +170,9 @@ pub(crate) fn table_deviance(a: u64, b: u64, c: u64, d: u64) -> f64 {
         (c, row1, col2, -gap),
         (d, row2, col2, gap),
     ];
-    crate::eft::sum_of(cells.map(|(cell, row, col, gap)| {
-        deviance(cell as f64, row as f64 * col as f64 / n, gap)
-    }))
+    crate::eft::sum_of(
+        cells.map(|(cell, row, col, gap)| deviance(cell as f64, row as f64 * col as f64 / n, gap)),
+    )
 }
 
 /// Log probability with the factorials split into their leading terms
