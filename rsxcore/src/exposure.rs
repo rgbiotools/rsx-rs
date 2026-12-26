@@ -169,12 +169,7 @@ impl Sample {
 }
 
 /// Up to `most` markers that `accept` takes, in the order of their keys.
-fn sample<S, F>(
-    source: &S,
-    most: usize,
-    columns: &[usize],
-    accept: F,
-) -> io::Result<Vec<Vec<u16>>>
+fn sample<S, F>(source: &S, most: usize, columns: &[usize], accept: F) -> io::Result<Vec<Vec<u16>>>
 where
     S: MarkerStream,
     F: Fn(&[u16]) -> bool + Send + Sync + Clone,
@@ -415,9 +410,23 @@ fn orthonormalise(basis: &mut [f64], n: usize, k: usize) {
     }
 }
 
-/// Axes of a residual matrix that are stronger than those of the same rows shuffled, scaled to
-/// a mean square of one.
+/// Test an axis against the strongest sign-flipped residuals. A local difference
+/// in copy number can give a few markers very large projections on the same
+/// direction. Require the axis to clear the same threshold with the largest
+/// five percent of squared projections capped at the panel's 95th percentile.
+/// The fit uses the full depths and the original unit vector.
 fn axes_above_chance(residuals: &[f64], n: usize, most: usize) -> (usize, Vec<f64>) {
+    panel_axes(residuals, n, most, true)
+}
+
+/// A provisional axis lets the panel admit fragments lost from one
+/// library. Those fragments cannot pass the initial common-marker test.
+fn panel_axes(
+    residuals: &[f64],
+    n: usize,
+    most: usize,
+    require_support: bool,
+) -> (usize, Vec<f64>) {
     if most == 0 || residuals.is_empty() {
         return (0, Vec::new());
     }
@@ -432,14 +441,33 @@ fn axes_above_chance(residuals: &[f64], n: usize, most: usize) -> (usize, Vec<f6
     }
     let (values, vectors) = leading_eigen(&gram(residuals, n), n, most);
     let limit = ABOVE_CHANCE * ABOVE_CHANCE * chance;
-    let r = values.iter().filter(|&&value| value > limit).count();
     let k = values.len();
     let scale = (n as f64).sqrt();
-    let mut axes = Vec::with_capacity(n * r);
-    for i in 0..n {
-        axes.extend(vectors[i * k..i * k + r].iter().map(|value| value * scale));
+    let mut selected = Vec::new();
+    for (j, &value) in values.iter().enumerate() {
+        if value <= limit {
+            continue;
+        }
+        let direction: Vec<_> = (0..n).map(|i| vectors[i * k + j]).collect();
+        if !require_support {
+            selected.push(direction);
+            continue;
+        }
+        let mut energy: Vec<_> = residuals
+            .chunks_exact(n)
+            .map(|row| dot2(row, &direction).powi(2))
+            .collect();
+        let last = energy.len() - 1 - energy.len() / 20;
+        let cap = *energy.select_nth_unstable_by(last, f64::total_cmp).1;
+        if sum_of(energy.iter().map(|x| x.min(cap))) > limit {
+            selected.push(direction);
+        }
     }
-    (r, axes)
+    let mut axes = Vec::with_capacity(n * selected.len());
+    for i in 0..n {
+        axes.extend(selected.iter().map(|direction| direction[i] * scale));
+    }
+    (selected.len(), axes)
 }
 
 fn median(values: &mut [f64]) -> f64 {
@@ -741,7 +769,9 @@ impl Exposure {
         // A tag absent from a whole group can be the signal under test. An
         // extreme of a depth axis may consist entirely of the other group.
         let shared = |depths: &[u16]| {
-            groups.iter().all(|group| group.iter().any(|&i| depths[i] > 0))
+            groups
+                .iter()
+                .all(|group| group.iter().any(|&i| depths[i] > 0))
         };
         let common = {
             let deep: Vec<_> = deep.iter().map(|&i| columns[i]).collect();
@@ -786,7 +816,7 @@ impl Exposure {
         if common.len() < LEAST_PANEL || options.max_axes == 0 {
             return Ok(size_only());
         }
-        (factors.r, factors.axes) = axes_above_chance(&logs, n, options.max_axes.min(6));
+        (factors.r, factors.axes) = panel_axes(&logs, n, options.max_axes.min(6), false);
 
         let (mut y, mut u) = (y, Vec::new());
         for round in 0..ROUNDS {
@@ -809,6 +839,22 @@ impl Exposure {
             }
             if y.is_empty() {
                 return Ok(size_only());
+            }
+            // Only a few affected markers can survive in every library. Check
+            // for broad support once the other ends of the axes have had a
+            // chance to contribute their markers. Retain the provisional
+            // directions when the expanded panel confirms their full rank.
+            if round == 0 && factors.r > 0 {
+                let (_, residuals) = size_factors(&y, n);
+                let (rank, axes) = axes_above_chance(&residuals, n, factors.r);
+                if rank == 0 {
+                    return Ok(size_only());
+                }
+                if rank < factors.r {
+                    factors.r = rank;
+                    factors.axes = axes;
+                    u = factors.fit_all(&y, 0.02);
+                }
             }
             factors.alternate(&y, &mut u, 0.05, 8);
             log::info!(
@@ -1098,6 +1144,35 @@ mod tests {
             assert!((left - right).abs() < 1e-12);
         }
         assert!(cholesky(&mut [1.0, 2.0, 2.0, 1.0], 2).is_none());
+    }
+
+    #[test]
+    fn an_exposure_axis_needs_support_across_the_panel() {
+        let n = 48;
+        let panel = |affected| {
+            let rows: Vec<_> = (0..400 * n)
+                .map(|index| {
+                    let noise = if mix(index as u64 + 7) & 1 == 0 {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let direction = if index % n < n / 2 { -1.0 } else { 1.0 };
+                    if index / n < affected {
+                        noise + 1.8 * direction
+                    } else {
+                        noise
+                    }
+                })
+                .collect();
+            axes_above_chance(&rows, n, 3)
+        };
+        // Ten copy-number tags and a library effect on a third of the panel
+        // share a direction. Only the second should inform exposure.
+        assert_eq!(panel(10).0, 0);
+        let (k, axes) = panel(134);
+        assert_eq!(k, 1);
+        assert!(sum2(&axes[..n / 2]).abs() > 0.95 * (n / 2) as f64);
     }
 
     #[test]
