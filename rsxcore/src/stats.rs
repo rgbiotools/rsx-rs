@@ -763,14 +763,7 @@ pub fn posterior_sex_linked_with_model(
         -ln1p_certified(-model.linkage_prior),
     ]);
 
-    // Posterior = 1 / (1 + exp(-log_odds))
-    if log_odds > 20.0 {
-        1.0 // overflow guard
-    } else if log_odds < -20.0 {
-        0.0
-    } else {
-        1.0 / (1.0 + exp_certified(-log_odds))
-    }
+    sigmoid_pair(log_odds, 0.0).0
 }
 
 fn log_prevalence_marginal(k: u64, n: u64, prior: PrevalencePrior) -> f64 {
@@ -850,14 +843,7 @@ pub fn empirical_bayes_em(
         let Some(delta) = delta_ll else {
             return 0.0;
         };
-        let log_odds = delta + log_prior_odds;
-        if log_odds > 20.0 {
-            1.0
-        } else if log_odds < -20.0 {
-            0.0
-        } else {
-            1.0 / (1.0 + exp_certified(-log_odds))
-        }
+        sigmoid_pair(delta + log_prior_odds, 0.0).0
     }
 
     let mut pi = 0.01f64; // initial estimate
@@ -2167,6 +2153,15 @@ mod tests {
     }
 
     // === Posterior sex-linked ===
+    #[test]
+    fn directional_posterior_retains_both_tails() {
+        let low = posterior_sex_linked(10, 10, 20, 20, 0.01, 0.9);
+        let odds = (0.9_f64 * 0.1 / 0.25).powi(20) / 99.0;
+        assert!((low / (odds / (1.0 + odds)) - 1.0).abs() < 1e-13);
+        let high = posterior_sex_linked(22, 0, 22, 22, 0.01, 0.9);
+        let odds = (1.8_f64.powi(44) + 0.2_f64.powi(44)) / 198.0;
+        assert!(high < 1.0 && (high - odds / (1.0 + odds)).abs() < 1e-15);
+    }
     #[test]
     fn test_posterior_strong_signal() {
         let post = posterior_sex_linked(10, 0, 10, 10, 0.01, 0.9);
