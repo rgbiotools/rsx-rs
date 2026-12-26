@@ -1790,7 +1790,10 @@ mod tests {
             ),
             (error(&|p| p.label_error = 0.5), "--label-error"),
             (error(&|p| p.signif_threshold = 0.0), "--signif-threshold"),
-            (error(&|p| p.signif_threshold = f32::NAN), "--signif-threshold"),
+            (
+                error(&|p| p.signif_threshold = f32::NAN),
+                "--signif-threshold",
+            ),
             (error(&|p| p.signif_threshold = 1.1), "--signif-threshold"),
             (error(&|p| p.sexcheck_error = 0.0), "--sexcheck-error"),
             (error(&|p| p.min_posterior = 1.5), "--min-posterior"),
