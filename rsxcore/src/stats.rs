@@ -625,7 +625,10 @@ pub(crate) fn bayes_factor_2x2_with_validated_model(
             model.null,
         ]
         .iter()
-        .all(|p| (p.alpha + p.beta).powi(2) <= n as f64)
+        .all(|p| {
+            let size = p.alpha + p.beta;
+            size * size <= n as f64
+        })
     {
         let shift = |k, t, p: BetaPrior| special::change_from_uniform(k, t, p.alpha, p.beta);
         return exp_certified(crate::eft::sum2(&[
@@ -1972,9 +1975,9 @@ mod tests {
                 900_983_610,
                 3_773_055_587,
                 3_276_060_179,
-                2.954_971_596_936_830_3e-13,
+                2.954_971_596_936_83e-13,
             ),
-            (1, 38, 23, 40, 1.147_739_982_797_646_2e-13),
+            (1, 38, 23, 40, 1.147_739_982_797_646e-13),
         ] {
             let p = fisher_exact(a, c, n, m);
             assert!((p / expected - 1.0).abs() < 5e-14, "{a} {c}: {p}");
