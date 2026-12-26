@@ -78,7 +78,10 @@ Init == i = 0
 
 Next == IF i < Pow2(BufLen) - 1 THEN i' = i + 1 ELSE UNCHANGED i
 
-Spec == Init /\ [][Next]_i
+\* Weak fairness rules out an infinite pause before the last newline mask.
+Spec == Init /\ [][Next]_i /\ WF_i(Next)
+
+Enumerates == <>(i = Pow2(BufLen) - 1)
 
 Inv == i \in 0..(Pow2(BufLen) - 1) /\ PartitionOk(i) /\ ReductionOk
 
