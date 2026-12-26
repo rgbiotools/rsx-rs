@@ -1095,10 +1095,9 @@ pub fn broken_stick_significant_pcs(eigenvalues_desc: &[f64]) -> usize {
 
 /// Upper-tail survival function \(P(\chi^2_{\text{df}} \ge x)\) for any `df >= 1`.
 ///
-/// Uses exact `erfc` for `df == 1`, the exponential for `df == 2`, and the regularized upper
-/// incomplete gamma function \(Q(\text{df}/2, x/2)\) for other `df`, in a number of steps that
-/// does not grow with `df` or `x`. The largest relative error found is 2e-13, and 2e-14 for
-/// tails above 1e-16.
+/// The one- and two-degree cases use the complementary error function
+/// and the exponential. Other degrees use the regularized upper incomplete
+/// gamma function at half the degrees of freedom and half the statistic.
 ///
 /// An infinite statistic has the tail 0. A statistic that is NaN gives 1, as in
 /// [`chi_squared_p`], [`g_test`] and [`student_t_two_sided_p`]: a test that could not be

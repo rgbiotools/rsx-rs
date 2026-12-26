@@ -1576,9 +1576,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rgsafemath-core"
-version = "0.12.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cc4efdfba0fa86351d364f5c4a5f55ec799bef11985ba9276b6e434c4eda981"
+checksum = "6697aef6ae1679c45673a920f6a286d97a3c67dafb6097d8db5ed8dcba58d1c1"
 
 [[package]]
 name = "rsxcore"

@@ -1,9 +1,8 @@
 // GPL-3.0-or-later
 // Copyright 2024--present rsx-rs developers
 
-//! Special functions behind the tests of [`crate::stats`] that [`rgsafemath_core`] does not
-//! have: the incomplete gamma function for a large shape, the hypergeometric probability and
-//! the beta-binomial probability.
+//! The tests in [`crate::stats`] use the hypergeometric and beta-binomial
+//! probabilities here and the regularized gamma function in [`rgsafemath_core`].
 //!
 //! The number of steps of each function has a bound that does not depend on its arguments,
 //! except in `is_likelier`, where the caller gives it. The reference grid in
@@ -15,10 +14,7 @@
 //! doi:10.1145/131766.131776), and Gil, Segura and Temme (2012, doi:10.1137/120872553).
 
 use crate::eft::{Sum2, two_prod_fma};
-use rgsafemath_core::{
-    erfc_certified, erfcx_certified, exp_certified, fast_two_sum, ln_certified, ln_gamma_certified,
-    ln1p_certified,
-};
+use rgsafemath_core::{fast_two_sum, gamma_inc_certified, ln_certified, ln_gamma_certified, ln1p_certified};
 use std::f64::consts::TAU;
 
 /// Stirling's series for ln Γ(x) in powers of 1/x² (DLMF 5.11.1). The CUDA kernels take these
@@ -256,181 +252,9 @@ fn divide(x: (f64, f64), y: (f64, f64)) -> (f64, f64) {
     fast_two_sum(quotient, rest / y.0)
 }
 
-/// Below this shape finite sums are short and avoid the truncation error at x = 2a.
-const TEMME_FROM: f64 = 16.0;
-
-/// η/(λ - 1) in powers of η, with η²/2 = λ - 1 - ln λ and the sign of λ - 1.
-const TEMME: [f64; 26] = [
-    1.0,
-    -0.3333333333333333,
-    0.08333333333333333,
-    -0.014814814814814815,
-    0.0011574074074074073,
-    0.0003527336860670194,
-    -0.0001787551440329218,
-    3.919263178522438e-05,
-    -2.185448510679992e-06,
-    -1.85406221071516e-06,
-    8.296711340953087e-07,
-    -1.7665952736826078e-07,
-    6.707853543401498e-09,
-    1.0261809784240309e-08,
-    -4.382036018453353e-09,
-    9.14769958223679e-10,
-    -2.5514193994946248e-11,
-    -5.830772132550426e-11,
-    2.4361948020667415e-11,
-    -5.0276692801141755e-12,
-    1.1004392031956135e-13,
-    3.371763262400985e-13,
-    -1.392388722418162e-13,
-    2.8534893807047445e-14,
-    -5.139111834242572e-16,
-    -1.9752288294349442e-15,
-];
-
-/// Regularized upper incomplete gamma function Q(a, x) = Γ(a, x)/Γ(a) for a >= 1.
-///
-/// - For small whole or half shapes above the lower tail, use a finite recurrence.
-/// - a >= 16 and a/2 <= x <= 2a: Temme's uniform expansion.
-/// - Other x < a + 1: the series of P(a, x), and Q = 1 - P with P <= 0.87.
-/// - Other x: the continued fraction of Q(a, x).
-///
-/// Away from the mean, the ratio of successive terms stays below a constant.
-/// The reference grid and deep-tail regression cases check the error separately.
+/// Upper regularized gamma ratio used in the chi-squared tail and its reference grid.
 pub(crate) fn gamma_q(a: f64, x: f64) -> f64 {
-    debug_assert!(a >= 1.0);
-    if x <= 0.0 {
-        1.0
-    } else if x.is_infinite() {
-        0.0
-    } else if a < TEMME_FROM && (2.0 * a).fract() == 0.0 && x >= 0.5 * a {
-        gamma_q_steps(a, x)
-    } else if a >= TEMME_FROM && (0.5 * a..=2.0 * a).contains(&x) {
-        gamma_q_near_mean(a, x)
-    } else if x < a + 1.0 {
-        1.0 - gamma_density(a, x) * lower_series(a, x)
-    } else {
-        gamma_density(a, x) * upper_fraction(a, x)
-    }
-}
-
-/// Q(a+1,x) = Q(a,x) + exp(-x) x^a / Gamma(a+1). Start at Q(1,x)
-/// or Q(1/2,x) and carry the common exponential outside the sum.
-fn gamma_q_steps(a: f64, x: f64) -> f64 {
-    if x > 1024.0 {
-        // Even Q(16,1024) is below the smallest subnormal.
-        return 0.0;
-    }
-    let (mut order, first, mut term) = if a.fract() == 0.0 {
-        (1.0, 1.0, x)
-    } else {
-        (
-            0.5,
-            erfcx_certified(x.sqrt()),
-            2.0 * (x / std::f64::consts::PI).sqrt(),
-        )
-    };
-    let mut sum = Sum2::from_value(first);
-    while order < a {
-        sum.add(term);
-        order += 1.0;
-        term *= x / order;
-    }
-    if x < 700.0 {
-        exp_certified(-x) * sum.value()
-    } else {
-        let part = exp_certified(-0.5 * x);
-        (part * sum.value()) * part
-    }
-}
-
-/// x^a e^(-x) / Γ(a).
-fn gamma_density(a: f64, x: f64) -> f64 {
-    if a < STIRLING_FROM {
-        let mut exponent = Sum2::from_value(-x);
-        exponent.add_prod(a, ln_certified(x));
-        exponent.add(-ln_gamma_certified(a));
-        exp_certified(exponent.value())
-    } else {
-        (a / TAU).sqrt() * exp_certified(-deviance(a, x, x - a) - stirling_correction(a))
-    }
-}
-
-/// Sum of x^n / (a (a + 1) ... (a + n)), the series of P(a, x) (DLMF 8.7.1).
-fn lower_series(a: f64, x: f64) -> f64 {
-    let mut order = a;
-    let mut term = 1.0 / a;
-    let mut sum = Sum2::from_value(term);
-    while term > sum.value() * 1e-16 {
-        order += 1.0;
-        term *= x / order;
-        sum.add(term);
-    }
-    sum.value()
-}
-
-/// Continued fraction of Γ(a, x) / (x^a e^(-x)) for x >= a + 1 (DLMF 8.9.2), by the method of
-/// Lentz.
-fn upper_fraction(a: f64, x: f64) -> f64 {
-    let mut b = x + 1.0 - a;
-    let mut c = f64::INFINITY;
-    let mut d = 1.0 / b;
-    let mut value = d;
-    for i in 1..=100 {
-        let i = f64::from(i);
-        let numerator = -i * (i - a);
-        b += 2.0;
-        d = 1.0 / (numerator * d + b);
-        c = b + numerator / c;
-        let factor = d * c;
-        value *= factor;
-        if (factor - 1.0).abs() < 1e-15 {
-            break;
-        }
-    }
-    value
-}
-
-/// Q(a, x) for a large `a` and x near it, by the expansion of Temme (1979; DLMF 8.12.4).
-///
-/// With λ = x/a and η as in [`TEMME`], Q = erfc(η sqrt(a/2))/2 + e^(-aη²/2)/sqrt(2πa) S. The
-/// derivative of Q gives ηS = S'/a + η/(λ - 1)/Γ*(a) - 1, where Γ*(a) is the factor that
-/// Stirling's formula lacks. The coefficients of S Γ*(a) = Σ βₙ ηⁿ thus follow from the last
-/// one downwards, βₙ₋₁ = fₙ + (n + 1) βₙ₊₁/a with fₙ from [`TEMME`], and Γ*(a) = 1 + β₁/a
-/// (Gil, Segura and Temme 2012).
-fn gamma_q_near_mean(a: f64, x: f64) -> f64 {
-    let m = (x - a) / a;
-    let half_square = log1p_gap(m);
-    let eta = (2.0 * half_square).sqrt().copysign(m);
-    let (mut above, mut own, mut sum) = (0.0, 0.0, 0.0);
-    for (n, f) in TEMME.iter().enumerate().skip(1).rev() {
-        let below = f + (n + 1) as f64 / a * above;
-        (above, own) = (own, below);
-        sum = sum * eta + below;
-    }
-    let s = sum / (1.0 + above / a);
-    // Compute x - a - a ln(x/a) with s = (x-a)/(x+a). Carry the
-    // rounding error of s into the leading product in the far tail.
-    let exponent = if m > 0.0 {
-        let gap = x - a;
-        let ratio = divide((gap, 0.0), fast_two_sum(x, a));
-        let square = ratio.0 * ratio.0;
-        let series = ATANH
-            .iter()
-            .rev()
-            .fold(0.0, |acc, term| acc * square + term);
-        let leading = multiply((gap, 0.0), ratio);
-        leading.0 + (leading.1 - (2.0 * a * ratio.0) * square * series)
-    } else {
-        a * half_square
-    };
-    let correction = s / (TAU * a).sqrt();
-    if m > 0.0 {
-        exp_certified(-exponent) * (0.5 * erfcx_certified(exponent.sqrt()) + correction)
-    } else {
-        0.5 * erfc_certified(-exponent.sqrt()) + exp_certified(-exponent) * correction
-    }
+    gamma_inc_certified(a, x).1
 }
 
 #[cfg(test)]
