@@ -90,8 +90,15 @@ def screen(args, names, groups, k, depth, work):
 
     def run(command, minimum, *extra):
         rsx(
-            args.rsx, args.threads, command, *shared,
-            "-o", str(result), "-d", str(minimum), *extra,
+            args.rsx,
+            args.threads,
+            command,
+            *shared,
+            "-o",
+            str(result),
+            "-d",
+            str(minimum),
+            *extra,
         )
 
     run("sexcheck", depth)
@@ -99,7 +106,9 @@ def screen(args, names, groups, k, depth, work):
     run("signif", depth)
     test, called = read_result(result, id=int)
     run("triage", depth)
-    _, classified = read_result(result, id=int, Strict_Call=flag_value, Posterior_Call=flag_value)
+    _, classified = read_result(
+        result, id=int, Strict_Call=flag_value, Posterior_Call=flag_value
+    )
     strict = classified["Strict_Call"].astype(bool)
     if not np.array_equal(np.sort(classified["id"][strict]), np.sort(called["id"])):
         raise ValueError("signif and the strict calls of triage differ")
@@ -124,7 +133,14 @@ def screen(args, names, groups, k, depth, work):
     }
     for key in ("n_tested", "n_fitted", "n_axes", "axes_explain", "excess"):
         row[key] = fitted[key]
-    for key in ("sex_system", "depth_check", "fit_g1", "fit_g2", "n_g1_markers", "n_g2_markers"):
+    for key in (
+        "sex_system",
+        "depth_check",
+        "fit_g1",
+        "fit_g2",
+        "n_g1_markers",
+        "n_g2_markers",
+    ):
         row[key] = sex[key]
     return row
 
@@ -145,7 +161,17 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         path = work / "depth.tsv"
-        rsx(args.rsx, args.threads, "depth", "-t", str(args.table), "-p", str(args.popmap), "-o", str(path))
+        rsx(
+            args.rsx,
+            args.threads,
+            "depth",
+            "-t",
+            str(args.table),
+            "-p",
+            str(args.popmap),
+            "-o",
+            str(path),
+        )
         _, summary = read_result(path, Median_depth=float)
         depth = 5 if np.median(summary["Median_depth"]) >= 20 else 2
         rows = [
@@ -154,7 +180,9 @@ def main():
             if args.round is None or args.round == k
         ]
     with args.output.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, rows[0].keys(), delimiter="\t", lineterminator="\n")
+        writer = csv.DictWriter(
+            handle, rows[0].keys(), delimiter="\t", lineterminator="\n"
+        )
         writer.writeheader()
         writer.writerows(rows)
 
