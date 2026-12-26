@@ -365,6 +365,41 @@ fn individuals_without_a_group_are_counted_as_others() {
 }
 
 #[test]
+fn selected_rows_match_the_full_fit_with_or_without_individuals() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    write_table(SMALL, &path.join("markers.tsv"), &path.join("popmap.tsv"));
+    let mut all = params(path, "all.tsv");
+    all.screen = 1.0;
+    carriage::run(&all).unwrap();
+    let (header, rows) = read(&path.join("all.tsv"));
+    let carriers = std::fs::read_to_string(path.join("carriers.tsv")).unwrap();
+    let saved: Vec<_> = carriers.lines().filter(|line| {
+        let id = line.split('\t').next().unwrap();
+        id == "id" || rows[&id.parse::<usize>().unwrap()]["Q"].parse::<f64>().unwrap() < all.threshold
+    }).collect();
+    assert!(saved.len() > 1 && saved.len() <= rows.len());
+    assert!(rows.values().any(|row| row["P"].parse::<f64>().unwrap() > all.threshold));
+
+    let mut filtered = all.clone();
+    filtered.emit_all = false;
+    filtered.output_file_path = path.join("hits.tsv").to_str().unwrap().to_string();
+    carriage::run(&filtered).unwrap();
+    let (comment, hits) = read(&path.join("hits.tsv"));
+    assert_eq!(header, comment);
+    assert_eq!(hits.len() + 1, saved.len());
+    for (id, hit) in &hits {
+        assert_eq!(*hit, rows[id]);
+    }
+    let actual = std::fs::read_to_string(path.join("carriers.tsv")).unwrap();
+    assert_eq!(actual.lines().collect::<Vec<_>>(), saved);
+
+    filtered.carriers_file_path = None;
+    carriage::run(&filtered).unwrap();
+    assert_eq!(read(&path.join("hits.tsv")), (header, hits));
+}
+
+#[test]
 fn result_does_not_depend_on_the_number_of_threads() {
     let folder = tempfile::tempdir().unwrap();
     let folder = folder.path();
