@@ -121,8 +121,9 @@ def org_table(header: list[str], rows: list[list[str]]) -> str:
     """An org table with aligned columns. A row None is a rule."""
     every = [header, *(row for row in rows if row)]
     width = [max(len(str(row[k])) for row in every) for k in range(len(header))]
+    sample = every[1] if len(every) > 1 else header
     left = [
-        k == 0 or not re.match(r"^[-\d.,<> of]*$", str(every[1][k]))
+        k == 0 or not re.match(r"^[-\d.,<> of]*$", str(sample[k]))
         for k in range(len(width))
     ]
 
@@ -310,6 +311,15 @@ class Runs:
         return self.rows[command, rule][design]
 
 
+def paired_runs(own: list[dict], plain: list[dict]) -> list[tuple[dict, dict]]:
+    """Compare the two fits of each table even if the files use a different order."""
+    by_seed = {row["seed"]: row for row in plain}
+    seeds = {row["seed"] for row in own}
+    if not seeds or seeds != by_seed.keys() or len(seeds) != len(own) or len(seeds) != len(plain):
+        raise ValueError("missing or duplicate seed in the comparison of exposure axes")
+    return [(row, by_seed[row["seed"]]) for row in own]
+
+
 def lost_rows(runs: Runs) -> list[dict]:
     """Designs in which `carriage` lost the markers of every Y, and what it said.
 
@@ -322,11 +332,12 @@ def lost_rows(runs: Runs) -> list[dict]:
             for fish in GRID_FISH if name in LIBRARIES else SCENARIO_FISH:
                 own = runs.of("carriage", "bonferroni", name, fish, depth)
                 plain = runs.of(NO_AXES, "bonferroni", name, fish, depth)
+                paired = paired_runs(own, plain)
                 if own[0]["found_all"] == "":
                     continue
                 lost = [
                     row
-                    for row, other in zip(own, plain)
+                    for row, other in paired
                     if is_lost(row) and not is_lost(other)
                 ]
                 entry = {"name": name, "fish": fish, "depth": depth, "tables": len(own)}
@@ -358,9 +369,9 @@ def lost_table(runs: Runs) -> str:
 
 
 def triage_table(runs: Runs) -> str:
-    """Rows that `triage` writes, by what makes it write them: a call or the Bayes factor."""
-    header = ["Fish of each sex", "Called: right", "Called: false"]
-    header += ["Bayes factor alone: right", "Bayes factor alone: false"]
+    """Count each threshold on its own, including markers that pass both."""
+    header = ["Fish of each sex", "Posterior right", "Posterior false"]
+    header += ["Bayes factor right", "Bayes factor false"]
     body = []
 
     def mean(rows: list[dict]) -> list[float]:
@@ -371,8 +382,7 @@ def triage_table(runs: Runs) -> str:
     for fish in GRID_FISH:
         called = mean(runs.of("triage", "posterior", "one", fish, 20))
         factor = mean(runs.of("triage", "bayes_factor", "one", fish, 20))
-        more = [b - a for a, b in zip(called, factor)]
-        body.append([str(fish), *(f"{value:.0f}" for value in (*called, *more))])
+        body.append([str(fish), *(f"{value:.0f}" for value in (*called, *factor))])
     return org_table(header, body)
 
 
@@ -452,7 +462,7 @@ def species_table(results: Path) -> str:
         ("rsx", "carriage", "bonferroni"),
         ("rsx", NO_AXES, "bonferroni"),
     ]
-    header = ["Species", "Tested", "=-d="]
+    header = ["Species", "Tested by =rsx signif=", "=-d="]
     header += [
         ("=RADSex signif=" if tool == "RADSex" else f"={command}=")
         for tool, command, _ in methods
@@ -463,25 +473,25 @@ def species_table(results: Path) -> str:
     }
     body: list = []
     for species in dict.fromkeys(row["species"] for row in rows):
-        tested = int(of[(species, "rsx", "signif", "bonferroni", "5")]["tested"])
         for kind, text in (
             ("", SPECIES_NAMES[species]),
             ("agreeing_", "- without XX males"),
         ):
             for d in ("5", "1"):
-                first = d == "5"
-                line = [text if first else "", f"{tested:,}" if first else "", d]
+                counts = of[species, "rsx", "signif", "bonferroni", d]
+                tested = counts[f"{kind}tested"]
+                if kind and not tested:
+                    if counts[f"{kind}hits"]:
+                        raise ValueError(f"missing test count for {species}, depth {d}")
+                    continue
+                line = [text if d == "5" else "", f"{int(tested):,}", d]
                 for tool, command, rule in methods:
-                    row = of.get((species, tool, command, rule, d))
-                    if row is None:
-                        line.append("")
-                        continue
+                    row = of[species, tool, command, rule, d]
                     cell = row[f"{kind}hits"]
                     if row[f"{kind}on_place"] != "":
                         cell += f", {row[f'{kind}on_place']} of {row[f'{kind}placed']}"
                     line.append(cell)
-                if line[3] != "":
-                    body.append(line)
+                body.append(line)
     return org_table(header, body)
 
 
@@ -546,11 +556,17 @@ def filled(text: str) -> str:
 
 
 def with_tables(page: str, new: dict[str, str]) -> str:
-    for kind, name in re.findall(r"^# (table|text) (\S+)$", page, flags=re.M):
+    blocks = re.findall(r"^# (table|text) (\S+)$", page, flags=re.M)
+    names = {name for _, name in blocks}
+    if len(blocks) != len(names) or names != new.keys():
+        raise ValueError(f"missing, duplicate or unknown results block: {sorted(names ^ new.keys())}")
+    for kind, name in blocks:
         block = re.compile(
             rf"(^# {kind} {re.escape(name)}\n).*?(^# end {re.escape(name)}$)",
             re.M | re.S,
         )
+        if len(block.findall(page)) != 1 or page.splitlines().count(f"# end {name}") != 1:
+            raise ValueError(f"missing or duplicate end of {name}")
         page = block.sub(lambda m: m.group(1) + new[name] + "\n" + m.group(2), page)
     return page
 

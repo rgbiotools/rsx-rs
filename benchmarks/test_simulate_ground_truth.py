@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import compare_sex_marker_methods as methods  # noqa: E402
+import plot_ground_truth as plots  # noqa: E402
 import simulate_ground_truth as truth  # noqa: E402
 from simulate_ground_truth import SCENARIOS, Design, replace, simulate  # noqa: E402
 
@@ -219,6 +220,48 @@ class Files(unittest.TestCase):
                     int(start) <= int(tag["position"]) <= int(end) < int(length)
                 )
                 self.assertGreater(float(tag["copies_y"]), float(tag["copies_x"]))
+
+
+class PublishedTables(unittest.TestCase):
+    def test_paired_exposures_follow_the_table_seed(self):
+        own = [{"seed": "1"}, {"seed": "2"}]
+        plain = [{"seed": "2", "hits": 3}, {"seed": "1", "hits": 7}]
+        pairs = plots.paired_runs(own, plain)
+        self.assertEqual([row["hits"] for _, row in pairs], [7, 3])
+        for broken in (plain[:1], plain + plain, plain[:1] * 2, []):
+            with self.assertRaises(ValueError):
+                plots.paired_runs(own, broken)
+
+    def test_power_page_requires_each_result_once(self):
+        block = "# table sizes\nold\n# end sizes\n"
+        new = {"sizes": "42"}
+        self.assertEqual(plots.with_tables(block, new), block.replace("old", "42"))
+        for broken in ("", block * 2, "# table sizes\n", block + "# end sizes\n"):
+            with self.assertRaises(ValueError):
+                plots.with_tables(broken, new)
+        self.assertIn("Seed", plots.org_table(["Seed", "Count"], []))
+
+    def test_male_subset_and_minimum_depth_each_have_their_own_test_count(self):
+        rows = []
+        for command, rule in [
+            ("signif", "bonferroni"), ("triage", "posterior"), ("cmh", "fdr"),
+            ("carriage", "bonferroni"), (truth.NO_AXES, "bonferroni"),
+        ]:
+            for depth in ("5", "1"):
+                for tool in (("rsx", "RADSex") if command == "signif" else ("rsx",)):
+                    rows.append(dict(
+                        species="medaka", tool=tool, command=command, rule=rule,
+                        min_depth=depth, tested=f"10{depth}", agreeing_tested=f"20{depth}",
+                        hits=1, agreeing_hits=2, on_place="", agreeing_on_place="",
+                    ))
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)
+            truth.write_csv(path / "sex_marker_methods.csv", rows, list(rows[0]))
+            table = plots.species_table(path)
+        self.assertEqual(
+            [line.split("|")[2].strip() for line in table.splitlines()[2:]],
+            ["105", "101", "205", "201"],
+        )
 
 
 class Counting(unittest.TestCase):

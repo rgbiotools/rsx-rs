@@ -55,6 +55,18 @@ little.
 =rsx= writes the number of tested markers in the first line of its results. Compare it with
 the row of your groups before you read an empty result.
 
+** The number of tests
+
+A tag seen in one fish can count towards the correction. The first table varies
+the number of such tags in the simulation. The second gives hits and tested tags
+in tables made from the reads of four species.
+
+# table sizes
+# end sizes
+
+# table real-sizes
+# end real-sizes
+
 * Group size and depth
 
 Each simulated table has about 40,000 tags, and 600 of them are markers to be found. The
@@ -218,7 +230,18 @@ has the library as the stratum, or else the population. All designs have 20 read
   and almost nothing with 30. With one in five, only =cmh= and =triage= find most markers
   with 30 fish. Run =rsx sexcheck= first.
 
+** Markers carried by one type of Y chromosome
+
+These percentages give the share found of each class of markers in the same
+tables. The first class occurs on every Y.
+
+# table types
+# end types
+
 ** Good data in which carriage finds nothing
+
+# table lost
+# end lost
 :PROPERTIES:
 :CUSTOM_ID: x-dosage
 :END:
@@ -246,6 +269,13 @@ The other warning, =excess= above 6, came in all tables with one library and 15 
 sex, where nothing was wrong. Markers of the sex that just miss the threshold cause it.
 
 * How far to trust the posterior
+
+The two rules in =triage= can pick the same marker. The table counts each rule
+separately at =-d 1= in one library with 20 reads for two copies. Each entry
+is the mean number of markers per table, rounded to a whole marker.
+
+# table triage
+# end triage
 
 =triage= states for each marker a probability that it is linked to the sex. Of the markers
 with a stated 0.9, nine in ten should be. Each cell has two numbers: the mean of what was
