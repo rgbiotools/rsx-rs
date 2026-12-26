@@ -1201,13 +1201,18 @@ pub fn compute_bayes_evidence_batch_with_metrics(
     model: &crate::stats::DirectionalModel,
 ) -> Result<BayesEvidenceResult, Box<dyn std::error::Error>> {
     model.validate()?;
-    if let Some((index, entry)) = counts.iter().enumerate().find(|(_, entry)| {
-        entry.group1 > total_group1 || entry.group2 > total_group2
-    }) {
+    if let Some((index, entry)) = counts
+        .iter()
+        .enumerate()
+        .find(|(_, entry)| entry.group1 > total_group1 || entry.group2 > total_group2)
+    {
         return Err(format!(
             "marker {}: counts ({}, {}) exceed group totals ({total_group1}, {total_group2})",
-            index + 1, entry.group1, entry.group2,
-        ).into());
+            index + 1,
+            entry.group1,
+            entry.group2,
+        )
+        .into());
     }
     match backend {
         PValueBackend::Cpu => Ok(bayes_evidence_cpu(

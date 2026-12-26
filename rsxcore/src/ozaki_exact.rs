@@ -1169,17 +1169,28 @@ mod tests {
     fn integer_log_evidence_outlives_the_quotient() {
         let uniform = BayesFactorModel::uniform_v1();
         let high = ln_bayes_factor_integer_prior(550, 0, 550, 550, &uniform).unwrap();
-        let expected = (1..=550).map(|i| (1.0 + 550.0 / f64::from(i)).ln()).sum::<f64>()
+        let expected = (1..=550)
+            .map(|i| (1.0 + 550.0 / f64::from(i)).ln())
+            .sum::<f64>()
             + (1101.0_f64 / 551.0_f64.powi(2)).ln();
         assert!((high - expected).abs() < 2e-12, "{high}");
-        let prior = BetaPrior { alpha: 1.0, beta: 4096.0 };
+        let prior = BetaPrior {
+            alpha: 1.0,
+            beta: 4096.0,
+        };
         let model = BayesFactorModel {
             alternative_group1: prior,
             alternative_group2: prior,
-            null: BetaPrior { alpha: 4096.0, beta: 1.0 },
+            null: BetaPrior {
+                alpha: 4096.0,
+                beta: 1.0,
+            },
         };
         let low = ln_bayes_factor_integer_prior(500, 500, 500, 500, &model).unwrap();
-        let expected = 2.0 * (1..=500).map(|i| (f64::from(i) / f64::from(4096 + i)).ln()).sum::<f64>()
+        let expected = 2.0
+            * (1..=500)
+                .map(|i| (f64::from(i) / f64::from(4096 + i)).ln())
+                .sum::<f64>()
             - (4096.0_f64 / 5096.0).ln();
         assert!((low - expected).abs() < 1e-11, "{low}");
     }
