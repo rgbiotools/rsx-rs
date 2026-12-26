@@ -7,12 +7,13 @@
 //! The elementary and special functions come from [`rgsafemath_core`], and sums run in
 //! [`crate::eft::Sum2`], so that a statistic has the same bits on every platform.
 
+use crate::special;
 use std::fmt;
 
 use rgsafemath_core::{
-    erfc_certified, erfcx_certified, exp_certified, half_minus_atan_over_pi, ln_beta_certified,
-    ln_certified, ln_gamma_certified, ln1p_certified, log_add_exp_certified, normal_sf_certified,
-    sincospi_certified, solve_quadratic_real, student_t_sf_certified, welford_stats,
+    erfc_certified, erfcx_certified, exp_certified, half_minus_atan_over_pi, ln_certified,
+    ln1p_certified, log_add_exp_certified, normal_sf_certified, sincospi_certified,
+    solve_quadratic_real, student_t_sf_certified, welford_stats,
 };
 
 /// Format a float like C++ operator<< default: %g with 6 significant digits.
@@ -254,10 +255,19 @@ pub fn g_test(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
 /// Fisher's exact test for a 2×2 table (**two-sided**, probability method).
 ///
 /// Sums hypergeometric probabilities of all tables with probability less than
-/// or equal to the observed table (within a small log-space tolerance). This
-/// matches the common two-sided definition used by R `fisher.test` /
-/// SciPy `fisher_exact(..., alternative="two-sided")` density method — **not**
-/// a one-sided greater/less tail.
+/// or equal to the observed table. This matches the common two-sided definition
+/// used by R `fisher.test` / SciPy `fisher_exact(..., alternative="two-sided")`
+/// density method — **not** a one-sided greater/less tail.
+///
+/// The probabilities of the other tables follow from that of the observed one by the ratio of
+/// two neighbours, outwards on each side until the rest no longer counts. The number of steps
+/// thus grows with the standard deviation of the count and not with the group sizes. The
+/// largest relative error found is 5e-14, with groups of up to 4e9.
+///
+/// Where rounding could hide which of two tables is more likely, the cells decide in twice the
+/// precision. A table that is more likely than the observed one by less than one part in 10^24
+/// counts as equally likely. R and SciPy put that limit at one part in 10^7 and 10^14, so with
+/// large groups they can add a table that is more likely than the observed one.
 ///
 /// Returns `1.0` (clamped floor `1e-16` applied only for tiny tails) when the
 /// input is not a valid contingency table (`n_g* > total_g*`).
@@ -268,90 +278,47 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     let Some(d) = total_g2.checked_sub(n_g2) else {
         return 1.0;
     };
-    let a = u64::from(n_g1);
-    let b = u64::from(b);
-    let c = u64::from(n_g2);
-    let d = u64::from(d);
-    let n = u64::from(total_g1) + u64::from(total_g2);
-    let row1 = a + c;
-    let col1 = a + b;
-    let row2 = n - row1;
+    let [a, b, c, d] = [n_g1, b, n_g2, d].map(u64::from);
 
-    let mut log_const = crate::eft::Sum2::from_value(-lfact(n));
-    for margin in [row1, row2, col1, n - col1] {
-        log_const.add(lfact(margin));
+    let observed = exp_certified(special::ln_hypergeometric(a, b, c, d));
+    // No table of the sum is more likely than the observed one
+    let tables = 1 + b.min(c) + a.min(d);
+    if observed * tables as f64 <= 1e-16 {
+        return 1e-16;
     }
-    let log_probability = |cells: [u64; 4]| {
-        let mut sum = log_const;
-        for cell in cells {
-            sum.add(-lfact(cell));
-        }
-        sum.value()
-    };
 
-    // P(table) = C(row1,a) * C(row2,b) / C(n, col1)
-    // Sum probabilities of all tables as or more extreme
-    let log_p_observed = log_probability([a, b, c, d]);
-
-    let min_a = col1.saturating_sub(row2);
-    let max_a = row1.min(col1);
-
-    // Online log-sum-exp over the density tail (tables as or more extreme)
-    // using compensated summation (`Sum2`) for accumulation stability.
-    // Same math as collecting a Vec then logsumexp, without per-call heap alloc
-    // (signif --test fisher invokes this once per marker).
-    // Include if log_p <= observed (within a tolerance for the rounded factorials).
-    let mut max_log = f64::NEG_INFINITY;
-    let mut sum_rel = crate::eft::Sum2::new();
-    let mut any = false;
-    for a_i in min_a..=max_a {
-        let b_i = col1 - a_i;
-        let c_i = row1 - a_i;
-        let d_i = row2 - b_i;
-        let log_p = log_probability([a_i, b_i, c_i, d_i]);
-        if log_p <= log_p_observed + 1e-9 {
-            // Standard online logsumexp update (Goldberg / Press et al.)
-            if !any {
-                max_log = log_p;
-                sum_rel = crate::eft::Sum2::from_value(1.0);
-                any = true;
-            } else if log_p > max_log {
-                let scaled = sum_rel.value() * exp_certified(max_log - log_p);
-                sum_rel = crate::eft::Sum2::from_value(scaled);
-                sum_rel.add(1.0);
-                max_log = log_p;
+    // Probabilities relative to the observed table
+    let mut sum = crate::eft::Sum2::from_value(1.0);
+    for (grow, shrink) in [([a, d], [b, c]), ([b, c], [a, d])] {
+        let [mut grow1, mut grow2] = grow.map(|cell| cell as f64);
+        let [mut shrink1, mut shrink2] = shrink.map(|cell| cell as f64);
+        let mut relative = 1.0;
+        let mut steps = 0.0;
+        while shrink1 > 0.0 && shrink2 > 0.0 {
+            grow1 += 1.0;
+            grow2 += 1.0;
+            let step = shrink1 * shrink2 / (grow1 * grow2);
+            shrink1 -= 1.0;
+            shrink2 -= 1.0;
+            relative *= step;
+            steps += 1.0;
+            let excess = relative - 1.0;
+            let counts = if excess.abs() <= special::STEP_ERROR * steps {
+                !special::is_likelier(grow, shrink, steps as u64)
             } else {
-                sum_rel.add(exp_certified(log_p - max_log));
+                excess < 0.0
+            };
+            if counts {
+                sum.add(relative);
+                // The steps get smaller, so a geometric series bounds the rest
+                if step < 1.0 && relative < 1e-17 * (1.0 - step) {
+                    break;
+                }
             }
         }
     }
 
-    let p_sum = if !any {
-        0.0
-    } else {
-        exp_certified(max_log + ln_certified(sum_rel.value()))
-    };
-
-    p_sum.clamp(1e-16, 1.0)
-}
-
-const LFACT_LUT_LEN: usize = 2048;
-
-#[inline]
-fn lfact(n: u64) -> f64 {
-    static LUT: std::sync::OnceLock<Box<[f64; LFACT_LUT_LEN]>> = std::sync::OnceLock::new();
-    if (n as usize) < LFACT_LUT_LEN {
-        let table = LUT.get_or_init(|| {
-            let mut arr = Box::new([0.0f64; LFACT_LUT_LEN]);
-            for (i, slot) in arr.iter_mut().enumerate() {
-                *slot = ln_gamma_certified(i as f64 + 1.0);
-            }
-            arr
-        });
-        table[n as usize]
-    } else {
-        ln_gamma_certified(n as f64 + 1.0)
-    }
+    (observed * sum.value()).clamp(1e-16, 1.0)
 }
 
 // ========================================================================
@@ -658,10 +625,12 @@ pub(crate) fn bayes_factor_2x2_with_validated_model(
     exp_certified(crate::eft::sum2(&[log_group1, log_group2, -log_shared]))
 }
 
-fn log_beta_binom_with_prior(k: u64, n: u64, prior: BetaPrior) -> f64 {
+/// ln B(k + alpha, n - k + beta) - ln B(alpha, beta). The two beta functions share their first
+/// digits when the prior is strong or the counts are large, so the difference is formed term by
+/// term. The CUDA kernel has the same terms.
+pub(crate) fn log_beta_binom_with_prior(k: u64, n: u64, prior: BetaPrior) -> f64 {
     debug_assert!(k <= n);
-    ln_beta_certified(k as f64 + prior.alpha, (n - k) as f64 + prior.beta)
-        - ln_beta_certified(prior.alpha, prior.beta)
+    special::ln_beta_binomial(k as f64, n as f64, prior.alpha, prior.beta)
 }
 
 /// Parameters of the directional binomial-mixture model.
@@ -1104,11 +1073,17 @@ pub fn broken_stick_significant_pcs(eigenvalues_desc: &[f64]) -> usize {
 
 /// Upper-tail survival function \(P(\chi^2_{\text{df}} \ge x)\) for any `df >= 1`.
 ///
-/// Uses exact `erfc` for `df == 1`, exact exponential series for `df == 2`,
-/// and regularized upper incomplete gamma \(Q(\text{df}/2, x/2)\) (series for
-/// \(x/2 < a+1\), Lentz continued fraction for \(x/2 \ge a+1\)) for general `df`.
+/// Uses exact `erfc` for `df == 1`, the exponential for `df == 2`, and the regularized upper
+/// incomplete gamma function \(Q(\text{df}/2, x/2)\) for other `df`, in a number of steps that
+/// does not grow with `df` or `x`. The largest relative error found is 2e-13, and 2e-14 for
+/// tails above 1e-16.
+///
+/// An infinite statistic has the tail 0. A statistic that is NaN gives 1, as in
+/// [`chi_squared_p`], [`g_test`] and [`student_t_two_sided_p`]: a test that could not be
+/// calculated is no evidence, and rankings such as [`benjamini_hochberg`] need a number.
+/// `df == 0` gives 1 as well, because no comparison is left.
 pub fn chi2_sf(x: f64, df: u32) -> f64 {
-    if !x.is_finite() || x <= 0.0 || df == 0 {
+    if x.is_nan() || x <= 0.0 || df == 0 {
         return 1.0;
     }
     if df == 1 {
@@ -1117,73 +1092,17 @@ pub fn chi2_sf(x: f64, df: u32) -> f64 {
     if df == 2 {
         return exp_certified(-0.5 * x).clamp(0.0, 1.0);
     }
-    gamma_q(0.5 * df as f64, 0.5 * x).clamp(0.0, 1.0)
+    special::gamma_q(0.5 * df as f64, 0.5 * x).clamp(0.0, 1.0)
 }
 
-/// Regularized upper incomplete gamma \(Q(a, x) = \Gamma(a, x) / \Gamma(a)\).
-fn gamma_q(a: f64, x: f64) -> f64 {
-    if x <= 0.0 {
-        return 1.0;
-    }
-    // The series takes the most terms at x = a + 1, where it needs about 8 sqrt(a) of them.
-    let most_terms = 400 + (20.0 * a.sqrt()) as u32;
-    if x < a + 1.0 {
-        // Series representation for P(a, x), accumulated with compensated Sum2, then Q = 1 - P.
-        // chi2_sf calls this with a >= 3/2, where x < a + 1 keeps P(a, x) below 0.83. The
-        // subtraction 1 - P then loses less than three bits.
-        let mut ap = a;
-        let mut term = 1.0 / a;
-        let mut sum = crate::eft::Sum2::from_value(term);
-        for _ in 0..most_terms {
-            ap += 1.0;
-            term *= x / ap;
-            sum.add(term);
-            if term.abs() < sum.value().abs() * 1e-15 {
-                break;
-            }
-        }
-        let p = sum.value() * gamma_factor(a, x);
-        (1.0 - p).clamp(0.0, 1.0)
-    } else {
-        // Modified Lentz continued fraction for Q(a, x).
-        let fpmin = 1e-300_f64;
-        let mut b = x + 1.0 - a;
-        let mut c = 1.0 / fpmin;
-        let mut d = 1.0 / b;
-        let mut h = d;
-        for i in 1..=most_terms {
-            let an = -(i as f64) * (i as f64 - a);
-            b += 2.0;
-            d = an * d + b;
-            if d.abs() < fpmin {
-                d = fpmin;
-            }
-            c = b + an / c;
-            if c.abs() < fpmin {
-                c = fpmin;
-            }
-            d = 1.0 / d;
-            let del = d * c;
-            h *= del;
-            if (del - 1.0).abs() < 1e-15 {
-                break;
-            }
-        }
-        (gamma_factor(a, x) * h).clamp(0.0, 1.0)
-    }
-}
-
-/// \(x^a e^{-x} / \Gamma(a)\), the factor of both forms of [`gamma_q`].
-fn gamma_factor(a: f64, x: f64) -> f64 {
-    let mut exponent = crate::eft::Sum2::from_value(-x);
-    exponent.add_prod(a, ln_certified(x));
-    exponent.add(-ln_gamma_certified(a));
-    exp_certified(exponent.value())
-}
-
-/// Two-sided Student-t p-value \(P(|T_{\text{df}}| \ge |t|)\).
+/// Two-sided Student-t p-value \(P(|T_{\text{df}}| \ge |t|)\), floored at 1e-16. Above the floor
+/// it is within 0.501 units in the last place for every positive `df`
+/// ([`rgsafemath_core::student_t_sf_certified`]).
+///
+/// An infinite `df` gives the normal distribution, and an infinite `t` the floor. If `t` or
+/// `df` is NaN, or `df` is not positive, there is no test and the value is 1.
 pub fn student_t_two_sided_p(t: f64, df: f64) -> f64 {
-    if !t.is_finite() || !df.is_finite() || df <= 0.0 {
+    if t.is_nan() || df.is_nan() || df <= 0.0 {
         return 1.0;
     }
     (2.0 * student_t_sf_certified(t.abs(), df)).clamp(1e-16, 1.0)
@@ -2120,6 +2039,16 @@ mod tests {
     }
 
     #[test]
+    fn test_fisher_exact_without_individuals_is_one() {
+        // No other table has these margins, so none is less likely than the observed one
+        assert_eq!(special::ln_hypergeometric(0, 0, 0, 0), 0.0);
+        assert_eq!(fisher_exact(0, 0, 0, 0), 1.0);
+        // One empty group leaves one table as well
+        assert!((fisher_exact(0, 3, 0, 5) - 1.0).abs() < 1e-15);
+        assert!((fisher_exact(2, 0, 4, 0) - 1.0).abs() < 1e-15);
+    }
+
+    #[test]
     fn test_fisher_exact_invalid_table_returns_one() {
         // present count exceeds group total — must not underflow
         let p = fisher_exact(5, 0, 3, 3);
@@ -2410,6 +2339,41 @@ mod tests {
                 "df {df}, x {x}: relative error {relative:e}"
             );
         }
+    }
+
+    #[test]
+    fn test_tails_of_numbers_that_are_not_finite() {
+        for df in [1, 2, 3, 10, u32::MAX] {
+            assert_eq!(chi2_sf(f64::INFINITY, df), 0.0);
+            assert_eq!(chi2_sf(f64::MAX, df), 0.0);
+            assert_eq!(chi2_sf(f64::NEG_INFINITY, df), 1.0);
+            assert_eq!(chi2_sf(f64::NAN, df), 1.0);
+        }
+        assert_eq!(chi2_sf(f64::INFINITY, 0), 1.0);
+
+        let normal = chi_squared_p(4.0);
+        assert!((student_t_two_sided_p(-2.0, f64::INFINITY) - normal).abs() < 1e-15);
+        assert_eq!(student_t_two_sided_p(f64::INFINITY, 5.0), 1e-16);
+        assert_eq!(student_t_two_sided_p(1e200, 5.0), 1e-16);
+        for (t, df) in [(f64::NAN, 5.0), (2.0, f64::NAN), (2.0, 0.0), (2.0, -1.0)] {
+            assert_eq!(student_t_two_sided_p(t, df), 1.0);
+        }
+    }
+
+    #[test]
+    fn test_bayes_factor_with_a_strong_prior() {
+        // A prior this narrow fixes the prevalence at 1/2, so both hypotheses are the same
+        let narrow = BetaPrior {
+            alpha: 1e18,
+            beta: 1e18,
+        };
+        let model = BayesFactorModel {
+            alternative_group1: narrow,
+            alternative_group2: narrow,
+            null: narrow,
+        };
+        let factor = bayes_factor_2x2_with_model(18, 3, 20, 25, &model).unwrap();
+        assert!((factor - 1.0).abs() < 1e-11, "{factor}");
     }
 
     #[test]

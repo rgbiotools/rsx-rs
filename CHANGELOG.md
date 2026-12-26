@@ -132,6 +132,8 @@ All notable changes to rsx-rs are documented here.
 
   Of the hits in brown trout with a place in the genome, 221 of 223 lie on the sex
   chromosome in both cases. The tables of the command reference have the new numbers.
+- On tables with 115,088 to 476,751 markers `carriage` takes 2 to 9 % longer than in 0.5.0
+  and `map` 1 %. Every other command takes at most 0.02 seconds longer.
 - **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
   logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
   beta function, Student's t, compensated sums, and the kernels of the Gram
@@ -146,9 +148,13 @@ All notable changes to rsx-rs are documented here.
   exception is the Breslow-Day test of `cmh`, which has the correction of Tarone. A Bayes
   factor or an eigenvalue of `pca` can differ in its last printed digits, and a score
   that is zero but for rounding can take another value of that size.
-- **Fisher's exact test in floating point (`rsxcore/src/stats.rs`)**: the largest
-  relative error on 23,820 tables is 5.0e-14 (1.5e-13 before). One table takes 1.4
-  to 1.8 times as long, which stays below 3 microseconds.
+- **Fisher's exact test starts at the observed table (`rsxcore/src/stats.rs`)** and stops
+  where the rest is below the rounding. In groups of 200 it takes about a third of the time,
+  in groups of a million 25 microseconds in place of 80 milliseconds. In groups of 10 to 20 it
+  takes up to 0.3 microseconds longer. For groups of up to 40 the p-values agree with the ones
+  of 0.5.0 to 1.5e-13.
+- `scripts/mpmath/special_functions.py` calculates the reference values that the tests of
+  the special functions read.
 - **Rust 1.89 is the oldest version that builds rsx**, because `rgsafemath-core`
   needs it.
 
@@ -220,11 +226,22 @@ All notable changes to rsx-rs are documented here.
   (`rsxcore/src/commands/cmh.rs`)**: the separate file replaces the third column.
   Every line of the map was skipped before, and the command ended with "Found 0
   group(s)".
-- **`Fisher_P` of `windows` for windows with many markers
-  (`rsxcore/src/stats.rs`)**: the incomplete gamma function adds up its series to
-  the end. It stopped after 400 terms, so a window with 20,000 markers could have
-  0.501 instead of 0.499, and one with 100,000 markers 0.602 instead of 0.500. Up
-  to 2,000 markers in a window the values are the same as before.
+- **P-values of the chi-squared distribution with many degrees of freedom (`chi2_sf`), and
+  with them `Fisher_P` of `windows`**: the calculation stopped after 400 steps. A window with
+  20,000 markers could have 0.501 in place of 0.499, and one with 100,000 markers 0.602 in
+  place of 0.500. Up to 2,000 markers in a window the values are the same as before. The
+  largest relative error found is now 2e-13 for any number of degrees, and the time does not
+  grow with it. An infinite statistic gives 0, not 1.
+- **Bayes factors and posteriors with strong priors or large counts
+  (`log_beta_binom_with_prior`)**: with Beta parameters of 1e12 a marginal likelihood was wrong
+  by 0.5 %, and from 1e16 on it had no correct digit. The CUDA kernel had the same error.
+- **Student's t with many degrees of freedom**: the p-value was wrong by 1e-4 of its value at
+  1e10 degrees and by more than its value at 1e15. An infinite statistic gives the smallest
+  p-value, not 1.
+- **Fisher's exact test counts every table that is as likely as the observed one**: the test
+  compares the two probabilities, and in groups of a million the rounding of the logarithms
+  could take an equally likely table for a likelier one and leave it out, which was 0.6 % of
+  the p-value. The CPU and the CUDA kernel now decide near ties with twice the digits.
 - **Documentation of the output columns**: the tables of `dosage`, `cmh`,
   `assoc`, `sexcheck`, `windows`, `alleles`, and `discover` in the README and in the
   command reference name the columns that the commands write.

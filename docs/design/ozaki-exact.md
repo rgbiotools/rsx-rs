@@ -1,6 +1,6 @@
 # Exact slice arithmetic for association tests
 
-The only matrix product in this analysis is the Gram matrix of a marker-by-individual depth table, and that product is already an integer. Re-running an Ozaki scheme on it does not help. The same splitting idea does apply to the association tests, where a probability is a ratio of integers that the current kernels evaluate with logarithms of the gamma function. This note records what that generalisation is, what it costs on a CPU, and which pieces are machine-checked.
+The only matrix product in this analysis is the Gram matrix of a marker-by-individual depth table, and that product is already an integer. Re-running an Ozaki scheme on it does not help. The same splitting idea does apply to the association tests, where a probability is a ratio of integers that the current kernels evaluate in binary64. This note records what that generalisation is, what it costs on a CPU, and which pieces are machine-checked.
 
 ## The Gram is already an integer
 
@@ -14,17 +14,17 @@ Ozaki scheme II rebuilds that same integer from several residue products and the
 | 20000 | 128 | 29.4 ms | 78.9 ms | 693 ms | 8.8 |
 | 4096 | 64 | 1.86 ms | 4.76 ms | 29.0 ms | 6.1 |
 
-Every one of those products was exact in binary64. A binary32 accumulator was exact on the two smaller shapes and was off by as much as \(4.7 \times 10^{4}\) on the \(10^{5} \times 40\) table, which is the expected overflow past \(2^{24}\). The paper's tensor-core figures, 7.4–9.8 TFLOPS on an RTX 4090 and 56.6–80.2 TFLOPS on a GH200, are the authors' measurements, not ours. This machine has no GPU. The device Gram still adds binary64 products with an atomic add, and the device Fisher and Bayes factor still call `lgamma`.
+Every one of those products was exact in binary64. A binary32 accumulator was exact on the two smaller shapes and was off by as much as \(4.7 \times 10^{4}\) on the \(10^{5} \times 40\) table, which is the expected overflow past \(2^{24}\). The paper's tensor-core figures, 7.4–9.8 TFLOPS on an RTX 4090 and 56.6–80.2 TFLOPS on a GH200, are the authors' measurements, not ours. This machine has no GPU. The device Gram still adds binary64 products with an atomic add, and the device Fisher and Bayes factor work in binary64.
 
 Scheme I (Ozaki, Ogita, Oishi, and Rump 2012) splits a floating-point matrix so that each slice product is exact in working precision. The later integer-unit papers (Ootomo, Ozaki, and Yokota 2024; Uchino, Ozaki, and Imamura 2025) speed that split up on INT8 units. Those are different algorithms from the CRT scheme, and neither one is a faster CPU Gram for a 40-column depth matrix.
 
 ## Where a ratio of integers is being approximated
 
-Fisher's exact test for a \(2 \times 2\) table (Fisher 1922, 1935) sums hypergeometric probabilities of every table at least as unlikely as the observed one. The implementation evaluates each probability as a compensated sum of logarithms of factorials, which come from the log-gamma function of `rgsafemath-core`, and keeps a table when its log probability sits within \(10^{-9}\) of the observed value, then clamps the result to \([10^{-16}, 1]\).
+Fisher's exact test for a \(2 \times 2\) table (Fisher 1922, 1935) sums hypergeometric probabilities of every table at least as unlikely as the observed one. The implementation evaluates the observed probability from its deviance from the expected table and the Stirling corrections of the factorials, and walks outwards from there with the exact ratio of two neighbouring tables. A table counts when it is at most as likely as the observed one. Where rounding could hide which of the two is more likely, the ratio of their weights decides, formed in twice the precision. The result is clamped to \([10^{-16}, 1]\).
 
 The Bayes factor with a Beta prior is a ratio of beta functions, whose logarithms come from the same crate. For the uniform prior \(\mathrm{Beta}(1,1)\) the marginal does not include the binomial coefficient of the likelihood, so the factor still depends on the counts. The Yates chi-squared statistic (Yates 1934) is a short floating-point expression, and its p-value is an `erfc`. Benjamini–Hochberg adjustment (Benjamini and Hochberg 1995) is a rank scaling of whatever p-values it is given. Sharded table merges add integer counts.
 
-The \(10^{-9}\) band and the sum of logarithms are the accuracy question. The Gram is not.
+The evaluation in binary64 is the accuracy question. The Gram is not.
 
 ## Slices and residues, without a matrix
 
@@ -60,19 +60,19 @@ the scaled quotient \(q = \lfloor \mathrm{num}\cdot 2^{k} / \mathrm{den}\rfloor\
 
 Invalid margins return 1. The value reported as a p-value is then clamped to \([10^{-16}, 1]\), which is the range the association commands already use. The unclamped probability is available separately.
 
-On every \(2 \times 2\) table whose two group sizes run from 1 through 40 (23 820 tables), the clamped integer p-value and the p-value from the logarithms differ in their bits for 22 125 tables, and the worst relative gap is \(5.0 \times 10^{-14}\). At these sizes the \(10^{-9}\) admission band does not move a probability by a visible amount. The integer value is the correctly rounded rational; the other value is already very close to it.
+On every \(2 \times 2\) table whose two group sizes run from 1 through 40 (23 820 tables), the clamped integer p-value and the binary64 p-value differ in their bits for 21 392 tables, and the worst relative gap is \(9.6 \times 10^{-15}\). The integer value is the correctly rounded rational; the binary64 value is already very close to it.
 
-It is also slower. Both groups of size \(n\), with \(n/2\) and \(n/5\) individuals carrying the marker, release build, the same processor, the smallest time of seven runs:
+It is also slower. Both groups of size \(n\), with \(n/2\) and \(n/5\) individuals carrying the marker, release build, one core of the same processor, the smallest time of seven runs:
 
-| \(n\) | Fisher from logarithms | integer Fisher | ratio |
+| \(n\) | binary64 Fisher | integer Fisher | ratio |
 | ---: | ---: | ---: | ---: |
-| 10 | 0.27 µs | 1.44 µs | 5.3 |
-| 20 | 0.41 µs | 2.94 µs | 7.1 |
-| 40 | 0.69 µs | 14.8 µs | 21 |
-| 80 | 1.24 µs | 30.7 µs | 25 |
-| 200 | 2.90 µs | 114 µs | 39 |
+| 10 | 0.45 µs | 1.59 µs | 3.5 |
+| 20 | 0.36 µs | 3.18 µs | 8.8 |
+| 40 | 0.39 µs | 15.8 µs | 41 |
+| 80 | 0.46 µs | 32.5 µs | 70 |
+| 200 | 0.58 µs | 120 µs | 208 |
 
-The integer kernel is the one to call when the p-value has to be that rounded rational. It is not a faster Fisher test, and the command path keeps the logarithms, so the CPU and the device evaluate one formula.
+The integer kernel is the one to call when the p-value has to be that rounded rational. It is not a faster Fisher test, and the command path stays on binary64, so the CPU and the device evaluate one formula.
 
 ## Integer priors for the Bayes factor
 
@@ -122,7 +122,7 @@ The logarithm is checked in `rgsafemath-core`, whose tests compare it with value
 
 ## What remains open
 
-There is no tensor-core timing in this work. The device kernels are unchanged. Non-integer priors stay on the logarithm of the gamma function. The correctly rounded division is tested, including the ties at \(2^{53}+1\) and at \(2^{-1075}\) and the minimum subnormal, and it is not proved in Lean. The error of the logarithm is measured and not proved. The TLC model is one finite instance. None of the integer kernels replaces the command-path implementation.
+There is no tensor-core timing in this work. The device kernels work in binary64. Non-integer priors stay on the logarithm of the gamma function. The correctly rounded division is tested, including the ties at \(2^{53}+1\) and at \(2^{-1075}\) and the minimum subnormal, and it is not proved in Lean. The error of the logarithm is measured and not proved. The TLC model is one finite instance. None of the integer kernels replaces the command-path implementation.
 
 ## References
 

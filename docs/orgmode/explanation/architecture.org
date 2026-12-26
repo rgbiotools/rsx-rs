@@ -14,8 +14,10 @@ rsx-rs/
     src/
       lib.rs          Module declarations
       status.rs       C API error handling (status codes, thread-local errors)
-      stats.rs        Chi-squared, Fisher (lfact LUT), G-test, weighted BH FDR,
+      stats.rs        Chi-squared, Fisher, G-test, weighted BH FDR,
                       Bayesian models, broken-stick PCA diagnostics, Cg formatter
+      special.rs      Gamma tail, hypergeometric and beta-binomial probabilities
+                      that keep their digits for large arguments
       test_method.rs  Test/correction enums and precomputed AssociationLattice
       eft.rs          Compensated sums and dot products (rgsafemath-core)
       ozaki_exact.rs  Exact slice arithmetic for Fisher and integer-prior Bayes factors

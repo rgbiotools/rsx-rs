@@ -1,7 +1,7 @@
 // GPL-3.0-or-later
 // Copyright 2024--present rsx-rs developers
 
-//! Time the exact association kernels against the lgamma and f64 paths.
+//! Time the exact association kernels against the ones in binary64.
 //!
 //! Usage:
 //!   cargo run -p rsxcore --release --example benchmark_ozaki_exact
@@ -56,12 +56,12 @@ fn main() {
                 present1, present2, n, n,
             ));
         });
-        println!("fisher_lgamma\t{n}\t{fisher_old:.3}\t1");
+        println!("fisher_f64\t{n}\t{fisher_old:.3}\t1");
         println!(
             "fisher_integer\t{n}\t{fisher_new:.3}\t{:.3}",
             fisher_new / fisher_old
         );
-        println!("bayes_lgamma\t{n}\t{bayes_old:.3}\t1");
+        println!("bayes_f64\t{n}\t{bayes_old:.3}\t1");
         println!(
             "bayes_integer\t{n}\t{bayes_new:.3}\t{:.3}",
             bayes_new / bayes_old
