@@ -111,6 +111,7 @@ html_theme_options = {
                 {"title": "Usage stats", "url": "stats", "summary": "Downloads, citations & ecosystem"},
                 {"title": "Architecture", "url": "explanation/architecture"},
                 {"title": "Benchmarks", "url": "explanation/benchmarks"},
+                {"title": "Power", "url": "explanation/power", "summary": "What the commands find, and when they fail"},
                 {"title": "Citation", "url": "explanation/citation"},
             ],
         },

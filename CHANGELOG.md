@@ -82,6 +82,16 @@ All notable changes to rsx-rs are documented here.
 - `scripts/perf/sample_shares.py` splits a sampling profile by source function, inlined
   functions included.
 - The command reference says how to set the number of threads of each command.
+- **What the commands find when the truth is known** (`docs/orgmode/explanation/power.org`):
+  power and realised error of `signif`, `triage`, `cmh` and `carriage` by group size, read
+  depth, share of carriers and design of the libraries, and in species with several types
+  of the Y, relatives, two populations, wrong labels or no sex chromosomes. The page also has
+  the smallest groups that can pass the Bonferroni correction, and the designs in which the
+  posterior of `triage` is overconfident or a command fails.
+- `benchmarks/compare_sex_marker_methods.py`: RADSex and the rsx commands on the same tables of
+  six species, with the recorded sexes, with sexes in random order, and with planted markers.
+- A simulated table with its truth in `rsx-cli/tests/fixtures/ground_truth`, which the tests of
+  the commands read.
 
 ### Changed
 - **Breaking, `rsxcore` with the feature `arrow-input`:** `ArrowSourceError` has the new
@@ -173,6 +183,9 @@ All notable changes to rsx-rs are documented here.
   in memory. With one thread the largest memory falls by 18% and 30% on two RAD panels.
 - Tables in Arrow and Parquet are filtered in parallel, also when the data come as one batch.
   The Arrow output of `triage` selects its rows in parallel like the file output.
+- `benchmarks/simulate_ground_truth.py` simulates marker tables, runs the commands on them and
+  counts their hits against the truth. It replaces a script whose results were constants. The
+  subcommand `table` writes one table with the truth of every marker in a documented format.
 
 ### Fixed
 - **`pyrsx`:** the index of a pandas DataFrame was read as one more individual, for example
