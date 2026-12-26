@@ -1120,7 +1120,7 @@ pub fn run_with_source<S: MarkerStream>(
         visible.fetch_add(1, Ordering::Relaxed);
         let depths = &marker.individual_depths;
         let own = design.compared().map(|&column| depths[column]);
-        if !own.clone().any(|&d| d >= params.min_depth) {
+        if !own.clone().any(|d| d >= params.min_depth) {
             return None;
         }
         if params.screen < 1.0
