@@ -43,16 +43,14 @@
 
 use crate::commands::cmh::load_popmap_and_strata;
 use crate::eft::{Sum2, dot2, sum_of};
-use crate::exposure::{
-    Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve,
-};
+use crate::exposure::{Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
 use crate::stats::{self, Cg};
 use rgsafemath_core::{
-    SpdFactor, StorageOrder, exp_certified, exp_certified_slice, ln_certified, ln_gamma_certified, ln1p_certified,
-    log_sum_exp_certified,
+    SpdFactor, StorageOrder, exp_certified, exp_certified_slice, ln_certified, ln_gamma_certified,
+    ln1p_certified, log_sum_exp_certified,
 };
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -544,7 +542,13 @@ impl Design {
         terms: &mut [Term],
         trial: &mut Trial,
     ) -> f64 {
-        let Trial { log_size, bulk, shares, log_means, means } = trial;
+        let Trial {
+            log_size,
+            bulk,
+            shares,
+            log_means,
+            means,
+        } = trial;
         let (ln_size, bulk) = (*log_size, *bulk);
         for (cell, share) in shares.iter_mut().enumerate() {
             let logit = self.logit(cell, state, model);
@@ -1422,7 +1426,14 @@ mod tests {
             state: &mut State,
             terms: &mut [Term],
         ) -> f64 {
-            self.evaluate(reads, prior, model, state, terms, &mut Trial::new(self, reads))
+            self.evaluate(
+                reads,
+                prior,
+                model,
+                state,
+                terms,
+                &mut Trial::new(self, reads),
+            )
         }
     }
 
