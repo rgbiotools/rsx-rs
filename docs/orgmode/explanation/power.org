@@ -3,9 +3,9 @@
 #+EMAIL: rgoswami@ieee.org
 #+OPTIONS: toc:t num:nil ^:nil author:nil
 
-With this number of fish and this read depth, would =rsx= have found the markers of the sex?
-And if it found none, does that mean anything? This page answers with tables whose true
-markers are known: simulated ones, and tables of real fish with planted markers.
+Would this sample have revealed a marker of sex? We know the answer for
+simulated fish. We can also add markers with known carriers to the tables
+of six species and see which markers the programs recover.
 
 * In short
 
@@ -57,9 +57,10 @@ the row of your groups before you read an empty result.
 
 ** The number of tests
 
-A tag seen in one fish can count towards the correction. The first table varies
-the number of such tags in the simulation. The second gives hits and tested tags
-in tables made from the reads of four species.
+Two tables can have the same fish and the same sex markers, yet differ in
+the number of tests. The other tags set the Bonferroni cutoff. A tag with
+one read in one fish counts at =-d 1=. The first table varies the number
+of rare tags in simulated data. The second gives counts for four species.
 
 # table sizes
 # end sizes
@@ -69,10 +70,23 @@ in tables made from the reads of four species.
 
 * Group size and depth
 
-Each simulated table has about 40,000 tags, and 600 of them are markers to be found. The
-depth is the median number of reads of a tag that both chromosomes carry, in a library that
-loses nothing. A marker of the Y has one copy and so half the reads. Each number is a mean
-over 20 tables.
+Each figure summarises 20 independent tables per cell. In the standard
+design we generate 130,000 tags private to one fish and 8,000 misread
+tags, as well as tags shared among fish. The number visible at a given
+depth depends on the reads. We score four classes of 150 markers each.
+Depth means the median number of reads for two copies of a tag in a
+library that retains every fragment. The mean for a single copy is half
+that for two copies.
+
+Two of the four libraries retain half the fragments at about 340 bases.
+The others reach that point at about 580 bases. The 80 to 20 design
+puts 80% of males and 20% of females in the first pair. In the shallow
+design all fish share a library and males receive a fifth of the reads.
+
+A =triage= hit in the figures passes the posterior rule, strictly above
+0.9. The command also writes rows with a Bayes factor above 10. The
+[[#posteriors][posterior section]] counts each rule separately. A dash for
+=cmh= means that no stratum contained both groups. There was no test.
 
 #+begin_export rst
 .. figure:: /_static/figures/ground_truth_depth.svg
@@ -90,8 +104,11 @@ and not only their presence. =cmh= and =triage= find more than =signif=, but the
 allow a share of false hits. In the first two designs every command kept its promise at each
 group size and depth.
 
-A species has more than one marker of the sex, and one is enough. The next table gives the
-chance, in percent, to report at least one of ten markers, for one library.
+The next table asks how often at least one of ten markers would appear
+among the hits. If the program found \(h\) of the 150 markers of a class,
+the probability for ten drawn without replacement is
+\(1 - \binom{150-h}{10}/\binom{150}{10}\). We average over the 20 tables
+with one library. All 150 markers still contribute to the tests.
 
 # table any-one
 | Fish of each sex | Reads of two copies | =signif -d 1=, all males | =signif -d 5=, all males | =carriage -d 1=, all males | =signif -d 1=, 60% of males | =signif -d 5=, 60% of males | =carriage -d 1=, 60% of males |
@@ -127,8 +144,8 @@ chance, in percent, to report at least one of ten markers, for one library.
 |                  |                  40 |                      100 |                      100 |                          0 |                         100 |                         100 |                             0 |
 # end any-one
 
-The zeros of =carriage= in the last row are a failure of the command and not of the data,
-see [[#x-dosage][below]].
+A low count for =carriage= warrants checking whether
+[[#x-dosage][the exposure axes explain the markers]].
 
 * Markers that not every male carries
 
@@ -149,12 +166,25 @@ lack the markers of the others.
 
 * Where the commands fail
 
-Each cell has two numbers: the markers of every Y that were found, in percent, and the false
-hits that the correction allows. For =signif= and =carriage= the second number is the share
-of tables with one false hit or more, which should be 5 or less. For =triage= and =cmh= it
-is the mean share of false hits among all hits, which should be 10 or less and 5 or less.
-Bold numbers are above, beyond what 20 tables can show by chance (at a level of 1%). =cmh=
-has the library as the stratum, or else the population. All designs have 20 reads.
+Each cell gives the percentage of markers shared by all Y chromosomes
+that the command found, then an error measure. For Bonferroni correction
+the second number is the percentage of tables with at least one false
+hit. The target is 5%. For the false discovery rate it is the mean
+percentage of false hits among the hits scored, with zero for no hits.
+We compare it with 5% for =cmh= and 10% for the posterior rule in
+=triage=. A posterior cut at 0.9 gives no frequentist guarantee.
+
+A hit elsewhere on the sex chromosome in a family design may reflect
+inheritance of the surrounding chromosome. The column =near= records
+such hits separately. They enter neither the numerator nor the denominator
+of the false fraction. =cmh= uses libraries as strata, or populations in
+the population comparison. All designs here have depth 20.
+
+Bold type flags a one-sided binomial tail below 0.01 at the Bonferroni
+target or a mean false fraction more than 2.33 standard errors above
+its target. These are checks on individual cells. Twenty tables give
+little precision for a rare event. An unmarked cell cannot establish
+that the p-values are calibrated.
 
 30 fish of each sex:
 
@@ -238,13 +268,19 @@ tables. The first class occurs on every Y.
 # table types
 # end types
 
-** Good data in which carriage finds nothing
-
-# table lost
-# end lost
+** When the exposure axes explain the markers
 :PROPERTIES:
 :CUSTOM_ID: x-dosage
 :END:
+
+We compare two fits to exactly the same table. A loss means that the
+ordinary fit found fewer than 75 of the 150 markers common to all Y
+chromosomes and the fit with =--max-axes 0= found at least 75. For each
+design with a loss, the last two columns give the number of tables with
+false hits across all 20 seeds.
+
+# table lost
+# end lost
 
 With one library, 50 fish of each sex and 40 reads, =carriage= found none of the markers in
 any of the 20 tables. The other commands found all of them. With 20 reads this happened in 5
@@ -269,6 +305,9 @@ The other warning, =excess= above 6, came in all tables with one library and 15 
 sex, where nothing was wrong. Markers of the sex that just miss the threshold cause it.
 
 * How far to trust the posterior
+:PROPERTIES:
+:CUSTOM_ID: posteriors
+:END:
 
 The two rules in =triage= can pick the same marker. The table counts each rule
 separately at =-d 1= in one library with 20 reads for two copies. Each entry
@@ -431,7 +470,9 @@ The simulation is not the model of any command.
   Poisson distribution. Fish differ in their number of reads.
 - A library loses tags along a smooth curve over the length of the fragment. Two libraries
   of four keep half of the fragments of about 340 bases, the others of about 580.
-- One tag in five is a misread one that a single fish shows.
+- A private tag occurs in one copy in one fish. A misread tag has one read,
+  or two with probability 0.1. Deeper libraries receive more of these errors.
+  The size comparisons use zero or 460,000 private tags, or ten million errors.
 
 
 The simulation has no repeats. Reads of one fish under the name of another are rare, two
@@ -480,19 +521,21 @@ python benchmarks/simulate_ground_truth.py table --outdir truth --scenario y_typ
 | =x_only= | on the X alone |
 | =two_lengths= | on every chromosome, on fragments of one of two lengths |
 | =star= | on every chromosome, but only some libraries cut there |
+| =private= | a tag carried in one copy by a single fish |
 | =error= | a misread tag |
 
 * Every number again
 
 #+begin_src bash
-pixi run -e benchmark simulate-ground-truth        # about 140 core hours
+pixi run -e benchmark simulate-ground-truth
 pixi run -e benchmark compare-sex-marker-methods   # needs the tables of the six species
 pixi run -e benchmark plot-ground-truth            # figures and the tables of this page
 #+end_src
 
-On a cluster =benchmarks/slurm/ground_truth.sbatch= and
-=benchmarks/slurm/sex_marker_methods.sbatch= run the same work as job arrays. The tables of
-this page are written from the files in =benchmarks/results=. The runs on real fish are there
-one by one, in =sex_marker_methods_runs.csv.gz=. Those of the simulation go to
-=ground_truth_runs.csv.gz=, which is too large for the repository. A seed always gives the same
-table.
+The job arrays in =benchmarks/slurm/ground_truth.sbatch= and
+=benchmarks/slurm/sex_marker_methods.sbatch= run the same designs.
+The tables here come from =benchmarks/results=. The 57,600 rows of
+=ground_truth_runs.csv= cover 160 designs, 20 seeds, two depth cutoffs
+and nine rules. The individual runs on real fish are in
+=sex_marker_methods_runs.csv.gz=. The grid of presence counts is in
+=radsex_p_values.csv=.
