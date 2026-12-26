@@ -35,6 +35,12 @@ pub fn run_mpi(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>>
         return crate::commands::process::run(params);
     }
 
+    // All ranks must reject the request together, even with different CPU masks.
+    let local = crate::commands::process::thread_limit();
+    let mut limit = 0u32;
+    world.all_reduce_into(&local, &mut limit, mpi::collective::SystemOperation::min());
+    crate::commands::process::validate_threads(params.n_threads, limit)?;
+
     log::info!("MPI rank {rank}/{size}: rsx process started");
     let start = std::time::Instant::now();
 

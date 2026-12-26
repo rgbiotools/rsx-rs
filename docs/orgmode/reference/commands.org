@@ -5,8 +5,11 @@
 
 *Number of threads.*
 
-=process= takes the number of threads with =-T= and uses one thread without it. It does
-not read =RAYON_NUM_THREADS=.
+=process= takes the number of threads with =-T= and uses one thread without it.
+The command ignores =RAYON_NUM_THREADS=. Each worker needs a stack and space for
+the merge. To catch a mistaken count before allocating either, the upper limit is
+four times the number of available CPUs, with a minimum limit of 64 and a maximum
+of 1,024. Under MPI the smallest limit among ranks applies to all ranks.
 
 All other commands use one thread for each CPU that the program may use. The environment
 variable =RAYON_NUM_THREADS= sets another number, for example in a batch job:

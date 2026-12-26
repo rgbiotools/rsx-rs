@@ -259,7 +259,7 @@ Accepted read extensions: .fq .fq.gz .fastq .fastq.gz .fa .fa.gz .fasta .fasta.g
         /// Marker depth table to write
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
-        /// Worker threads. Must be at least 1
+        /// Worker threads (at least 1, at most four per available CPU with a minimum limit of 64 and maximum of 1024)
         #[arg(short = 'T', long = "threads", default_value_t = defaults::THREADS, value_name = "N")]
         threads: u32,
         /// Keep a marker when at least one individual has depth >= this value

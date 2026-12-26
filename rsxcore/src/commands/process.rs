@@ -18,7 +18,7 @@ pub struct ProcessParams {
     pub input_dir_path: String,
     /// Path of the file to write.
     pub output_file_path: String,
-    /// Worker threads. Must be at least 1.
+    /// Worker threads. See the resource limit in `process`.
     pub n_threads: u32,
     /// Depth at or above which an individual counts as carrying a marker.
     pub min_depth: u16,
@@ -54,11 +54,26 @@ fn estimate_parallel_merge_capacity(input_files: &[crate::io::seq_reader::InputF
     parallel_merge_capacity_from_bytes(input_bytes)
 }
 
-/// Run the `process` command.
-pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
-    if params.n_threads == 0 {
+/// Allow small jobs on restricted hosts and modest oversubscription for I/O.
+/// Both thread stacks and the number of merge buckets grow with this request.
+pub(super) fn thread_limit() -> u32 {
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    cpus.saturating_mul(4).clamp(64, 1024) as u32
+}
+
+pub(super) fn validate_threads(threads: u32, limit: u32) -> Result<(), Box<dyn std::error::Error>> {
+    if threads == 0 {
         return Err("process: n_threads must be at least 1 (CLI: --threads / -T)".into());
     }
+    if threads > limit {
+        return Err(format!("process: --threads / -T requested {threads} workers, maximum {limit} on this allocation").into());
+    }
+    Ok(())
+}
+
+/// Run the `process` command.
+pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
+    validate_threads(params.n_threads, thread_limit())?;
     if params.kmer_dedup == Some(0) {
         return Err(
             "process: kmer_dedup must be at least 1 when set (CLI: --kmer-dedup). Omit it to disable deduplication."

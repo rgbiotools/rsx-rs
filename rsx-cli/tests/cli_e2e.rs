@@ -20,6 +20,22 @@ fn output_of(args: &[&str]) -> Output {
         .expect("spawn rsx")
 }
 
+#[test]
+fn process_rejects_excessive_thread_counts_before_starting_workers() {
+    let directory = tempfile::tempdir().unwrap();
+    let table = directory.path().join("markers.tsv");
+    for requested in ["5000", "100000"] {
+        let result = output_of(&[
+            "process", "-i", path_str(&fixture("panel/reads")), "-o", path_str(&table),
+            "-T", requested,
+        ]);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.code().is_some_and(|code| code != 0), "{result:?}");
+        assert!(error.contains(requested) && error.contains("maximum"), "{error}");
+        assert!(!table.exists());
+    }
+}
+
 fn succeed(args: &[&str]) -> Output {
     let output = output_of(args);
     assert!(
