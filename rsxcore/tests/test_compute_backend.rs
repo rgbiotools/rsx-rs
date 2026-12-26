@@ -403,6 +403,45 @@ fn cuda_fisher_decides_near_ties_as_the_cpu_does() {
     }
 }
 
+#[test]
+fn balanced_groups_retain_the_bayes_factor_at_large_counts() {
+    use rsx_core::compute_backend::compute_bayes_evidence_batch;
+    use rsx_core::stats::{BetaPrior, DirectionalModel};
+
+    // Ratios of beta functions evaluated at 90 decimal digits.
+    for (n, difference, shape, expected) in [
+        (4_000_000_000, 50_000, 1.0, 5.235_751_088_636_109_6e-5),
+        (4_000_000_000, 0, 1.0, 2.802_495_607_410_762_5e-5),
+        (4_000_000_000, 0, 10.0, 9.875_829_252_153_063e-5),
+        (1_000_000, 0, 0.5, 1.128_378_743_953_404_3e-3),
+    ] {
+        let counts = [AssociationCounts {
+            group1: n / 2,
+            group2: n / 2 + difference,
+        }];
+        let prior = BetaPrior {
+            alpha: shape,
+            beta: shape,
+        };
+        let mut model = DirectionalModel::directional_screening_v1();
+        model.bayes_factor.alternative_group1 = prior;
+        model.bayes_factor.alternative_group2 = prior;
+        model.bayes_factor.null = prior;
+        let check = |backend| {
+            let observed = compute_bayes_evidence_batch(backend, &counts, n, n, &model)
+                .unwrap()
+                .0[0];
+            assert!(
+                (observed / expected - 1.0).abs() < 5e-13,
+                "{backend:?}, n={n}, shape={shape}, difference={difference}, BF={observed:e}"
+            );
+        };
+        check(PValueBackend::Cpu);
+        #[cfg(feature = "cuda")]
+        check(PValueBackend::Cuda);
+    }
+}
+
 #[cfg(feature = "cuda")]
 #[test]
 fn cuda_bayes_factor_keeps_its_digits_for_large_counts_and_strong_priors() {

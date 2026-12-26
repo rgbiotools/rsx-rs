@@ -612,6 +612,30 @@ pub(crate) fn bayes_factor_2x2_with_validated_model(
     debug_assert!(n_g1 <= total_g1);
     debug_assert!(n_g2 <= total_g2);
 
+    // When the groups have similar frequencies, both log probabilities can be
+    // of order n even though their difference is near zero. With a uniform prior
+    // a sequence has probability 1 / ((n+1) C(n,k)), so a single hypergeometric
+    // mass suffices. Add the prior shifts separately for priors of size <= sqrt(n).
+    let [a, c, n1, n2] = [n_g1, n_g2, total_g1, total_g2].map(u64::from);
+    let n = n1 + n2;
+    if n > 4096
+        && [model.alternative_group1, model.alternative_group2, model.null]
+            .iter()
+            .all(|p| {
+                let size = p.alpha + p.beta;
+                size * size <= n as f64
+            })
+    {
+        let shift = |k, t, p: BetaPrior| special::change_from_uniform(k, t, p.alpha, p.beta);
+        return exp_certified(crate::eft::sum2(&[
+            ln1p_certified(n as f64), -ln1p_certified(n1 as f64), -ln1p_certified(n2 as f64),
+            -special::ln_hypergeometric(a, n1 - a, c, n2 - c),
+            shift(a, n1, model.alternative_group1),
+            shift(c, n2, model.alternative_group2),
+            -shift(a + c, n, model.null),
+        ]));
+    }
+
     let log_group1 = log_beta_binom_with_prior(
         u64::from(n_g1),
         u64::from(total_g1),
@@ -1945,9 +1969,9 @@ mod tests {
                 900_983_610,
                 3_773_055_587,
                 3_276_060_179,
-                2.954_971_596_936_830_3e-13,
+                2.954_971_596_936_83e-13,
             ),
-            (1, 38, 23, 40, 1.147_739_982_797_646_2e-13),
+            (1, 38, 23, 40, 1.147_739_982_797_646e-13),
         ] {
             let p = fisher_exact(a, c, n, m);
             assert!((p / expected - 1.0).abs() < 5e-14, "{a} {c}: {p}");

@@ -100,6 +100,23 @@ pub(crate) fn ln_beta_binomial(k: f64, n: f64, alpha: f64, beta: f64) -> f64 {
     ln_rising_ratio(alpha, beta, k) + ln_rising_ratio(beta, alpha + k, rest)
 }
 
+/// Change in log marginal likelihood from the uniform prior to Beta(alpha, beta).
+/// Each ratio cancels a rising factorial in the uniform model.
+pub(crate) fn change_from_uniform(k: u64, n: u64, alpha: f64, beta: f64) -> f64 {
+    let change = |a: f64, b: f64, length: u64| {
+        if a >= b {
+            -ln_rising_ratio(b, a - b, length as f64)
+        } else {
+            ln_rising_ratio(a, b - a, length as f64)
+        }
+    };
+    crate::eft::sum2(&[
+        change(alpha, 1.0, k),
+        change(beta, 1.0, n - k),
+        -change(alpha + beta, 2.0, n),
+    ])
+}
+
 /// Number of terms after which [`log1p_gap`] is exact to 2e-18.
 pub(crate) const ATANH_TERMS: usize = 16;
 
