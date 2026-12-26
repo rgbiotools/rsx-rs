@@ -71,6 +71,9 @@ impl Ord for HeapEntry {
 /// Run the command from the paths in `params`.
 pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
     let n_inputs = params.input_files.len();
+    if n_inputs == 0 {
+        return Err("merge: at least one input table is required".into());
+    }
     let buffer_limit = params
         .buffer_size
         .unwrap_or(crate::defaults::merge::BUFFER_SIZE);

@@ -44,7 +44,7 @@ pub fn set_last_error(msg: &str) {
 
 /// Retrieve a pointer to the last error message for the current thread.
 ///
-/// The pointer is valid until the next call to any `radsex_*` function
+/// The pointer is valid until the next call to any `rsx_*` function
 /// on the same thread.
 ///
 /// # Safety
