@@ -120,7 +120,7 @@ rsx signif -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0.
 The comment line states how many markers were tested (=n_markers=). The rows of a table
 from =signif= or =subset= were chosen for their p-values or counts, so a second run on
 such a table corrects for the =n_markers= of its comment line and passes the number on.
-=distrib=, =triage=, =subset= and =map= do the same. All other commands count the rows of
+=distrib=, =triage=, =subset=, =carriage= and =map= do the same. All other commands count the rows of
 the table, so give them the one from =process= or =merge=.
 
 Two-pass streaming for Bonferroni / none: pass 1 counts markers, pass 2 writes
@@ -346,7 +346,7 @@ rsx subset -t <table.tsv> -p <popmap.tsv> -o <output.tsv> \
 
 The carriers in each group and among all individuals decide which markers are kept. The
 comment line states how many markers the first table had (=n_markers=), with and without
-=-C=, and =map=, =signif=, =triage= and =distrib= correct for that number.
+=-C=, and =map=, =signif=, =triage=, =carriage= and =distrib= correct for that number.
 
 Two-pass streaming like signif. O(n_individuals) memory.
 
@@ -539,6 +539,14 @@ of an individual sums over both cases, with the probability of carriage
 group \(g\). It can have more than one peak, so Newton's method climbs it from
 several starts. The likelihood ratio (=LR=) of \(\beta \ne 0\) has one degree of
 freedom.
+
+Both corrections use the original number of tests (=n_tested= and =n_markers=).
+=n_visible= counts markers shown in any column at the chosen depth in the input.
+The screen requires reads in at least four individuals of the two groups. Use
+=--screen 1= to fit even singletons and markers with identical frequencies.
+Only markers shown by at least one member of the two groups can be fitted.
+Rows removed by filtering or screening count with \(p=1\). Their depths cannot
+inform the exposure model, so use the full table to learn library effects.
 
 Individuals of the table that are in neither group take part too, with \(g = 0\)
 and a frequency of carriage of their own. They add nothing to the difference
