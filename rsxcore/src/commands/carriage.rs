@@ -1048,6 +1048,18 @@ pub fn run_with_source<S: MarkerStream>(
     popmap.resolve_groups(&mut groups)?;
     popmap.check_compared_samples(&groups, &source.header().columns[2..])?;
     let names = &source.header().columns[2..];
+    if params.min_depth == 0 {
+        return Err("carriage: min-depth must be positive".into());
+    }
+    if !(params.threshold > 0.0 && params.threshold <= 1.0) {
+        return Err("carriage: threshold must be in (0, 1]".into());
+    }
+    if !(params.screen > 0.0 && params.screen <= 1.0) {
+        return Err("carriage: screen must be in (0, 1]".into());
+    }
+    if params.exposure.panel_size == 0 || params.exposure.max_axes > 10 {
+        return Err("carriage: use a positive panel size and 0 to 10 exposure axes".into());
+    }
 
     let exposure = Exposure::learn(source, &params.exposure)?;
     if exposure.n_axes == 0 {
@@ -1070,17 +1082,21 @@ pub fn run_with_source<S: MarkerStream>(
         );
     }
 
-    let tested = AtomicU64::new(0);
+    let visible = AtomicU64::new(0);
     let evaluate = |marker: &crate::marker::Marker| -> Option<CarriageRow> {
-        let depths = &marker.individual_depths;
-        let own = design.compared().map(|&column| depths[column]);
-        let shown = own.clone().filter(|&d| d >= params.min_depth).count();
-        if shown == 0 {
+        // Match the first pass of signif, including rows shown only by a third group.
+        if marker.n_individuals == 0 {
             return None;
         }
-        tested.fetch_add(1, Ordering::Relaxed);
-        if own.clone().filter(|&d| d > 0).count() < LEAST_CARRIERS
-            || design.screen(depths, params.min_depth) >= params.screen
+        visible.fetch_add(1, Ordering::Relaxed);
+        let depths = &marker.individual_depths;
+        let own = design.compared().map(|&column| depths[column]);
+        if !own.clone().any(|&d| d >= params.min_depth) {
+            return None;
+        }
+        if params.screen < 1.0
+            && (own.clone().filter(|&d| d > 0).count() < LEAST_CARRIERS
+                || design.screen(depths, params.min_depth) >= params.screen)
         {
             return None;
         }
@@ -1105,7 +1121,8 @@ pub fn run_with_source<S: MarkerStream>(
         source.for_each(|marker| rows.extend(evaluate(marker)))?;
         rows
     };
-    let tested = tested.into_inner();
+    let visible = visible.into_inner();
+    let tested = source.n_tests(visible);
 
     // Markers that were not fitted count as tested, with a p-value of one.
     let mut p_values: Vec<(f64, u64)> = rows
@@ -1126,7 +1143,7 @@ pub fn run_with_source<S: MarkerStream>(
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
     writeln!(
         output,
-        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};axes_explain:{:.2};excess:{:.2};group1:{};group2:{};n_group1:{};n_group2:{};n_others:{};n_tested:{};n_fitted:{}",
+        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};axes_explain:{:.2};excess:{:.2};group1:{};group2:{};n_group1:{};n_group2:{};n_others:{};n_tested:{};n_fitted:{};n_visible:{visible};n_markers:{tested}",
         params.min_depth,
         design.n_compared_strata,
         Cg(params.threshold),

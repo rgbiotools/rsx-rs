@@ -2,7 +2,7 @@
 //! `signif` and `subset` choose rows of a depth table. Whoever tests these rows again has to allow
 //! for all markers of the first table, however often rows were chosen in between.
 
-use rsx_core::commands::{distrib, signif, subset, triage};
+use rsx_core::commands::{carriage, distrib, signif, subset, triage};
 use rsx_core::compute_backend::PValueBackend;
 use rsx_core::stats::{self, DirectionalModel};
 use rsx_core::test_method::{CorrectionMethod, TestMethod};
@@ -148,6 +148,55 @@ fn field(table: &str, name: &str) -> String {
         .find_map(|field| field.strip_prefix(name)?.strip_prefix(':'))
         .unwrap_or_else(|| panic!("no {name} in {comment}"))
         .to_string()
+}
+
+#[test]
+fn carriage_keeps_the_denominator_through_two_filters() {
+    let panel = Panel::new();
+    panel.subset("markers", "once", 15, CorrectionMethod::None);
+    panel.subset("once", "twice", 17, CorrectionMethod::None);
+    carriage::run(&carriage::CarriageParams {
+        markers_table_path: panel.text("twice"),
+        popmap_file_path: panel.text("popmap"),
+        strata_file_path: None,
+        output_file_path: panel.text("fit"),
+        exposure_file_path: None,
+        carriers_file_path: None,
+        min_depth: 1,
+        threshold: 0.05,
+        screen: 1.0,
+        exposure: Default::default(),
+        tested_only: false,
+        emit_all: true,
+        group1: "M".into(),
+        group2: "F".into(),
+    })
+    .unwrap();
+    let fit = panel.read("fit");
+    assert_eq!(field(&fit, "n_visible"), "2");
+    assert_eq!(field(&fit, "n_fitted"), "2");
+    assert_eq!(field(&fit, "n_tested"), MARKERS.to_string());
+    assert_eq!(field(&fit, "n_markers"), MARKERS.to_string());
+    let rows: Vec<Vec<f64>> = fit
+        .lines()
+        .skip(2)
+        .map(|row| {
+            row.split('\t')
+                .skip(10)
+                .take(3)
+                .map(|v| v.parse().unwrap())
+                .collect()
+        })
+        .collect();
+    let mut raw: Vec<_> = rows.iter().map(|row| row[0]).collect();
+    raw.sort_by(f64::total_cmp);
+    assert!(raw[0] > 0.0 && raw[0] * (MARKERS as f64) < 1.0);
+    for row in rows {
+        let adjusted = (row[0] * MARKERS as f64).min(1.0);
+        let q = adjusted.min(raw[1] * MARKERS as f64 / 2.0);
+        assert!((row[1] - adjusted).abs() <= 2e-5 * adjusted);
+        assert!((row[2] - q).abs() <= 2e-5 * q);
+    }
 }
 
 #[test]

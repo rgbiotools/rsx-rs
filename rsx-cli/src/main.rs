@@ -864,10 +864,11 @@ with or without --strata <FILE>.")]
             value_name = "P"
         )]
         threshold: f64,
-        /// Fit only markers for which a plain test gives a lower p-value; 1 fits all
+        /// Fit tags with reads in at least four individuals and a lower plain p-value.
+        /// Use 1 to fit every tag shown by either group, including singletons.
         #[arg(long = "screen", default_value_t = defaults::carriage::SCREEN, value_name = "P")]
         screen: f64,
-        /// Most axes of exposure to learn; 0 uses size factors alone
+        /// Most axes of exposure to learn (0 to 10). Use 0 for size factors alone
         #[arg(long = "max-axes", default_value_t = defaults::carriage::MAX_AXES, value_name = "N")]
         max_axes: usize,
         /// Most markers from which the exposure is learned
