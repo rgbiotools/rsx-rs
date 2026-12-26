@@ -453,7 +453,9 @@ def carrier_counts(males: int, females: int) -> list[tuple[int, int]]:
         if 0 < m + f < males + females
     ]
     if len(pairs) < 100:
-        raise ValueError("RADSex 1.2.0 needs at least 100 markers for progress reporting")
+        raise ValueError(
+            "RADSex 1.2.0 needs at least 100 markers for progress reporting"
+        )
     return pairs
 
 
