@@ -65,8 +65,12 @@ def run(args: argparse.Namespace) -> None:
     table = pd.read_csv(args.table, sep="\t", comment="#")
     names = table.columns[2:]
     sex = pd.read_csv(args.popmap, sep="\t", header=None)
-    if (sex.shape[1] != 2 or sex[0].duplicated().any()
-            or set(sex[0]) != set(names) or set(sex[1]) != {"M", "F"}):
+    if (
+        sex.shape[1] != 2
+        or sex[0].duplicated().any()
+        or set(sex[0]) != set(names)
+        or set(sex[1]) != {"M", "F"}
+    ):
         raise ValueError("expected one M or F label for every sample")
     labels = sex.set_index(0).loc[names, 1].to_numpy()
     depth = table[names].to_numpy(dtype=np.int32)
@@ -84,15 +88,32 @@ def run(args: argparse.Namespace) -> None:
         visible = depth[:, keep].max(axis=1) >= 5
         with source.open("w") as handle:
             handle.write(f"#Number of markers : {visible.sum()}\n")
-            table.loc[visible, ["id", "sequence", *names[keep]]].to_csv(handle, sep="\t", index=False)
+            table.loc[visible, ["id", "sequence", *names[keep]]].to_csv(
+                handle, sep="\t", index=False
+            )
     compared = comparison(labels, args.case)[keep]
     popmap = folder / "comparison.tsv"
-    popmap.write_text("".join(f"{fish}\t{group}\n" for fish, group in zip(names[keep], compared, strict=True)))
+    popmap.write_text(
+        "".join(
+            f"{fish}\t{group}\n"
+            for fish, group in zip(names[keep], compared, strict=True)
+        )
+    )
     common = ("-t", str(source), "-p", str(popmap), "-G", "M,F", "-d", "5")
     result = folder / "carriage.tsv"
     start = perf_counter()
-    rsx(args.rsx, args.threads, "carriage", *common, "--tested-only", "--all",
-        "--exposure", str(folder / "exposure.tsv"), "-o", str(result))
+    rsx(
+        args.rsx,
+        args.threads,
+        "carriage",
+        *common,
+        "--tested-only",
+        "--all",
+        "--exposure",
+        str(folder / "exposure.tsv"),
+        "-o",
+        str(result),
+    )
     elapsed = perf_counter() - start
     settings, fitted = read_result(result, id=int, CorrectedP=float, Signif=str)
     if len(fitted["id"]) != int(settings["n_fitted"]):
@@ -102,9 +123,11 @@ def run(args: argparse.Namespace) -> None:
     selected = table.set_index("id").loc[ids]
     # Describe every hit in the original fish, even for a restricted fit.
     counts = pd.DataFrame({"id": ids, "corrected_p": fitted["CorrectedP"][hit]})
-    for key, mask in (("outside", groups != 1),
-                      ("main_m", (groups == 1) & (labels == "M")),
-                      ("main_f", (groups == 1) & (labels == "F"))):
+    for key, mask in (
+        ("outside", groups != 1),
+        ("main_m", (groups == 1) & (labels == "M")),
+        ("main_f", (groups == 1) & (labels == "F")),
+    ):
         counts[key] = (selected[names[mask]] >= 5).sum(axis=1).to_numpy()
     counts.to_csv(folder / "hits.tsv", sep="\t", index=False)
     plain = folder / "signif.tsv"
@@ -112,11 +135,30 @@ def run(args: argparse.Namespace) -> None:
     other, calls = read_result(plain, id=int)
     if int(other["n_markers"]) != int(settings["n_tested"]):
         raise ValueError("tests count different marker sets")
-    record = {k: settings[k] for k in ("n_tested", "n_eligible", "n_fitted", "n_panel",
-                                        "n_axes", "axes_explain", "excess", "excess_eligible")}
-    record.update(case=args.case, workers=args.threads, fish=int(keep.sum()), seconds=round(elapsed, 3),
-                  carriage=len(ids), signif=len(calls["id"]), table_sha256=digest(source),
-                  labels_sha256=digest(popmap), result_sha256=digest(result))
+    record = {
+        k: settings[k]
+        for k in (
+            "n_tested",
+            "n_eligible",
+            "n_fitted",
+            "n_panel",
+            "n_axes",
+            "axes_explain",
+            "excess",
+            "excess_eligible",
+        )
+    }
+    record.update(
+        case=args.case,
+        workers=args.threads,
+        fish=int(keep.sum()),
+        seconds=round(elapsed, 3),
+        carriage=len(ids),
+        signif=len(calls["id"]),
+        table_sha256=digest(source),
+        labels_sha256=digest(popmap),
+        result_sha256=digest(result),
+    )
     pd.DataFrame([record]).to_csv(folder / "summary.tsv", sep="\t", index=False)
     print(record, flush=True)
 
