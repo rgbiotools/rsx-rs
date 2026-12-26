@@ -123,6 +123,26 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         return maximum + log(exp(a - maximum) + exp(b - maximum));
     }
 
+    __device__ double rsx_log_hypergeometric(
+        unsigned long long a, unsigned long long b,
+        unsigned long long c, unsigned long long d
+    );
+
+    __device__ double rsx_change(double a, double b, double length) {
+        return a >= b ? -rsx_ln_rising_ratio(b, a - b, length)
+                      : rsx_ln_rising_ratio(a, b - a, length);
+    }
+
+    __device__ double rsx_prior_shift(double k, double n, struct BetaPrior p) {
+        return rsx_change(p.alpha, 1.0, k) + rsx_change(p.beta, 1.0, n - k)
+             - rsx_change(p.alpha + p.beta, 2.0, n);
+    }
+
+    __device__ bool rsx_small_prior(struct BetaPrior p, double total) {
+        double size = p.alpha + p.beta;
+        return size * size <= total;
+    }
+
     extern "C" __global__ void bayes_evidence(
         const struct AssociationCounts *counts,
         unsigned int total_group1,
@@ -142,12 +162,22 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         double t2 = (double)total_group2;
         double total = t1 + t2;
 
-        double log_alternative =
-            rsx_log_beta_binomial(n1, t1, model.bayes_group1.alpha, model.bayes_group1.beta) +
-            rsx_log_beta_binomial(n2, t2, model.bayes_group2.alpha, model.bayes_group2.beta);
-        double log_null =
-            rsx_log_beta_binomial(n1 + n2, total, model.bayes_null.alpha, model.bayes_null.beta);
-        bayes_factors[index] = exp(log_alternative - log_null);
+        if (total > 4096.0 && rsx_small_prior(model.bayes_group1, total)
+            && rsx_small_prior(model.bayes_group2, total)
+            && rsx_small_prior(model.bayes_null, total)) {
+            double base = log1p(total) - log1p(t1) - log1p(t2)
+                - rsx_log_hypergeometric(n1, t1 - n1, n2, t2 - n2);
+            bayes_factors[index] = exp(base + rsx_prior_shift(n1, t1, model.bayes_group1)
+                + rsx_prior_shift(n2, t2, model.bayes_group2)
+                - rsx_prior_shift(n1 + n2, total, model.bayes_null));
+        } else {
+            double log_alternative =
+                rsx_log_beta_binomial(n1, t1, model.bayes_group1.alpha, model.bayes_group1.beta) +
+                rsx_log_beta_binomial(n2, t2, model.bayes_group2.alpha, model.bayes_group2.beta);
+            double log_null =
+                rsx_log_beta_binomial(n1 + n2, total, model.bayes_null.alpha, model.bayes_null.beta);
+            bayes_factors[index] = exp(log_alternative - log_null);
+        }
 
         double linked_group1 =
             rsx_log_prevalence_marginal(n1 + (t2 - n2), total, model.posterior_linked);
