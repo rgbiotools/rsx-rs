@@ -142,6 +142,9 @@ pixi run -e python test-python
   =merge=, =pca=) mirror the CLI and write TSV (or Parquet for merge when built
   with Parquet features).
 - =MarkerTable= loads a marker depth table for notebook workflows.
+  =MarkerTable.pca()= returns two components by default. Use =k= to choose
+  a different number. The command line and =pyrsx.pca()= return all components
+  by default.
 - Optional =plot= helpers (plotnine + ruhi theme) for evidence-class figures.
 - Click-based =pyrsx= CLI entry for scripting without the Rust binary.
 
@@ -153,7 +156,7 @@ import pyrsx
 pyrsx.process("reads/", "markers.tsv", threads=8, min_depth=5)
 pyrsx.signif(
     "markers.tsv", "popmap.tsv", "signif.tsv",
-    groups=["M", "F"], bayes=True,
+    group1="M", group2="F", bayes=True,
 )
 pyrsx.triage("markers.tsv", "popmap.tsv", "triage.tsv", min_depth=10)
 tbl = pyrsx.MarkerTable.from_path("markers.tsv")

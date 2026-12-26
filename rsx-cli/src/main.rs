@@ -654,7 +654,7 @@ The default maxima leave those bounds open for typical cohorts.")]
             value_name = "N"
         )]
         max_group2: u32,
-        /// Minimum number of individuals, from either group, that must carry the marker
+        /// Minimum number of carriers across all samples, including other groups
         #[arg(
             short = 'i',
             long = "min-individuals",
@@ -662,7 +662,7 @@ The default maxima leave those bounds open for typical cohorts.")]
             value_name = "N"
         )]
         min_individuals: u32,
-        /// Maximum number of individuals, from either group, that may carry the marker
+        /// Maximum number of carriers across all samples, including other groups
         #[arg(
             short = 'I',
             long = "max-individuals",
