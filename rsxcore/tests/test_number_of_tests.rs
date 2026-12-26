@@ -151,6 +151,18 @@ fn field(table: &str, name: &str) -> String {
 }
 
 #[test]
+fn empty_distribution_cells_are_never_hits() {
+    let panel = Panel::new();
+    for correction in [CorrectionMethod::None, CorrectionMethod::Bonferroni, CorrectionMethod::Fdr] {
+        panel.distrib("markers", correction);
+        let output = panel.read("distrib");
+        let empty = output.lines().find(|line| line.starts_with("0\t20\t0\t")).unwrap();
+        assert_eq!(empty.split('\t').nth(5), Some("False"));
+        assert_eq!(field(&output, "n_fdr_tests"), MARKERS.to_string());
+    }
+}
+
+#[test]
 fn carriage_keeps_the_denominator_through_two_filters() {
     let panel = Panel::new();
     panel.subset("markers", "once", 15, CorrectionMethod::None);

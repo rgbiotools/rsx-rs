@@ -21,6 +21,7 @@ use indexmap::IndexMap;
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Arguments for `cmh`.
 #[derive(Clone, Debug)]
@@ -104,6 +105,9 @@ pub fn load_popmap_and_strata(
         *popmap.group_counts.entry(grp.clone()).or_insert(0) += 1;
         popmap.individual_groups.insert(ind.clone(), grp);
         if separate.is_none() {
+            if fields[2].trim().is_empty() {
+                return Err(format!("missing stratum for {ind} in {}", popmap_path.display()).into());
+            }
             strata.insert(ind, fields[2].to_string());
         }
         popmap.n_individuals = popmap
@@ -137,7 +141,12 @@ fn load_strata_tsv(path: &Path) -> Result<HashMap<String, String>, Box<dyn std::
             )
             .into());
         }
-        strata.insert(fields[0].to_string(), fields[1].to_string());
+        if fields[1].trim().is_empty() {
+            return Err(format!("missing stratum for {} in {}", fields[0], path.display()).into());
+        }
+        if strata.insert(fields[0].to_string(), fields[1].to_string()).is_some() {
+            return Err(format!("duplicate stratum for {} in {}", fields[0], path.display()).into());
+        }
     }
     Ok(strata)
 }
@@ -202,9 +211,11 @@ pub fn run_with_source<S: MarkerStream>(
         let Some(grp) = popmap.get_group(ind_name) else {
             continue;
         };
-        let Some(stratum) = strata_map.get(ind_name) else {
+        if grp != groups.group1 && grp != groups.group2 {
             continue;
-        };
+        }
+        let stratum = strata_map.get(ind_name).filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| format!("cmh: missing stratum for {ind_name}"))?;
         let entry = stratum_labels
             .entry(stratum.clone())
             .or_insert_with(|| (Vec::new(), Vec::new()));
@@ -237,6 +248,7 @@ pub fn run_with_source<S: MarkerStream>(
     let mask_g1_all = GroupMask::from_columns(source.groups(), &groups.group1, n_ind);
     let mask_g2_all = GroupMask::from_columns(source.groups(), &groups.group2, n_ind);
     let continuity = params.continuity_correction;
+    let visible = AtomicU64::new(0);
 
     #[cfg(feature = "parallel")]
     let rows: Vec<CmhRow> = source.par_filter_map_presence(
@@ -244,6 +256,7 @@ pub fn run_with_source<S: MarkerStream>(
             if n_present == 0 {
                 return None;
             }
+            visible.fetch_add(1, Ordering::Relaxed);
             let mut counts: Vec<(u32, u32, u32, u32)> = Vec::with_capacity(stratum_masks.len());
             for sm in &stratum_masks {
                 let a = presence.count_masked(&sm.mask_g1);
@@ -275,6 +288,7 @@ pub fn run_with_source<S: MarkerStream>(
             if marker.n_individuals == 0 {
                 return;
             }
+            visible.fetch_add(1, Ordering::Relaxed);
             counts.clear();
             for sm in &stratum_masks {
                 let a = marker.presence.count_masked(&sm.mask_g1);
@@ -296,8 +310,12 @@ pub fn run_with_source<S: MarkerStream>(
         out
     };
 
+    // A fixed marker has no within-stratum contrast. Include it and any
+    // rows lost to an upstream filter in the correction at p = 1.
+    let visible = visible.into_inner();
+    let tested = source.n_tests(visible);
     let p_vals: Vec<f64> = rows.iter().map(|r| r.res.p_value).collect();
-    let q_vals = stats::benjamini_hochberg(&p_vals);
+    let q_vals = stats::benjamini_hochberg_among(&p_vals, tested);
 
     let mut output = std::io::BufWriter::with_capacity(
         1 << 20,
@@ -305,7 +323,7 @@ pub fn run_with_source<S: MarkerStream>(
     );
     writeln!(
         output,
-        "#source:rsx-cmh;min_depth:{};n_strata:{};q_threshold:{};heterogeneity_threshold:{};continuity_correction:{};group1:{};group2:{};n_tested:{}",
+        "#source:rsx-cmh;min_depth:{};n_strata:{};q_threshold:{};heterogeneity_threshold:{};continuity_correction:{};group1:{};group2:{};n_tested:{tested};n_visible:{visible};n_informative:{}",
         params.min_depth,
         stratum_masks.len(),
         Cg(params.q_threshold),
@@ -357,6 +375,55 @@ pub fn run_with_source<S: MarkerStream>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_rows_and_filtered_rows_stay_in_the_correction() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+        let mut table = String::from("id\tsequence");
+        let mut popmap = String::new();
+        for i in 0..11 {
+            let sex = if i < 5 || i == 10 { "M" } else { "F" };
+            let lake = if i == 10 { "south" } else { "north" };
+            table.push_str(&format!("\tfish{i}"));
+            popmap.push_str(&format!("fish{i}\t{sex}\t{lake}\n"));
+        }
+        table.push_str("\n1\tACGT\t9\t9\t9\t9\t9\t0\t0\t0\t0\t0\t0\n");
+        table.push_str("2\tCTGA\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\n");
+        for id in 3..7 {
+            table.push_str(&format!("{id}\tTCAA\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t9\n"));
+        }
+        std::fs::write(path("popmap"), popmap).unwrap();
+        let mut params = CmhParams {
+            markers_table_path: path("markers"),
+            popmap_file_path: path("popmap"),
+            strata_file_path: None,
+            output_file_path: path("out"),
+            min_depth: 1, q_threshold: 0.05, heterogeneity_threshold: 0.01,
+            continuity_correction: true, emit_all: true,
+            group1: "M".into(), group2: "F".into(),
+        };
+        for (comment, n) in [("", 5), ("#source:rsx-subset;n_markers:8\n", 8)] {
+            std::fs::write(path("markers"), format!("{comment}{table}")).unwrap();
+            run(&params).unwrap();
+            let result = std::fs::read_to_string(path("out")).unwrap();
+            assert!(result.contains(&format!("n_tested:{n};n_visible:5;n_informative:1")));
+            assert_eq!(result.lines().count(), 3);
+            let fields: Vec<_> = result.lines().nth(2).unwrap().split('\t').collect();
+            let expected = stats::chi2_sf(5.76, 1);
+            assert_eq!(fields[6], Cg(expected).to_string());
+            assert_eq!(fields[7], Cg(expected * f64::from(n)).to_string());
+        }
+        params.emit_all = false;
+        run(&params).unwrap();
+        assert_eq!(std::fs::read_to_string(path("out")).unwrap().lines().count(), 2);
+        params.strata_file_path = Some(path("strata"));
+        for (data, reason) in [("fish0\tnorth\n", "missing stratum"),
+            ("fish0\tnorth\nfish0\tsouth\n", "duplicate stratum")] {
+            std::fs::write(path("strata"), data).unwrap();
+            assert!(run(&params).unwrap_err().to_string().contains(reason));
+        }
+    }
 
     #[test]
     fn a_separate_file_replaces_the_third_column() {
