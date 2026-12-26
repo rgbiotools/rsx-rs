@@ -1150,7 +1150,7 @@ versions are looked up in it. --groups takes exactly two names, for example M,F.
         )]
         groups: Option<Vec<String>>,
         /// Group with two different sex chromosomes: M for XY, F for ZW.
-        /// Default: the group in which most of the markers are more common
+        /// Defaults to the group favoured by more markers. Required for a tie.
         #[arg(long = "heterogametic", value_name = "GROUP")]
         heterogametic: Option<String>,
         /// P-value cutoff before correction. Bonferroni divides it by the marker count
