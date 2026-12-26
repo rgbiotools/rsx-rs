@@ -197,9 +197,21 @@ impl Counts {
         }
     }
 
-    fn add_common(&mut self, marker: &Marker, min_depth: u16, chances: &[u64], labels: &[usize], size: usize, hits: usize) {
+    fn add_common(
+        &mut self,
+        marker: &Marker,
+        min_depth: u16,
+        chances: &[u64],
+        labels: &[usize],
+        size: usize,
+        hits: usize,
+    ) {
         let depths = &marker.individual_depths;
-        let level = |carriers: usize, others: usize| COMMON.iter().position(|&share| carriers as f64 >= share * others as f64);
+        let level = |carriers: usize, others: usize| {
+            COMMON
+                .iter()
+                .position(|&share| carriers as f64 >= share * others as f64)
+        };
         let if_absent = level(hits, size - 1);
         let if_present = level(hits - 1, size - 1);
         let outside = level(hits, size);
@@ -291,7 +303,10 @@ impl Panel {
         }
         let imbalanced = |members: &[Vec<usize>; 2]| {
             let [x, y] = members.each_ref().map(|indices| {
-                indices.iter().map(|&i| library[i] as f64).collect::<Vec<_>>()
+                indices
+                    .iter()
+                    .map(|&i| library[i] as f64)
+                    .collect::<Vec<_>>()
             });
             crate::stats::mann_whitney_u_test(&x, &y).1 < 0.05
         };
@@ -306,7 +321,10 @@ impl Panel {
             && !far(right[right.len() - 1], left[0])
             && !imbalanced(&members)
         {
-            return Self { members, check: "balanced" };
+            return Self {
+                members,
+                check: "balanced",
+            };
         }
 
         // Match from the shallow end. An unmatched smaller library cannot
@@ -329,7 +347,10 @@ impl Panel {
         if pairs[0].is_empty() || imbalanced(&pairs) {
             return no_overlap();
         }
-        Self { members: pairs, check: "matched" }
+        Self {
+            members: pairs,
+            check: "matched",
+        }
     }
 }
 
@@ -403,7 +424,11 @@ impl Detection {
         };
         let means = panel.members.each_ref().map(|members| {
             let rates: Vec<_> = members.iter().map(|&i| rates[i]).collect();
-            if rates.is_empty() { 1.0 } else { sum2(&rates) / rates.len() as f64 }
+            if rates.is_empty() {
+                1.0
+            } else {
+                sum2(&rates) / rates.len() as f64
+            }
         });
         let relative = rates
             .iter()
@@ -467,9 +492,18 @@ pub fn run_with_source<S: MarkerStream>(
         mask_g2.count(),
     )?;
 
-    let labels: Vec<usize> = source.groups()[2..].iter().map(|group| {
-        if *group == groups.group1 { 0 } else if *group == groups.group2 { 1 } else { 2 }
-    }).collect();
+    let labels: Vec<usize> = source.groups()[2..]
+        .iter()
+        .map(|group| {
+            if *group == groups.group1 {
+                0
+            } else if *group == groups.group2 {
+                1
+            } else {
+                2
+            }
+        })
+        .collect();
     let rows = (total_g1 + 1) as usize;
     let cols = (total_g2 + 1) as usize;
 
@@ -490,7 +524,14 @@ pub fn run_with_source<S: MarkerStream>(
             }
             counts.cells[g1 * cols + g2] += 1;
             if marker.individual_depths.len() == n_ind {
-                counts.add_common(marker, params.min_depth, &chances, &labels, (total_g1 + total_g2) as usize, g1 + g2);
+                counts.add_common(
+                    marker,
+                    params.min_depth,
+                    &chances,
+                    &labels,
+                    (total_g1 + total_g2) as usize,
+                    g1 + g2,
+                );
             }
         },
         Counts::merge,
@@ -499,7 +540,10 @@ pub fn run_with_source<S: MarkerStream>(
         return Err("sexcheck needs a depth for each sample in each marker".into());
     }
     let panel = Panel::new(&counts, &source.header().columns[2..], &labels);
-    let [mask_g1, mask_g2] = panel.members.each_ref().map(|members| GroupMask::from_indices(members, n_ind as u16));
+    let [mask_g1, mask_g2] = panel
+        .members
+        .each_ref()
+        .map(|members| GroupMask::from_indices(members, n_ind as u16));
     let detection = Detection::new(&counts, &panel);
     let dist = if mask_g1.count() == total_g1 && mask_g2.count() == total_g2 {
         counts.cells
@@ -509,8 +553,14 @@ pub fn run_with_source<S: MarkerStream>(
     let (total_g1, total_g2) = (mask_g1.count(), mask_g2.count());
     let cols = total_g2 as usize + 1;
     let n_markers = dist.iter().sum();
-    if panel.check != "balanced" || total_g1 + total_g2 != popmap.get_count(&groups.group1) + popmap.get_count(&groups.group2) {
-        eprintln!("warning: sexcheck: library depth check {}, fitting on {total_g1} {} and {total_g2} {} samples", panel.check, groups.group1, groups.group2);
+    if panel.check != "balanced"
+        || total_g1 + total_g2
+            != popmap.get_count(&groups.group1) + popmap.get_count(&groups.group2)
+    {
+        eprintln!(
+            "warning: sexcheck: library depth check {}, fitting on {total_g1} {} and {total_g2} {} samples",
+            panel.check, groups.group1, groups.group2
+        );
     }
 
     // Fit 3-component Directional Empirical Bayes EM over compressed cells.
@@ -1038,7 +1088,11 @@ mod tests {
             assert_eq!((summary.n_g1_markers, summary.n_g2_markers), (0, 0));
             let body = std::fs::read_to_string(&p.output_file_path).unwrap();
             assert!(body.contains(";depth_check:no_overlap;fit_g1:0;fit_g2:0"));
-            assert!(body.lines().skip(2).all(|row| row.contains("\tundetermined\t")));
+            assert!(
+                body.lines()
+                    .skip(2)
+                    .all(|row| row.contains("\tundetermined\t"))
+            );
             std::mem::swap(&mut p.group1, &mut p.group2);
         }
     }
@@ -1059,7 +1113,12 @@ mod tests {
         for row in 0..120 {
             table += &format!("\n{row}\tACGT\t0");
             if row < 100 {
-                table += &format!("{}{}{}", "\t2".repeat(12), "\t20".repeat(16), "\t40".repeat(12));
+                table += &format!(
+                    "{}{}{}",
+                    "\t2".repeat(12),
+                    "\t20".repeat(16),
+                    "\t40".repeat(12)
+                );
             } else {
                 table += &format!("{}{}", "\t10".repeat(20), "\t0".repeat(20));
             }
@@ -1071,7 +1130,10 @@ mod tests {
         assert_eq!((summary.n_g1_markers, summary.n_g2_markers), (20, 0));
         let body = std::fs::read_to_string(&p.output_file_path).unwrap();
         assert!(body.contains(";depth_check:matched;fit_g1:8;fit_g2:8"));
-        assert!(body.contains("empty\tF\tambiguous\tambiguous\t0\t0\t0\t0.5\t"), "{body}");
+        assert!(
+            body.contains("empty\tF\tambiguous\tambiguous\t0\t0\t0\t0.5\t"),
+            "{body}"
+        );
     }
 
     #[test]
