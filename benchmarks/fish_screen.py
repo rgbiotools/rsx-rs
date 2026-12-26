@@ -140,6 +140,7 @@ def screen(args, names, groups, k, depth, work):
         "fit_g2",
         "n_g1_markers",
         "n_g2_markers",
+        "opposite_depths",
     ):
         row[key] = sex[key]
     return row
