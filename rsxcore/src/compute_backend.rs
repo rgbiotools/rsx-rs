@@ -161,13 +161,8 @@ const CUDA_KERNEL_SOURCE: &str = r#"
             rsx_log_prevalence_marginal(n1 + n2, total, model.posterior_null);
 
         double log_odds = log_linked - log_null_prevalence + model.log_prior_odds;
-        if (log_odds > 20.0) {
-            posteriors[index] = 1.0;
-        } else if (log_odds < -20.0) {
-            posteriors[index] = 0.0;
-        } else {
-            posteriors[index] = 1.0 / (1.0 + exp(-log_odds));
-        }
+        double odds = exp(-fabs(log_odds));
+        posteriors[index] = (log_odds >= 0.0 ? 1.0 : odds) / (1.0 + odds);
     }
 
     // Markers are split across the grid's second dimension so the launch is
@@ -1178,8 +1173,8 @@ pub struct BayesEvidenceResult {
 
 /// Evaluate the Bayes factor and directional posterior for a batch of markers.
 ///
-/// The model is validated once by the caller rather than per marker, matching
-/// the scalar hot path in `triage`.
+/// A model outside its domain or a marker count above its group total
+/// returns an error before the batch reaches either backend.
 pub fn compute_bayes_evidence_batch(
     backend: PValueBackend,
     counts: &[AssociationCounts],
@@ -1205,6 +1200,15 @@ pub fn compute_bayes_evidence_batch_with_metrics(
     total_group2: u32,
     model: &crate::stats::DirectionalModel,
 ) -> Result<BayesEvidenceResult, Box<dyn std::error::Error>> {
+    model.validate()?;
+    if let Some((index, entry)) = counts.iter().enumerate().find(|(_, entry)| {
+        entry.group1 > total_group1 || entry.group2 > total_group2
+    }) {
+        return Err(format!(
+            "marker {}: counts ({}, {}) exceed group totals ({total_group1}, {total_group2})",
+            index + 1, entry.group1, entry.group2,
+        ).into());
+    }
     match backend {
         PValueBackend::Cpu => Ok(bayes_evidence_cpu(
             counts,
@@ -1232,44 +1236,27 @@ fn bayes_evidence_cpu(
     if counts.len() > 32 && cells <= 250_000 {
         let mut cache = vec![(f64::NAN, f64::NAN); cells];
         for entry in counts {
-            if entry.group1 <= total_group1 && entry.group2 <= total_group2 {
-                let idx = entry.group1 as usize * cols + entry.group2 as usize;
-                let (mut bf, mut post) = cache[idx];
-                if bf.is_nan() {
-                    bf = crate::stats::bayes_factor_2x2_with_validated_model(
-                        entry.group1,
-                        entry.group2,
-                        total_group1,
-                        total_group2,
-                        &model.bayes_factor,
-                    );
-                    post = crate::stats::posterior_sex_linked_with_model(
-                        entry.group1,
-                        entry.group2,
-                        total_group1,
-                        total_group2,
-                        model,
-                    );
-                    cache[idx] = (bf, post);
-                }
-                bayes_factors.push(bf);
-                posteriors.push(post);
-            } else {
-                bayes_factors.push(crate::stats::bayes_factor_2x2_with_validated_model(
+            let idx = entry.group1 as usize * cols + entry.group2 as usize;
+            let (mut bf, mut post) = cache[idx];
+            if bf.is_nan() {
+                bf = crate::stats::bayes_factor_2x2_with_validated_model(
                     entry.group1,
                     entry.group2,
                     total_group1,
                     total_group2,
                     &model.bayes_factor,
-                ));
-                posteriors.push(crate::stats::posterior_sex_linked_with_model(
+                );
+                post = crate::stats::posterior_sex_linked_with_model(
                     entry.group1,
                     entry.group2,
                     total_group1,
                     total_group2,
                     model,
-                ));
+                );
+                cache[idx] = (bf, post);
             }
+            bayes_factors.push(bf);
+            posteriors.push(post);
         }
     } else {
         for entry in counts {

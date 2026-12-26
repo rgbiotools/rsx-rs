@@ -447,12 +447,19 @@ fn rational_u128_to_f64(numerator: u128, denominator: u128) -> f64 {
     ratio_to_f64(&Limbs::from_u128(numerator), &Limbs::from_u128(denominator))
 }
 
-/// Natural log of a positive rational: the logarithm of its correctly rounded quotient.
-///
-/// Rounding the quotient moves the logarithm by at most `2^-53`, and the logarithm adds
-/// about half a unit in its last place. This is not a correctly rounded `ln`.
+/// Logarithm of a positive rational. Keep the quotient in the normal
+/// range before rounding it, even when its logarithm is in the thousands.
 fn ln_ratio(numerator: &Limbs, denominator: &Limbs) -> f64 {
-    ln_reduced::ln_certified(ratio_to_f64(numerator, denominator))
+    let shift = i64::from(numerator.bit_len()) - i64::from(denominator.bit_len());
+    if shift.abs() < 1022 || numerator.is_zero() || denominator.is_zero() {
+        return ln_reduced::ln_certified(ratio_to_f64(numerator, denominator));
+    }
+    let scaled = if shift < 0 {
+        ratio_to_f64(&numerator.shl((-shift) as u32), denominator)
+    } else {
+        ratio_to_f64(numerator, &denominator.shl(shift as u32))
+    };
+    (shift as f64).mul_add(std::f64::consts::LN_2, ln_reduced::ln_certified(scaled))
 }
 
 #[derive(Clone, Copy)]
@@ -1156,6 +1163,25 @@ mod tests {
         assert_eq!(fisher_probability(3, 0, 2, 2), 1.0);
         let p = fisher_p_value(20, 0, 20, 20);
         assert!((1e-16..=1.0).contains(&p));
+    }
+
+    #[test]
+    fn integer_log_evidence_outlives_the_quotient() {
+        let uniform = BayesFactorModel::uniform_v1();
+        let high = ln_bayes_factor_integer_prior(550, 0, 550, 550, &uniform).unwrap();
+        let expected = (1..=550).map(|i| (1.0 + 550.0 / f64::from(i)).ln()).sum::<f64>()
+            + (1101.0_f64 / 551.0_f64.powi(2)).ln();
+        assert!((high - expected).abs() < 2e-12, "{high}");
+        let prior = BetaPrior { alpha: 1.0, beta: 4096.0 };
+        let model = BayesFactorModel {
+            alternative_group1: prior,
+            alternative_group2: prior,
+            null: BetaPrior { alpha: 4096.0, beta: 1.0 },
+        };
+        let low = ln_bayes_factor_integer_prior(500, 500, 500, 500, &model).unwrap();
+        let expected = 2.0 * (1..=500).map(|i| (f64::from(i) / f64::from(4096 + i)).ln()).sum::<f64>()
+            - (4096.0_f64 / 5096.0).ln();
+        assert!((low - expected).abs() < 1e-11, "{low}");
     }
 
     #[test]
