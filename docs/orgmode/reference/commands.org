@@ -830,7 +830,20 @@ differ after pairing. The program then reports =undifferentiated=. It scores
 every sample from the markers of the fitted panel. A sample without coverage,
 or with a log likelihood ratio of zero, has posterior 0.5.
 
-Prints the inferred system to =stderr=. The first line of the TSV has it too, with
+When one group supplies the excess of markers, =sexcheck= counts presence
+again at one, two, five and ten reads, omitting the requested cutoff. It
+keeps the same individuals and refits the same model at each cutoff.
+=opposite_depths= lists those that give a directional call for the other
+group. It reads =none= if none do and =NA= if the requested cutoff gave
+no direction. A table can only reveal the depths and tags it retains.
+Changing =-d= in a separate run can also change the membership of the panel.
+
+A reversal raises a warning both here and when =classify= reads this table.
+The output still reports the requested cutoff. Check which libraries and
+populations supply the markers before interpreting the call. Agreement at
+several depths on the same individuals supplies no independent replication.
+
+The program prints the inferred system to =stderr=. The first line of the TSV has it too, with
 =pi_g1= and =pi_g2=, the shares of markers that follow the first and the second group,
 and the numbers of markers counted for each. With group names other than those of males
 and females, the system is =<group>-heterogametic=. Then follows one row for each

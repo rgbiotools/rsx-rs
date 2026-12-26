@@ -940,13 +940,15 @@ structure confounding without discrete stratum labels.")]
         groups: Option<Vec<String>>,
     },
 
-    /// Infer an XY or ZW system via EM and flag sex-reversed samples.
+    /// Estimate sex linkage and flag samples that disagree with the population map.
     #[command(after_help = "\
-Fits a 3-component Directional Empirical Bayes EM mixture to infer the sex
-system (XY or ZW, or undifferentiated when too few markers follow the groups,
-which is not evidence of environmental sex determination), then computes per-individual
-log-likelihood ratios across high-posterior sex-linked markers to flag
-mislabelled or sex-reversed individuals (XX male / XY female / sample swaps).
+Estimate how many markers follow each group and how strongly the markers of
+each sample support its label. An undifferentiated result means too few markers
+clear the cutoff. A disagreement alone cannot establish sex reversal.
+
+For a directional call, opposite_depths lists the other read cutoffs among
+1, 2, 5 and 10 that point to the opposite group on the same samples. Check
+coverage and population structure before using a depth-sensitive call.
 
 Writes one row per individual. Columns:
   Sample Reported_Group Inferred_Group Status

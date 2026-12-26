@@ -220,13 +220,23 @@ fn columns_of(path: &Path) -> Result<usize, String> {
 
 /// Lines of a file without comments and empty lines.
 fn lines_of(path: &Path, what: &str) -> Result<Vec<String>, String> {
+    lines_with_comments(path, what, |_| {})
+}
+
+fn lines_with_comments(
+    path: &Path,
+    what: &str,
+    mut comment: impl FnMut(&str),
+) -> Result<Vec<String>, String> {
     let file = std::fs::File::open(path)
         .map_err(|error| format!("cannot open {what} {}: {error}", path.display()))?;
     let mut lines = Vec::new();
     for line in std::io::BufReader::new(file).lines() {
         let line = line.map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let line = line.trim_end_matches('\r');
-        if !line.is_empty() && !line.starts_with('#') {
+        if line.starts_with('#') {
+            comment(line);
+        } else if !line.is_empty() {
             lines.push(line.to_string());
         }
     }
@@ -753,7 +763,16 @@ fn warn_of(names: &[&str], what: &str) {
 /// of `sexcheck`. Individuals that it calls `undetermined` are left out, because
 /// their posterior is a placeholder.
 fn read_sexcheck(path: &Path, groups: &GroupConfig) -> Result<HashMap<String, f64>, String> {
-    let lines = lines_of(path, "sexcheck table")?;
+    let lines = lines_with_comments(path, "sexcheck table", |line| {
+        if line.starts_with("#source:rsx-sexcheck;")
+            && let Some(depths) = line.split(';').find_map(|s| s.strip_prefix("opposite_depths:"))
+            && !matches!(depths, "none" | "NA" | "")
+        {
+                    eprintln!(
+                        "warning: classify: the sexcheck panel supports the opposite group at read depths {depths}. Treat assignments from this table as depth-sensitive."
+                    );
+        }
+    })?;
     let mut rows = lines
         .iter()
         .map(|line| line.split('\t').collect::<Vec<_>>());
