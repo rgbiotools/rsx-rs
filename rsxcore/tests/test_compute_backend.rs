@@ -415,17 +415,30 @@ fn balanced_groups_retain_the_bayes_factor_at_large_counts() {
         (4_000_000_000, 0, 10.0, 9.875_829_252_153_063e-5),
         (1_000_000, 0, 0.5, 1.128_378_743_953_404_3e-3),
     ] {
-        let counts = [AssociationCounts { group1: n/2, group2: n/2 + difference }];
-        let prior = BetaPrior { alpha: shape, beta: shape };
+        let counts = [AssociationCounts {
+            group1: n / 2,
+            group2: n / 2 + difference,
+        }];
+        let prior = BetaPrior {
+            alpha: shape,
+            beta: shape,
+        };
         let mut model = DirectionalModel::directional_screening_v1();
         model.bayes_factor.alternative_group1 = prior;
         model.bayes_factor.alternative_group2 = prior;
         model.bayes_factor.null = prior;
-        for backend in [PValueBackend::Cpu, #[cfg(feature = "cuda")] PValueBackend::Cuda] {
+        for backend in [
+            PValueBackend::Cpu,
+            #[cfg(feature = "cuda")]
+            PValueBackend::Cuda,
+        ] {
             let observed = compute_bayes_evidence_batch(backend, &counts, n, n, &model)
-                .unwrap().0[0];
-            assert!((observed / expected - 1.0).abs() < 5e-13,
-                "{backend:?}, n={n}, shape={shape}, difference={difference}, BF={observed:e}");
+                .unwrap()
+                .0[0];
+            assert!(
+                (observed / expected - 1.0).abs() < 5e-13,
+                "{backend:?}, n={n}, shape={shape}, difference={difference}, BF={observed:e}"
+            );
         }
     }
 }
