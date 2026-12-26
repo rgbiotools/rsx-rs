@@ -455,7 +455,10 @@ fn panel_axes(
         }
         let mut energy: Vec<_> = residuals
             .chunks_exact(n)
-            .map(|row| dot2(row, &direction).powi(2))
+            .map(|row| {
+                let projection = dot2(row, &direction);
+                projection * projection
+            })
             .collect();
         let last = energy.len() - 1 - energy.len() / 20;
         let cap = *energy.select_nth_unstable_by(last, f64::total_cmp).1;
