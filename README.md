@@ -227,10 +227,11 @@ Markers: 469
 Individuals: 10
 Components: 2
 Total variance: 55294.83
+Significant PCs (broken-stick): 0
 
 Top components:
-  PC1: 0.1890 variance (18.9% cumulative)
-  PC2: 0.1187 variance (30.8% cumulative)
+  PC1: 0.1890 variance (18.9% cumulative, broken-stick null 0.2929)
+  PC2: 0.1187 variance (30.8% cumulative, broken-stick null 0.1929)
 ```
 
 `pca/eigenvalues.tsv`:
@@ -295,11 +296,11 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `process` | TSV | Marker depth table. Comment `#Number of markers : N`, then `id`, `sequence`, one column per individual. |
 | `freq` | TSV | `#source:rsx-freq;min_depth:N`, then `Frequency` and `Count`. Frequency 0 is omitted. |
 | `distrib` | TSV | Comment, then `<group1>`, `<group2>`, `Markers`, `P`, `CorrectedP`, `Signif`, `Bias`. `--bayes` appends `Bayes_Factor` and `Posterior_SexLinked` (four decimals). |
-| `signif` | TSV or FASTA | Comment, then the input header and the rows that pass the corrected threshold. `--bayes` appends the same two columns. FASTA headers are `>id_<group1>:<count>_<group2>:<count>_p:<p>_pcorr:<pcorr>_mindepth:<d>`. `--output-fasta` with `--correction fdr` is an error. |
+| `signif` | TSV or FASTA | The table gives the input header and the hits. `--bayes` appends the same two columns as in `distrib`. FASTA lists group names in sorted order. With `-G M,F` the header is `>id_F:<count>_M:<count>_p:<p>_pcorr:<pcorr>_mindepth:<d>`. Use table output for FDR. |
 | `triage` | TSV | One row per retained marker: group counts, penetrance, bias, p, corrected p, Bayes factor, posterior, three boolean calls, and `Candidate_Class` (`strict+posterior`, `strict_only`, `posterior_only`, `bayes_factor_only`, `exploratory`). The strict call uses `signif_threshold / n_markers`. |
 | `depth` | TSV | `Sample`, `Group`, `Reads`, `Markers`, `Retained`, `Min_depth`, `Max_depth`, `Median_depth`, `Average_depth`. |
-| `subset` | TSV or FASTA | Depth table with a `#source:rsx-subset` comment, or FASTA in the `signif` header shape. Default maxima of 9999 leave those bounds unset for typical cohorts. |
-| `merge` | TSV or parquet | Depth tables concatenated in the order given. Equal sequences have depths added with saturation at 65535. Progress is written to stderr and is not part of the table. `--output-parquet` needs the `parquet-io` feature. |
+| `subset` | TSV or FASTA | Depth table with a `#source:rsx-subset` comment, or FASTA as for `signif`. The default maxima are 9999, including for the total across all groups. Raise them for larger cohorts. |
+| `merge` | TSV or Parquet | Each sample has one column, in order of first appearance. Depths for the same sample and sequence add up to a maximum of 65535. `--output-parquet` needs the `parquet-io` feature. |
 | `pca` | directory | `eigenvalues.tsv`, `loadings.tsv`, `sample_scores.tsv` (same rows as `loadings.tsv`), and `summary.txt` (with broken-stick dimensionality). |
 | `map` | TSV | Comment with the number of markers tested, placed, identical with the reference, and left out by reason, then `Contig`, `Position`, `Length`, `Marker_id`, `Bias`, `P`, `CorrectedP`, `Signif`. `--differences` appends `Differences`, the number of bases in which marker and reference differ. One row per marker with a single best alignment of mapping quality at least `--min-quality` (default 20). Minimum allele frequency default is 0.1. A table from `signif` or `subset` is corrected for all markers tested before its rows were chosen. |
 | `dosage` | TSV | X/Z 2:1 depth-ratio & hemizygosity scan: `id`, `sequence`, `<group>_Present` and `<group>_MeanNormDepth` for both groups, `Log2FC`, `Welch_T`, `Welch_P`, `Welch_Q`, `MWU_P`, `LogBF_2to1`, `Dosage_Class`. |
@@ -311,7 +312,7 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `alleles` | TSV | Exact Hamming-1 pigeonhole gametolog SNP clustering: `Marker_A`, `Marker_B`, `Length`, `SNP_Pos`, `Allele_A`, `Allele_B`, `<group>_OnlyA`, `<group>_HetAB` and `<group>_OnlyB` for both groups, `Het_Bias`, `Het_P`, `Het_Q`, `Min_Allele_P`, `Pair_Class`. |
 | `classify` | TSV | What kind of marker each sex-linked marker is, one row per marker: `id`, `sequence`, `<group>_Present` for both groups, `P`, `CorrectedP`, `Locus`, `Kind` (`YW-only`, `YW-version`, `YW-repeat`, `XZ-shared`, `XZ-linked`, `unlinked` or `unresolved`), `Kind_Posterior` and the probability of every kind, then the shares of the X and the Y that carry the marker, copies elsewhere, the nearest other version, and how many individuals of each group show which version. The [command reference](https://rsx.rgoswami.me/reference/commands.html) names every column. |
 | `discover` | TSV | Unsupervised popmap-free parallel bitset LD sex-cluster discovery: `Sample`, `Inferred_Group`, `Score`, `Confidence`, `Cluster_Markers_Present`. `--markers-out` adds a table with `id`, `sequence`, `N_Present`, `Sign`, `Phi_To_Hub`. |
-| `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (24 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
+| `cite` | stdout or file | References for one command or `--all`, in `text` or `bibtex` format. The entries come from `citations.toml`. |
 | `mcp` | stdio | Zero-dependency JSON-RPC 2.0 Model Context Protocol server exposing 19 tools, 4 docs resources, and 2 guided workflow prompts. |
 
 Tests: `chisq` (aliases `chi-squared`, `chi2`; default), `fisher` (`fisher-exact`), `gtest` (`g-test`, `g`). Corrections: `bonferroni` (`bonf`; default), `fdr` (`bh`, `benjamini-hochberg`), `none` (`disabled`). Backend: `cpu` (default) or `cuda` (`gpu`).

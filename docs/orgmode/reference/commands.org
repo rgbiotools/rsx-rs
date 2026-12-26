@@ -142,8 +142,10 @@ table output, or choose Bonferroni or no correction for FASTA.
 
 =--bayes= is table output. It adds =Bayes_Factor= and
 =Posterior_SexLinked= columns, where the posterior treats either compared
-group as the enriched sex-linked group. FASTA output with =-a= emits marker
-sequences and does not include table-only Bayesian columns.
+group as the enriched sex-linked group. FASTA output gives the sequence
+and lists the counts in order of group name. For instance, even with
+=-G M,F= the header gives =F= first. This also holds for =subset -a=.
+The Bayesian columns appear only in the table.
 
 The CUDA backend is available in builds made with =--features cuda= and computes all
 three tests. For one run it is slower than the CPU; see "When a GPU helps" in
@@ -367,20 +369,14 @@ rsx merge -o <output.tsv> <table1.tsv> <table2.tsv> [table3.tsv ...] [-B 2000000
 | =-B=, =--buffer-size= | 2,000,000 | Entries to buffer before flushing to disk |
 | =--output-parquet= | false | Write Parquet instead of a table (needs the feature =parquet-io=) |
 
-Uses external sort-merge with bounded memory (~500MB). Input files are
-positional arguments (supports shell glob). Sequences are deduplicated
-across files using 2-bit DNA encoding. Depths from the same individual
-appearing in multiple files are summed.
+Give the files in the order in which the samples should appear. Each sample
+has one column, at its first appearance. A name must be unique within a
+file. Reuse it across files only for the same individual. For each sequence
+the depths of that individual add up to a maximum of 65535.
 
-The algorithm:
-1. Reads all files streaming, buffers entries in RAM
-2. When buffer full: sorts by packed sequence, writes lz4 temp file
-3. K-way merges sorted temp files, coalesces equal sequences
-4. Writes merged TSV output
-
-Handles 75M+ unique sequences across hundreds of samples without OOM.
-Adjust =-B= to trade memory for fewer temp files (higher) or less RAM
-(lower).
+The command sorts chunks of packed sequences, writes them to disk with
+LZ4 compression and merges equal sequences. Reduce =-B= to hold fewer
+rows in memory. A wider input needs more memory for each row.
 
 Optional Parquet output (requires =--features parquet-io=):
 
@@ -463,7 +459,13 @@ rsx dosage -t <table.tsv> -p <popmap.tsv> -o <dosage.tsv> [-d 1] [-G M,F] \
 Normalizes per-sample depths against shared autosomal markers, then runs
 Welch's two-sample /t/-test, Mann–Whitney /U/, a quasi-Poisson
 overdispersion-adjusted 2:1 dosage log-Bayes factor, and BH FDR correction.
-Classifies hits as =X_like_g1_2x=, =X_like_g2_2x=, or =dosage_biased=.
+=Dosage_Class= uses the adjusted Welch test. A significant marker found in
+at least 70% of one group and at most 15% of the other is =group1-specific=
+or =group2-specific=. For other significant markers the log depth ratio
+must reach the requested magnitude and the log Bayes factor must be
+positive to give =group1-hemizygous_2x= or =group2-hemizygous_2x=. The name
+gives the group with greater depth. The remaining rows say =autosomal=.
+That label describes the result of these rules. It gives no map position.
 
 * cmh
 
@@ -526,7 +528,7 @@ rsx carriage -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <carriage
 | =--carriers= | | Write the probability that each individual carries each reported marker |
 | =--exposure= | | Write the size factor and the axes of each individual |
 | =--screen= | 0.1 | Fit only markers for which a plain test gives a lower p-value. The others count as tested, with a p-value of 1; use 1 to fit all |
-| =--max-axes= | 10 | Most axes of exposure to learn; 0 uses size factors alone |
+| =--max-axes= | 10 | Upper limit on exposure axes, from 0 to 10. Use 0 for size factors alone |
 | =--panel-size= | 16000 | Most markers from which the exposure is learned |
 | =--tested-only= | false | Leave out the individuals of neither group |
 | =--all= | false | Write every fitted marker |

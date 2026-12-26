@@ -157,15 +157,15 @@ Install with =pip install pyrsx= (or =pixi run -e python build-python= from sour
 #+begin_src python
 import pyrsx
 
-# Process reads → marker depth table (Arrow-backed under the hood)
+# Make a marker depth table from the reads.
 pyrsx.process("reads/", "markers.tsv", threads=8, min_depth=5)
 
-# Distribution + significance with Bayesian evidence
-pyrsx.distrib("markers.tsv", "popmap.tsv", "distrib.tsv", groups=["M", "F"])
+# Count markers by group and test for association.
+pyrsx.distrib("markers.tsv", "popmap.tsv", "distrib.tsv", group1="M", group2="F")
 pyrsx.signif("markers.tsv", "popmap.tsv", "signif.tsv",
-             groups=["M", "F"], test="fisher", correction="fdr", bayes=True)
+             group1="M", group2="F", test="fisher", correction="fdr", bayes=True)
 
-# High-level ergonomic objects + narwhals / plotting
+# Count the markers in the table.
 tbl = pyrsx.MarkerTable.from_path("markers.tsv")
 print("n_markers:", len(tbl))
 
