@@ -427,11 +427,7 @@ fn balanced_groups_retain_the_bayes_factor_at_large_counts() {
         model.bayes_factor.alternative_group1 = prior;
         model.bayes_factor.alternative_group2 = prior;
         model.bayes_factor.null = prior;
-        for backend in [
-            PValueBackend::Cpu,
-            #[cfg(feature = "cuda")]
-            PValueBackend::Cuda,
-        ] {
+        let check = |backend| {
             let observed = compute_bayes_evidence_batch(backend, &counts, n, n, &model)
                 .unwrap()
                 .0[0];
@@ -439,7 +435,10 @@ fn balanced_groups_retain_the_bayes_factor_at_large_counts() {
                 (observed / expected - 1.0).abs() < 5e-13,
                 "{backend:?}, n={n}, shape={shape}, difference={difference}, BF={observed:e}"
             );
-        }
+        };
+        check(PValueBackend::Cpu);
+        #[cfg(feature = "cuda")]
+        check(PValueBackend::Cuda);
     }
 }
 
