@@ -1252,11 +1252,10 @@ pub fn mann_whitney_u_test(x: &[f64], y: &[f64]) -> (f64, f64) {
 /// The Cauchy transform \(\tan((\tfrac{1}{2} - p)\pi)\) is a quotient of sine and
 /// cosine at the smaller of `p` and `1 - p`, so that neither tail loses digits.
 ///
-/// Following Liu & Xie (2020) / `ACAT::ACAT`, exact `p == 1.0` entries (which
-/// occur frequently in discrete contingency tables when \(\chi^2 = 0\)) are
-/// replaced by \(1 - 1/k\) (for \(k \ge 2\) valid p-values) rather than
-/// \(1 - 10^{-15}\), avoiding a spurious \(-3.18 \times 10^{14}\) pole that
-/// would otherwise overwhelm genuine small p-values in the same window.
+/// At the upper pole use \(1 - 1/k\) for exactly one, with \(k\) contributing
+/// markers. With equal weights each such term tends to \(-1/\pi\) after
+/// division by \(k\), so a window with many ties can mask a small p-value.
+/// If all inputs are one, return one.
 pub fn cauchy_combination_p(p_values: &[f64], weights: Option<&[f64]>) -> f64 {
     if p_values.is_empty() {
         return 1.0;
@@ -1277,7 +1276,7 @@ pub fn cauchy_combination_p(p_values: &[f64], weights: Option<&[f64]>) -> f64 {
         let clamped = raw_p.clamp(0.0, 1.0);
         valid_count += 1;
         single_p = clamped;
-        if clamped < 1.0 - 1e-12 {
+        if clamped < 1.0 {
             any_below_one = true;
         }
     }
@@ -1286,13 +1285,11 @@ pub fn cauchy_combination_p(p_values: &[f64], weights: Option<&[f64]>) -> f64 {
         return 1.0;
     }
     if valid_count == 1 {
-        return single_p.clamp(1e-16, 1.0);
+        return single_p;
     }
 
-    // Liu & Xie (2020) upper cap for p == 1.0: p_max = 1 - 1/k gives an O(1)
-    // neutral contribution (w_i * tan((0.5 - p_max) * pi) -> -1/pi) instead of
-    // a -1e15 singularity. Accumulate with Ogita–Rump–Oishi Sum2 so extreme
-    // positive Cauchy terms mixed with moderate/negative terms retain full precision.
+    // The cotangent at 1 - 1/k is of order -k before normalization.
+    // Accumulate positive and negative terms with compensation.
     let upper_cap = 1.0 - 1.0 / (valid_count as f64);
     let mut w_sum = crate::eft::Sum2::new();
     let mut t_stat = crate::eft::Sum2::new();
@@ -1305,10 +1302,10 @@ pub fn cauchy_combination_p(p_values: &[f64], weights: Option<&[f64]>) -> f64 {
         if w <= 0.0 || !raw_p.is_finite() {
             continue;
         }
-        let p = if raw_p >= 1.0 - 1e-12 {
+        let p = if raw_p >= 1.0 {
             upper_cap
         } else {
-            raw_p.clamp(1e-300, upper_cap.max(1.0 - 1e-12))
+            raw_p.max(1e-300)
         };
         w_sum.add(w);
         // tan((0.5 - p) * pi) from sine and cosine of a multiple of pi. The multiple
@@ -1332,7 +1329,7 @@ pub fn cauchy_combination_p(p_values: &[f64], weights: Option<&[f64]>) -> f64 {
     }
     let t_norm = t_stat.value() / w_total;
     // The upper tail of the Cauchy distribution, 1/2 - atan(t)/pi.
-    half_minus_atan_over_pi(t_norm).clamp(1e-16, 1.0)
+    half_minus_atan_over_pi(t_norm).clamp(0.0, 1.0)
 }
 
 /// Fisher's method for combining independent p-values:
@@ -1356,7 +1353,7 @@ pub fn fisher_combined_p(p_values: &[f64]) -> (f64, f64) {
         return (0.0, 1.0);
     }
     let stat_val = stat.value();
-    let p = chi2_sf(stat_val, 2 * count).clamp(1e-16, 1.0);
+    let p = chi2_sf(stat_val, 2 * count).clamp(0.0, 1.0);
     (stat_val, p)
 }
 
@@ -2465,6 +2462,20 @@ mod tests {
         assert!((p_eq - 1.0).abs() < 1e-12);
         let (_u0, p_mw_eq) = mann_whitney_u_test(&g1, &g1);
         assert!((p_mw_eq - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn combined_windows_preserve_representable_tails() {
+        let raw = 1e-24;
+        // With four degrees of freedom the upper tail is exp(-x/2) * (1 + x/2).
+        let expected = raw * raw * (1.0 - 2.0 * ln_certified(raw));
+        let (_, fisher) = fisher_combined_p(&[raw, raw]);
+        assert!((fisher / expected - 1.0).abs() < 2e-13, "{fisher}");
+        let acat = cauchy_combination_p(&[raw, raw], None);
+        assert!((acat / raw - 1.0).abs() < 2e-13, "{acat}");
+        for p in [raw, 1.0 - 1e-14] {
+            assert_eq!(cauchy_combination_p(&[p], None), p);
+        }
     }
 
     #[test]
