@@ -542,12 +542,34 @@ expected depth of marker \(m\) in a carrier \(i\) is
 
 with the size factor \(s_i\), the depth \(a_m\) and the loads \(w_m\) of the marker,
 and the place \(v_i\) of the individual on the axes. Reads of carriers follow a
-negative binomial distribution; the others show stray reads only. The likelihood
+negative binomial distribution. The others show stray reads only. The likelihood
 of an individual sums over both cases, with the probability of carriage
 \(\operatorname{logit} p_i = \alpha_{k(i)} + \beta g_i\) for its stratum \(k\) and
 group \(g\). It can have more than one peak, so Newton's method climbs it from
 several starts. The likelihood ratio (=LR=) of \(\beta \ne 0\) has one degree of
 freedom.
+
+The panel starts with markers seen in nearly all well sequenced individuals.
+An axis describes a pattern of read depths shared by many markers. To find
+the first axes, the command changes the signs of the residuals at random three
+times. It requires a singular value more than 1.1 times the largest of the
+three controls. It then admits markers common at one end of an axis but lost
+at the other when the predicted depths account for the missing reads.
+
+A few markers from one piece of a chromosome can also form an axis, especially
+at high depth. On the expanded panel the command checks whether enough of
+the signal remains when it caps the largest 5% of the squared projections
+on each axis at the 95th percentile. It applies this check to new axes too.
+The fit uses the original depths. A library difference and a difference in
+copy number can both cover many markers, so this check cannot separate them
+in every design.
+
+For an individual without the marker, the expected number of stray reads
+is \(0.003 + 0.004\mu_{im}\). The count follows a Poisson distribution.
+If any individual has 250 or more reads of this marker, the model gives
+equal weight to two Poisson distributions with means \(0.003\) and
+\(0.003 + 0.008\mu_{im}\). This gives the same average and allows many
+zeroes even when the carriers have high depth.
 
 Both corrections use the original number of tests (=n_tested= and =n_markers=).
 =n_visible= counts markers shown in any column at the chosen depth in the input.
@@ -609,20 +631,38 @@ RAD markers.
 | =P=, =CorrectedP=, =Q= | p-value, Bonferroni-corrected, and BH q-value |
 | =Complete_LR=, =Complete_P= | Test against complete linkage, where all of one group and none of the other carry the marker. A low p-value speaks against it. All parameters lie at a bound there, so the p-value is conservative |
 
-The RAD reads of 169 brown trout from Iceland (PRJNA788782 and PRJNA996765) show
-the effect. Four of their libraries keep few fragments of 350 bases and more.
+The RAD reads of brown trout from Iceland (PRJNA788782 and PRJNA996765)
+give a check on both the number of tests and the model of missing reads.
+We compared 65 males and 82 females by the labels of the four lakes, at
+=-d 5=. We gave =carriage= one stratum per population. Its 260 hits include
+all 113 of =signif=. When the table includes another 22 fish without labels
+in this comparison, the number of tests rises for both commands.
 
-| Comparison | Markers | =signif= | =carriage= |
-|------------+---------+--------+----------|
-| Males and females of four lakes, after Bonferroni correction | 432,469 | 113 | 259 |
-| - of these on the sex chromosome, of those placed | | 99 of 100 | 221 of 223 |
-| Females only, these four libraries against the others, \(p < 10^{-6}\) | | | |
-| - markers that every individual should have | 16,289 | 1,419 | 0 |
-| - a sample of other markers | 40,000 | 977 | 11 |
+| Comparison after Bonferroni correction | Tests | =signif= | =carriage= |
+|-----------------------------------------+-------+----------+------------|
+| Four lakes | 432,469 | 113 | 260 |
+| Of the hits with a place, how many lie on LG28 | | 99 of 100 | 222 of 224 |
+| Same labels on the table of five populations | 476,751 | 112 | 259 |
 
-The last row is not perfect. Among markers that are polymorphic and lost as well,
-about eight times as many p-values lie below \(10^{-4}\) as chance would give, so keep
-libraries and groups apart when you plan the sequencing.
+Four libraries keep few fragments of 350 bases or more. We took 78 lake
+fish without the male haplotype and compared the 37 in these four libraries
+with the other 41. Sex plays no part in the grouping. The first set of
+markers below has reads in all 41 fish of the other libraries, with a median
+of at least eight. From the remaining markers we drew 40,000 at random
+among those seen in 10 to 97% of the 78 fish and with at least five reads in
+one. We retained the other 91 columns of the depth table. For this comparison
+we used =--screen 1= in =carriage= and counted raw \(p < 10^{-6}\) for
+both commands.
+
+| Marker set | Markers | =signif= | =carriage= |
+|------------+---------+----------+------------|
+| Common in the 41 fish | 16,289 | 1,419 | 0 |
+| Sample of other markers | 40,000 | 998 | 13 |
+
+A single random shuffle of the two labels gave zero in all four cells.
+Even after fitting the model, 33 of the 40,000 had \(p < 10^{-4}\) for the
+actual library contrast. Uniform p-values would give four on average. Mix
+the groups within each library when planning the sequencing.
 
 The trout served to build the method. These six species, from the reads of Feron et al.
 (2021) and Wilson et al. (2014), did not. The columns give the hits after Bonferroni
