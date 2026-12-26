@@ -471,6 +471,7 @@ pub fn run_with_source<S: MarkerStream>(
         group2: params.group2.clone(),
     };
     popmap.resolve_groups(&mut groups)?;
+    popmap.check_compared_samples(&groups, &source.header().columns[2..])?;
 
     let total_g1 = popmap.get_count(&groups.group1);
     let total_g2 = popmap.get_count(&groups.group2);
@@ -691,6 +692,7 @@ pub fn run_to_arrow_with_source<S: MarkerStream>(
         group2: params.group2.clone(),
     };
     popmap.resolve_groups(&mut groups)?;
+    popmap.check_compared_samples(&groups, &source.header().columns[2..])?;
 
     let total_g1 = popmap.get_count(&groups.group1);
     let total_g2 = popmap.get_count(&groups.group2);

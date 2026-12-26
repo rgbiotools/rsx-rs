@@ -246,6 +246,7 @@ pub fn run_with_source<S: MarkerStream>(
         group2: params.group2.clone(),
     };
     popmap.resolve_groups(&mut groups)?;
+    popmap.check_compared_samples(&groups, &source.header().columns[2..])?;
 
     log::info!("classify pass 1: counting markers");
     let n_markers = source.count_markers()?;

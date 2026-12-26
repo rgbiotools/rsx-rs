@@ -4,7 +4,7 @@
 //! Population map: maps individual names to groups (e.g. M/F).
 
 use indexmap::IndexMap;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead};
 use std::path::Path;
 
@@ -152,7 +152,35 @@ impl Popmap {
         Ok(())
     }
 
-    /// Reject a comparison whose marker-table columns outnumber the popmap.
+    /// Each member of a compared group needs exactly one sample column.
+    /// Otherwise a missing column counts as absence in every marker, and
+    /// repeated columns can hide that loss even when group totals match.
+    pub fn check_compared_samples(
+        &self,
+        groups: &GroupConfig,
+        samples: &[String],
+    ) -> Result<(), String> {
+        let compared = |group: &str| group == groups.group1 || group == groups.group2;
+        let mut seen = HashSet::with_capacity(samples.len());
+        for name in samples {
+            if self.get_group(name).is_some_and(compared) && !seen.insert(name) {
+                return Err(format!("duplicate sample column {name:?} in marker table"));
+            }
+        }
+        let missing = self
+            .individual_groups
+            .iter()
+            .filter(|(name, group)| compared(group) && !seen.contains(name))
+            .min_by_key(|(name, _)| *name);
+        if let Some((name, group)) = missing {
+            return Err(format!(
+                "sample {name:?} in popmap group {group:?} has no marker-table column"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Require the presence masks to agree with the popmap margins.
     ///
     /// Duplicate sample names set more than one presence bit for one popmap
     /// row. The resulting presence count cannot be a cell of a table whose
@@ -167,6 +195,11 @@ impl Popmap {
     ) -> Result<(), String> {
         for (group, columns) in [(group1, columns1), (group2, columns2)] {
             let total = self.get_count(group);
+            if columns < total {
+                return Err(format!(
+                    "group {group:?} has {columns} marker-table columns but the popmap lists {total}"
+                ));
+            }
             if columns > total {
                 return Err(format!(
                     "group \"{group}\" is assigned to {columns} marker-table columns but the popmap lists {total}; duplicate sample names make presence counts exceed the group total"
@@ -223,6 +256,24 @@ mod tests {
         assert_eq!(popmap.get_count("M"), 2);
         assert_eq!(popmap.get_count("F"), 1);
         assert_eq!(popmap.get_group("ind1"), Some("M"));
+    }
+
+    #[test]
+    fn only_compared_samples_need_exactly_one_column() {
+        let f = write_temp_popmap("a\tM\nb\tM\nc\tF\nd\tother\n");
+        let popmap = Popmap::from_file(f.path()).unwrap();
+        let groups = GroupConfig {
+            group1: "M".into(),
+            group2: "F".into(),
+        };
+        let check = |cols: &[&str]| {
+            let names = cols.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            popmap.check_compared_samples(&groups, &names)
+        };
+        check(&["b", "unlabelled", "c", "a"]).unwrap();
+        assert!(check(&["a", "c"]).unwrap_err().contains("\"b\""));
+        assert!(check(&["a", "a", "c"]).unwrap_err().contains("duplicate"));
+        assert!(popmap.check_compared_columns("M", 1, "F", 1).is_err());
     }
 
     #[test]
