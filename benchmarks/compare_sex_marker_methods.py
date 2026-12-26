@@ -43,6 +43,8 @@ sys.path.insert(0, str(HERE))
 
 from simulate_ground_truth import (  # noqa: E402
     COMMANDS,
+    MIN_DEPTHS,
+    RULES,
     calls,
     p_values,
     read_csv,
@@ -56,7 +58,6 @@ from simulate_ground_truth import (  # noqa: E402
 
 DESIGNS = ("recorded", "shuffled", "library", "shallow", "planted")
 ROUNDS = 20
-MIN_DEPTHS = (1, 5)
 # The library that is planted loses all but this share of the reads of a third of the markers
 LOST = 0.05
 SHALLOW = 0.2
@@ -371,6 +372,17 @@ def summary(args: argparse.Namespace, every: dict[str, dict]) -> None:
             row[name] for name in ("species", "tool", "command", "rule", "min_depth")
         )
         groups[key][row["design"]].append(row)
+    expected_keys = {
+        (species, tool, command, rule, str(d))
+        for species in every
+        for tool, command, rule in (
+            ("RADSex", "signif", "bonferroni"),
+            *(("rsx", command, rule) for command, rule in RULES),
+        )
+        for d in MIN_DEPTHS
+    }
+    if groups.keys() != expected_keys:
+        sys.exit(f"unexpected or missing methods: {sorted(groups.keys() ^ expected_keys)}")
     lines = []
     for (species, *method), designs in groups.items():
         for design in DESIGNS:
@@ -379,7 +391,7 @@ def summary(args: argparse.Namespace, every: dict[str, dict]) -> None:
             if rounds != expected:
                 sys.exit(f"incomplete rounds for {species}, {design}, {method}")
         agrees = int(every[species]["sex_reversed"] != ".")
-        if len(designs["agreeing"]) != agrees:
+        if [int(row["round"]) for row in designs["agreeing"]] != [0] * agrees:
             sys.exit(f"incomplete sex comparison for {species}, {method}")
         line = {"species": species, **dict(zip(SUMMARY[3:7], method))}
         line |= {name: every[species][name] for name in ("males", "females")}
