@@ -1,7 +1,12 @@
+import os
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from benchmarks.thread_sweep import timed
 
 from benchmarks.thread_sweep import changed_outputs, command_line, first_cores, main, read_csv, summarize
 
@@ -66,6 +71,27 @@ class ThreadSweepTests(unittest.TestCase):
         self.assertEqual(first_cores(2, {9, 4, 7}), {4, 7})
         with self.assertRaises(ValueError):
             first_cores(4, {9, 4, 7})
+
+    def test_pinned_worker_observes_the_actual_allocation(self):
+        cores = first_cores(2, os.sched_getaffinity(0))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"OMP_NUM_THREADS": "1"}):
+            report = Path(tmp) / "worker"
+            probe = (
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "Path(sys.argv[1]).write_text(str((sorted(os.sched_getaffinity(0)), "
+                "os.getenv('RAYON_NUM_THREADS'), os.getenv('OMP_NUM_THREADS'))))"
+            )
+            timed([sys.executable, "-c", probe, str(report)], 2, cores)
+            self.assertEqual(report.read_text(), str((sorted(cores), "2", None)))
+            self.assertEqual(os.environ["OMP_NUM_THREADS"], "1")
+
+    def test_empty_or_mismatched_core_sets_cannot_run_unpinned(self):
+        for n in (0, -1):
+            with self.assertRaisesRegex(ValueError, "at least one thread"):
+                first_cores(n, {1, 2})
+        with self.assertRaisesRegex(ValueError, "one core per thread"):
+            timed(["unused"], 2, {1})
 
     def test_warm_runs_are_not_in_the_results(self):
         with tempfile.TemporaryDirectory() as tmp:

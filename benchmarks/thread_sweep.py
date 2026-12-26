@@ -97,6 +97,8 @@ def sha256(path: Path) -> str:
 
 def first_cores(threads: int, allowed: set[int]) -> set[int]:
     """One core for each thread, the lowest ones that are allowed."""
+    if threads < 1:
+        raise ValueError("a pinned run needs at least one thread")
     if len(allowed) < threads:
         raise ValueError(f"{threads} threads need as many cores, and {len(allowed)} are allowed")
     return set(sorted(allowed)[:threads])
@@ -105,6 +107,12 @@ def first_cores(threads: int, allowed: set[int]) -> set[int]:
 def timed(args: list[str], threads: int, cores: set[int] | None = None) -> dict[str, str]:
     """Run one process and return its times and its largest resident memory."""
     env = os.environ | {"RAYON_NUM_THREADS": str(threads), "RSX_NO_CITE": "1"}
+    if cores is not None:
+        if len(cores) != threads or threads < 1:
+            raise ValueError("a pinned run needs one core per thread")
+        # A fixed OpenMP team size can mask the CPU affinity that nproc
+        # reports. Let the pinned child discover its own core count.
+        env.pop("OMP_NUM_THREADS", None)
     with tempfile.TemporaryFile() as log:
         start = time.perf_counter()
         child = subprocess.Popen(
@@ -205,6 +213,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if any(len(program) != 2 for program in args.programs):
         parser.error("--program takes NAME=PATH")
     args.threads = [int(threads) for threads in args.threads.split(",")]
+    if min(args.threads) < 1 or args.rounds < 1:
+        parser.error("threads and rounds must be positive")
     args.commands = ["process"] if args.reads else args.commands.split(",")
     if args.min_depth is None:
         args.min_depth = 1 if args.reads else 10
