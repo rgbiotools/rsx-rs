@@ -27,8 +27,8 @@
 use crate::stats::Cg;
 use crate::test_method::{CorrectionMethod, TestMethod, compute_p};
 
-/// Largest group size that [`animals_needed`] tries. Every test reaches the smallest p-value that
-/// rsx reports, 1e-16, with fewer than 50 animals in each group.
+/// Largest group size that [`animals_needed`] tries. The corrected tests
+/// reach their compatibility floor with fewer than 50 in each group.
 const MOST_ANIMALS: u32 = 100;
 
 /// The smallest p-value that `method` gives for any marker in groups of `n1` and `n2` individuals.
@@ -62,7 +62,7 @@ pub fn most_tests(method: TestMethod, n1: u32, n2: u32, level: f64) -> u64 {
 /// Individuals that each group needs, so that a complete separation passes Bonferroni at `level`
 /// among `n_tests` markers.
 ///
-/// `None` when no size is enough, because rsx reports no p-value below 1e-16.
+/// `None` when no size is enough at the compatibility floor of 1e-16.
 pub fn animals_needed(method: TestMethod, n_tests: u64, level: f64) -> Option<u32> {
     let limit = level / n_tests.max(1) as f64;
     (1..=MOST_ANIMALS).find(|&n| smallest_p(method, n, n) < limit)
@@ -102,9 +102,13 @@ pub(crate) struct Comparison<'a> {
 }
 
 impl Comparison<'_> {
+    fn minimum(&self, n1: u32, n2: u32) -> f64 {
+        let p = |a, b| self.correction.probability(self.method, a, b, n1, n2);
+        p(n1, 0).min(p(0, n2))
+    }
     /// The value of the field `smallest_p` in the first line of a result.
     pub fn smallest_p(&self) -> Cg {
-        Cg(smallest_p(self.method, self.totals[0], self.totals[1]))
+        Cg(self.minimum(self.totals[0], self.totals[1]))
     }
 
     /// Print [`Self::warning`], if there is one, in the name of `command`.
@@ -121,7 +125,7 @@ impl Comparison<'_> {
             CorrectionMethod::Bonferroni | CorrectionMethod::Fdr => self.n_markers,
         };
         let [n1, n2] = self.totals;
-        let p = smallest_p(self.method, n1, n2);
+        let p = self.minimum(n1, n2);
         let limit = self.level / n_tests as f64;
         if self.n_markers == 0 || p < limit {
             return None;
@@ -153,8 +157,13 @@ impl Comparison<'_> {
             ),
             None => ("a marker", "No marker can pass".into()),
         };
-        let remedy = match animals_needed(self.method, n_tests, self.level) {
+        let needed = match self.correction {
+            CorrectionMethod::None => (1..=1024).find(|&n| self.minimum(n, n) < self.level),
+            _ => animals_needed(self.method, n_tests, self.level),
+        };
+        let remedy = match needed {
             Some(n) => format!("One perfect marker passes with at least {n} {g1} and {n} {g2}"),
+            None if matches!(self.correction, CorrectionMethod::None) => "Even 1024 animals per group cannot reach this level".into(),
             None => "No number of animals is enough, because p-values stop at 1e-16".into(),
         };
         Some(format!(

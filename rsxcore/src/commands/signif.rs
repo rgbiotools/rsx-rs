@@ -158,8 +158,9 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
         );
     }
 
-    let lattice =
-        crate::test_method::AssociationLattice::build(params.test_method, total_g1, total_g2);
+    let lattice = crate::test_method::AssociationLattice::for_correction(
+        params.test_method, total_g1, total_g2, params.correction,
+    );
 
     // FDR: when the contingency lattice fits in memory ((total_g1+1)*(total_g2+1) <= 250k),
     // Pass 1 accumulates a 2D (g1, g2) count histogram in O(n_ind^2) RAM and computes exact
@@ -384,7 +385,14 @@ fn run_cuda<S: MarkerStream>(
         if write_err.is_some() || marker.n_individuals == 0 {
             return;
         }
-        let p = p_values[index];
+        let mut p = p_values[index];
+        // The device supplies probabilities with the multiple-test floor.
+        // Only a clipped, uncorrected value needs an extended tail.
+        if matches!(params.correction, CorrectionMethod::None) && p <= 1e-16 {
+            p = params.correction.probability(
+                params.test_method, counts[index].group1, counts[index].group2, total_g1, total_g2,
+            );
+        }
         let passes = match &corrected {
             Some(q_values) => q_values[index] < threshold,
             None => p < corrected_threshold,

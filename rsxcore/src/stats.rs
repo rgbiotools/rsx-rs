@@ -209,6 +209,11 @@ pub fn find_median(data: &mut [u16]) -> f64 {
 /// Better asymptotic properties than chi-squared.
 /// Returns `1.0` if present counts exceed group totals (invalid table).
 pub fn g_test(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
+    g_probability(n_g1, n_g2, total_g1, total_g2).max(1e-16)
+}
+
+/// Uncorrected G-test probability before the multiple-test compatibility floor.
+pub(crate) fn g_probability(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     let Some(b_u) = total_g1.checked_sub(n_g1) else {
         return 1.0;
     };
@@ -244,12 +249,7 @@ pub fn g_test(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     }
     let g = 2.0 * g.value();
 
-    // P-value: same chi-squared CDF with df=1
-    if g.is_nan() || g <= 0.0 {
-        1.0
-    } else {
-        chi_squared_p(g).clamp(1e-16, 1.0)
-    }
+    chi_squared_p(g)
 }
 
 /// Fisher's exact test for a 2×2 table (**two-sided**, probability method).
@@ -272,6 +272,14 @@ pub fn g_test(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
 /// Returns `1.0` (clamped floor `1e-16` applied only for tiny tails) when the
 /// input is not a valid contingency table (`n_g* > total_g*`).
 pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
+    fisher_probability(n_g1, n_g2, total_g1, total_g2, 1e-16)
+}
+
+/// The two-sided probability, stopping only when even an upper bound is
+/// below the reporting limit of the command.
+pub(crate) fn fisher_probability(
+    n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32, floor: f64,
+) -> f64 {
     let Some(b) = total_g1.checked_sub(n_g1) else {
         return 1.0;
     };
@@ -283,16 +291,18 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     let observed = exp_certified(special::ln_hypergeometric(a, b, c, d));
     // No table of the sum is more likely than the observed one
     let tables = 1 + b.min(c) + a.min(d);
-    if observed * tables as f64 <= 1e-16 {
-        return 1e-16;
+    if observed * tables as f64 <= floor {
+        return floor;
     }
 
-    // Probabilities relative to the observed table
-    let mut sum = crate::eft::Sum2::from_value(1.0);
+    // The ratio at the mode can be as large as 1 / observed. A power
+    // of two keeps even the opposite tail of a tiny table in range.
+    let unit = if observed < 1e-250 { f64::MIN_POSITIVE.sqrt() } else { 1.0 };
+    let mut sum = crate::eft::Sum2::from_value(unit);
     for (grow, shrink) in [([a, d], [b, c]), ([b, c], [a, d])] {
         let [mut grow1, mut grow2] = grow.map(|cell| cell as f64);
         let [mut shrink1, mut shrink2] = shrink.map(|cell| cell as f64);
-        let mut relative = 1.0;
+        let mut relative = unit;
         let mut steps = 0.0;
         while shrink1 > 0.0 && shrink2 > 0.0 {
             grow1 += 1.0;
@@ -302,8 +312,8 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
             shrink2 -= 1.0;
             relative *= step;
             steps += 1.0;
-            let excess = relative - 1.0;
-            let counts = if excess.abs() <= special::STEP_ERROR * steps {
+            let excess = relative - unit;
+            let counts = if excess.abs() <= special::STEP_ERROR * steps * unit {
                 !special::is_likelier(grow, shrink, steps as u64)
             } else {
                 excess < 0.0
@@ -311,14 +321,14 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
             if counts {
                 sum.add(relative);
                 // The steps get smaller, so a geometric series bounds the rest
-                if step < 1.0 && relative < 1e-17 * (1.0 - step) {
+                if step < 1.0 && relative < unit * 1e-17 * (1.0 - step) {
                     break;
                 }
             }
         }
     }
 
-    (observed * sum.value()).clamp(1e-16, 1.0)
+    (observed * (sum.value() / unit)).clamp(floor, 1.0)
 }
 
 // ========================================================================
