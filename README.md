@@ -27,7 +27,7 @@ The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), http
 
 ## Install
 
-Rust 1.89 or newer (edition 2024). The published binary is 0.5.0.
+Rust 1.89 or newer (edition 2024). The published binary is 0.6.0.
 
 ### HPC (EESSI 2026.06 & EasyBuild)
 
@@ -396,7 +396,7 @@ Reproducibility package (data and workflow, not the software), version cited in 
 }
 ```
 
-For the software itself (v0.5.0) cite the paper and name the [release tag](https://github.com/rgbiotools/rsx-rs/releases). Method-level citations for every command (24 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility package (data and workflow) has its own DOI on Zenodo.
+For the software itself (v0.6.0) cite the paper and name the [release tag](https://github.com/rgbiotools/rsx-rs/releases). Method-level citations for every command (24 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility package (data and workflow) has its own DOI on Zenodo.
 
 ## Contributing
 

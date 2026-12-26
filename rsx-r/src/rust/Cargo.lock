@@ -1582,7 +1582,7 @@ checksum = "6697aef6ae1679c45673a920f6a286d97a3c67dafb6097d8db5ed8dcba58d1c1"
 
 [[package]]
 name = "rsxcore"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ahash",
  "arrow",

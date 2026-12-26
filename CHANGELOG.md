@@ -4,7 +4,15 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 ### Added
+- The power guide gives the exact last test count at which a marker can
+  pass Bonferroni correction. The 57,600 individual results and 5,144
+  comparisons of carrier counts are available in `benchmarks/results`.
+- The library-depth comparison includes a frog cross, wild samples and
+  restricted label permutations. The nine fish screens report both
+  selected markers and fitted markers, including runs with no hits.
 - `signif`, `distrib` and `triage` tell when a study could not have found anything. The new
   field `smallest_p` at the end of the `#source` line is the p-value of a perfect marker, in every
   individual of one group and in none of the other. When it does not pass the corrected limit,
@@ -128,29 +136,31 @@ All notable changes to rsx-rs are documented here.
   (`rsxcore/src/exposure.rs`, `rsxcore/src/commands/carriage.rs`)**: logarithms,
   log-gamma, compensated sums, the factorisation of symmetric matrices and the
   orthogonal axes.
-- **Results of `carriage` change once (`rsxcore/src/exposure.rs`)**: the command
-  learns the exposure from other markers than 0.5.0, so carriers, odds ratios and
-  p-values differ in most rows, and not only in the last digit. The ends of each axis
-  of the exposure name these markers, and the direction of the axes was up to rounding
-  before: the last bit of a single number, or the mathematical library of another
-  system, gave other axes and another result. The axes now lie along the principal
-  directions of the loads, so that a table has one result. Hits after Bonferroni
-  correction:
-
-  | Data | Markers | 0.5.0 | Now |
-  |---|---|---|---|
-  | Brown trout, four lakes | 432,469 | 260 | 259 |
-  | Medaka | 345,711 | 278 | 282 |
-  | Atlantic cod | 124,995 | 19 | 19 |
-  | Tench | 123,714 | 8 | 8 |
-  | Marbled rockcod | 482,520 | 0 | 0 |
-  | Common carp | 115,088 | 52 | 29 |
-  | Ayu | 213,624 | 516 | 516 |
-
-  Of the hits in brown trout with a place in the genome, 221 of 223 lie on the sex
-  chromosome in both cases. The tables of the command reference have the new numbers.
-- On tables with 115,088 to 476,751 markers `carriage` takes 2 to 9 % longer than in 0.5.0
-  and `map` 1 %. Every other command takes at most 0.02 seconds longer.
+- **Reanalyse marker tables when comparing with 0.5.0.** The exposure
+  model in `carriage` checks support for an axis after limiting the
+  influence of extreme tags. A small set of tags with different copy
+  numbers can otherwise look like a library effect. Individual estimates,
+  p-values and membership of the hit list can all change.
+- An exposure warning alone cannot diagnose lost markers. At balanced
+  library sizes, ten fish of each sex and depth 20, one simulation in 20
+  lost more than half the shared markers without the warning. Check
+  library composition before interpreting an empty result. Turning off
+  the axes in a confounded design can produce many false positives.
+- With one stratum for each of four Icelandic lakes, `carriage` has
+  260 Bonferroni hits in 432,469 tests at five reads, including all 113
+  hits of `signif`. Of 224 placed hits, 222 lie on LG28. With another
+  22 individuals outside the comparison, the same groups have 259 and
+  112 hits respectively in 476,751 tests.
+- The six-species comparison at five reads gives 281 hits of `carriage`
+  in medaka, 18 in cod, eight in tench, none in marbled rockcod, 79 in
+  carp and 482 in ayu. The power guide reports where these markers lie
+  and which comparisons have an independently known chromosome.
+- The `carriage` output distinguishes the number of tests, markers
+  eligible for the screen and markers fitted. It reports rare p-values
+  relative to all tests and to the eligible markers. The number of fits
+  can vary by more than thirtyfold between permutations of the same
+  table. The command reuses work buffers and avoids the complete-linkage
+  fit for markers that cannot be written.
 - The library uses `rgsafemath-core` 0.13 for compensated sums, Gram
   matrices, elementary functions, the incomplete beta function and
   Student's t. The names in `rsxcore::eft` and `rsxcore::ozaki_ii`
@@ -179,6 +189,19 @@ All notable changes to rsx-rs are documented here.
   subcommand `table` writes one table with the truth of every marker in a documented format.
 
 ### Fixed
+- `sexcheck` checks depth at shared tags and matches libraries when the
+  groups differ in expected detection. The header records the individuals
+  used for discovery. Insufficient overlap yields no system call.
+- `signif`, `distrib` and `carriage` retain the input test count across
+  subsets. Corrected tests retain their compatibility floor. Uncorrected
+  chi-squared, likelihood-ratio and Fisher tests preserve smaller tails.
+- The `triage` help distinguishes strict calls, posterior calls, evidence
+  by Bayes factor and the best exploratory row when nothing passes.
+- Marker-table readers reject malformed text, duplicate sample names and
+  unsupported Arrow columns. Partial input and failed writes propagate to
+  the caller. Merging lanes of the same sample adds depth with saturation.
+- The pinned thread benchmark measures workers with the requested CPU
+  affinity even when the parent has set a fixed OpenMP team size.
 - **`pyrsx`:** the index of a pandas DataFrame was read as one more individual, for example
   after a filter or `sort_values`, so `freq`, `depth` and `pca` counted one too many, and
   `set_index("id")` moved the ids to the end of the table. An index without a name is now
