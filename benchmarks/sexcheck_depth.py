@@ -37,6 +37,7 @@ FIELDS = (
     "n_g2_markers",
     "pi_g1",
     "pi_g2",
+    "opposite_depths",
 )
 
 
