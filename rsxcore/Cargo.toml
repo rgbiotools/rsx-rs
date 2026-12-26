@@ -74,6 +74,8 @@ cbindgen = { version = "0.29", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
+# The integration test runs the same table in two pools, including in serial builds.
+rayon = "1.10"
 proptest = "1.11"
 tempfile = "3"
 
