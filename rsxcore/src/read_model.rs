@@ -186,7 +186,10 @@ impl Estimates {
             }
             used += usize::from(frequencies.len() > 1);
         }
-        if used >= MIN_ESTIMATES {
+        // A place can vary only in strata with too few chromosomes for
+        // the comparison. Fixed, identical strata contribute zero to both
+        // sums, so they alone cannot identify a distance.
+        if used >= MIN_ESTIMATES && total.value() > 0.0 {
             self.strata_places = used;
             self.strata_fst = (between.value() / total.value()).clamp(0.0, 0.9);
         }
@@ -467,6 +470,16 @@ mod tests {
         assert_eq!((estimates.depth_tags, estimates.version_pairs), (0, 0));
         assert_eq!(estimates.model, ReadModel::copies_v1());
         assert_eq!((estimates.strata_fst, estimates.strata_places), (0.1, 0));
+    }
+
+    #[test]
+    fn fixed_comparable_strata_leave_the_default_distance() {
+        let places = vec![(vec![30, 30, 30, 30, 30, 30, 0, 0, 0], vec![0, 0, 0, 0, 0, 0, 30, 30, 30]); MIN_ESTIMATES];
+        let strata = [vec![0, 1, 2], vec![3, 4, 5], vec![6, 7], vec![8]];
+        let mut estimates = Estimates::none();
+        estimates.relation(&borrowed(&places), &strata);
+        assert_eq!(estimates.strata_fst, STRATA_FST);
+        assert_eq!(estimates.strata_places, 0);
     }
 
     #[test]
