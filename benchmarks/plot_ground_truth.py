@@ -177,10 +177,7 @@ def limits_table(results: Path) -> str:
 
     def most(fish: int, share: str, test: str) -> str:
         n = int(rows[str(fish), share, test]["most_markers"])
-        if n >= 1_000_000_000:
-            return "any"
-        digits = max(0, len(str(n)) - 2)
-        return f"{n // 10**digits * 10**digits:,}"
+        return f"{n:,}"
 
     header = ["Fish of each sex", "all males, =chisq=", "all males, =fisher="]
     header += ["80% of males, =chisq=", "60% of males, =chisq="]

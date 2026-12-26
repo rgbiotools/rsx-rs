@@ -223,6 +223,19 @@ class Files(unittest.TestCase):
 
 
 class PublishedTables(unittest.TestCase):
+    def test_reachable_test_counts_are_exact_at_the_boundary(self):
+        table = plots.limits_table(HERE / "results")
+        rows = {
+            cells[0]: cells[1:]
+            for row in table.splitlines()
+            if (cells := [v.strip() for v in row.strip("|").split("|")])
+            and cells[0].isdigit()
+        }
+        # Rounding down hides some attainable cutoffs, even for small groups.
+        self.assertEqual(rows["10"][:2], ["877", "4,618"])
+        self.assertEqual(rows["15"][0], "156,919")
+        self.assertEqual(rows["25"][0], "4,404,454,574")
+
     def test_tail_check_covers_both_directions_and_shared_markers(self):
         for species in methods.read_known(HERE / "known_sex_chromosomes.tsv"):
             m, f = int(species["males"]), int(species["females"])
