@@ -27,15 +27,25 @@ HERE = Path(__file__).resolve().parent
 SEX = {"female": "F", "male": "M"}
 PANELS = ("family", "familydeep", "wild", "wildeast", "wildwest")
 FIELDS = (
-    "sex_system", "depth_check", "fit_g1", "fit_g2", "n_markers", "n_common_tags",
-    "n_g1_markers", "n_g2_markers", "pi_g1", "pi_g2",
+    "sex_system",
+    "depth_check",
+    "fit_g1",
+    "fit_g2",
+    "n_markers",
+    "n_common_tags",
+    "n_g1_markers",
+    "n_g2_markers",
+    "pi_g1",
+    "pi_g2",
 )
 
 
 def samples(path: Path) -> dict[str, list[dict]]:
     with path.open() as stream:
         rows = list(csv.DictReader(stream, delimiter="\t"))
-    if len({r["run"] for r in rows}) != len(rows) or len({r["individual"] for r in rows}) != len(rows):
+    if len({r["run"] for r in rows}) != len(rows) or len(
+        {r["individual"] for r in rows}
+    ) != len(rows):
         raise ValueError("duplicate individual or sequencing run")
     family = [r for r in rows if r["panel"] == "family"]
     wild = [r for r in rows if r["panel"] == "wild"]
@@ -57,7 +67,7 @@ def permutations(panel: str, rows: list[dict]):
     groups = []
     if panel == "family":
         order = sorted(range(len(names)), key=lambda i: int(rows[i]["reads_ena"]))
-        groups = [order[i:i+6] for i in range(0, len(names), 6)]
+        groups = [order[i : i + 6] for i in range(0, len(names), 6)]
     elif panel == "wild":
         sites = defaultdict(list)
         for i, row in enumerate(rows):
@@ -87,10 +97,27 @@ def run(program: str, table: Path, labels: dict) -> dict:
     with tempfile.TemporaryDirectory() as directory:
         pop, out = (Path(directory) / name for name in ("pop.tsv", "calls.tsv"))
         write_map(pop, labels)
-        subprocess.run([program, "sexcheck", "-t", str(table), "-p", str(pop),
-                        "-o", str(out), "-G", "F,M", "-d", "1"], check=True)
+        subprocess.run(
+            [
+                program,
+                "sexcheck",
+                "-t",
+                str(table),
+                "-p",
+                str(pop),
+                "-o",
+                str(out),
+                "-G",
+                "F,M",
+                "-d",
+                "1",
+            ],
+            check=True,
+        )
         with out.open() as stream:
-            fit = dict(field.split(":", 1) for field in stream.readline().strip().split(";"))
+            fit = dict(
+                field.split(":", 1) for field in stream.readline().strip().split(";")
+            )
     if (fit["group1"], fit["group2"]) != ("F", "M"):
         raise ValueError("group order differs from F,M")
     return {name: fit[name] for name in FIELDS}
@@ -100,12 +127,16 @@ def positions(path: Path) -> dict[str, str]:
     """Use the first 54.1 Mb of Chr8L as the external interval."""
     placed = {}
     with path.open() as stream:
-        rows = csv.DictReader((line for line in stream if not line.startswith("#")), delimiter="\t")
+        rows = csv.DictReader(
+            (line for line in stream if not line.startswith("#")), delimiter="\t"
+        )
         for row in rows:
             tag = row["Marker_id"]
             if tag in placed:
                 raise ValueError(f"duplicate placement of {tag}")
-            in_interval = row["Contig"] == "CM044445.1" and int(row["Position"]) < 54_100_000
+            in_interval = (
+                row["Contig"] == "CM044445.1" and int(row["Position"]) < 54_100_000
+            )
             placed[tag] = "region" if in_interval else "elsewhere"
     return placed
 
@@ -128,22 +159,29 @@ def matched_indices(path: Path, pop: dict, fit: dict) -> tuple:
     names = next(rows)
     if not pop.keys() <= set(names) or len(set(names)) != len(names):
         raise ValueError("population map and table differ")
-    groups = [[i for i, name in enumerate(names) if pop.get(name) == sex] for sex in "FM"]
+    groups = [
+        [i for i, name in enumerate(names) if pop.get(name) == sex] for sex in "FM"
+    ]
     if fit["depth_check"] == "balanced":
         members = groups
     elif fit["depth_check"] == "matched":
         sizes = [0] * len(names)
         for _, depths in rows:
-            if all(4*sum(depths[i] > 0 for i in group) >= len(group) for group in groups):
+            if all(
+                4 * sum(depths[i] > 0 for i in group) >= len(group) for group in groups
+            ):
                 for i, depth in enumerate(depths):
                     sizes[i] += depth
-        left, right = [sorted((sizes[i], names[i], i) for i in group if sizes[i]) for group in groups]
+        left, right = [
+            sorted((sizes[i], names[i], i) for i in group if sizes[i])
+            for group in groups
+        ]
         members = [[], []]
         while left and right:
             a, b = left[0], right[0]
-            if 11*a[0] < 10*b[0]:
+            if 11 * a[0] < 10 * b[0]:
                 left.pop(0)
-            elif 11*b[0] < 10*a[0]:
+            elif 11 * b[0] < 10 * a[0]:
                 right.pop(0)
             else:
                 members[0].append(left.pop(0)[2])
@@ -152,7 +190,7 @@ def matched_indices(path: Path, pop: dict, fit: dict) -> tuple:
         raise ValueError(f"called system without usable depths: {fit}")
     if [len(g) for g in members] != [int(fit["fit_g1"]), int(fit["fit_g2"])]:
         raise ValueError("different number of animals in the reconstructed pools")
-    held = set(groups[0]+groups[1]) - set(members[0]+members[1])
+    held = set(groups[0] + groups[1]) - set(members[0] + members[1])
     return names, members, held
 
 
@@ -161,20 +199,20 @@ def patterns(fit: dict, n1: int, n2: int) -> dict:
     f, m = float(fit["pi_g1"]), float(fit["pi_g2"])
     n = n1 + n2
     calls = {}
-    for i in range(n1+1):
-        for j in range(n2+1):
-            k = i+j
+    for i in range(n1 + 1):
+        for j in range(n2 + 1):
+            k = i + j
             if not k:
                 continue
-            shared = (1-f-m) / ((n+1)*math.comb(n, k))
+            shared = (1 - f - m) / ((n + 1) * math.comb(n, k))
             a = i + n2 - j
-            female = f * 0.9**a * 0.1**(n-a)
-            male = m * 0.1**a * 0.9**(n-a)
+            female = f * 0.9**a * 0.1 ** (n - a)
+            male = m * 0.1**a * 0.9 ** (n - a)
             total = shared + female + male
-            if female / total >= 0.9 and i*n2 > j*n1:
-                calls[i,j] = "F"
-            if male / total >= 0.9 and j*n1 > i*n2:
-                calls[i,j] = "M"
+            if female / total >= 0.9 and i * n2 > j * n1:
+                calls[i, j] = "F"
+            if male / total >= 0.9 and j * n1 > i * n2:
+                calls[i, j] = "M"
     return calls
 
 
@@ -202,11 +240,17 @@ def locations(table: Path, placed: dict, pop: dict, recorded: dict, fit: dict):
     if tested != int(fit["n_markers"]):
         raise ValueError(f"reconstructed marker count {tested} differs from {fit}")
     for k, direction in enumerate("FM", start=1):
-        counts = [hits[direction, place] for place in ("region", "elsewhere", "unplaced")]
+        counts = [
+            hits[direction, place] for place in ("region", "elsewhere", "unplaced")
+        ]
         # Do not use rounded mixture weights if a call count cannot be recovered.
         if sum(counts) != int(fit[f"n_g{k}_markers"]):
             raise ValueError(f"directional marker counts {counts} differ from {fit}")
-        unseen = [carriers[direction, sex, key] for sex in "FM" for key in ("seen", "possible")]
+        unseen = [
+            carriers[direction, sex, key]
+            for sex in "FM"
+            for key in ("seen", "possible")
+        ]
         yield [n1, n2, original, direction, *counts, *unseen]
 
 
@@ -219,8 +263,22 @@ def analyse(args: argparse.Namespace) -> None:
                 write_map(args.popmaps / f"{panel}.{name}.tsv", labels)
         return
     calls = [["map", *FIELDS]]
-    places = [["map", "F", "M", "original_labels", "direction", "region", "elsewhere",
-               "unplaced", "F_seen", "F_possible", "M_seen", "M_possible"]]
+    places = [
+        [
+            "map",
+            "F",
+            "M",
+            "original_labels",
+            "direction",
+            "region",
+            "elsewhere",
+            "unplaced",
+            "F_seen",
+            "F_possible",
+            "M_seen",
+            "M_possible",
+        ]
+    ]
     for source in ("family", "wild"):
         table = args.workdir / "tables" / f"{source}.d5.tsv"
         placed = positions(args.workdir / "maps" / f"{source}.borealis.tsv")
