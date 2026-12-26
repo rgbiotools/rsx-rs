@@ -16,10 +16,10 @@ use crate::popmap::Popmap;
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
-use std::sync::Mutex;
-use std::time::SystemTime;
 use std::ops::ControlFlow;
 use std::path::Path;
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
@@ -143,21 +143,38 @@ impl MarkersTableStream {
     /// path or truncate the input while a callback runs. The callback borrows
     /// owned bytes, and a change in length or modification time fails the pass.
     fn batches(&self, visit: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
-        let target = if cfg!(feature = "parallel") { 32 << 20 } else { 4 << 20 };
+        let target = if cfg!(feature = "parallel") {
+            32 << 20
+        } else {
+            4 << 20
+        };
         self.read_batches(target, visit)
     }
 
-    fn read_batches(&self, target: u64, mut visit: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+    fn read_batches(
+        &self,
+        target: u64,
+        mut visit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
         let mut offset = self.data_start;
         let mut data = Vec::new();
         loop {
             {
                 // Only the cursor is shared. Release it before invoking the
                 // visitor, which may itself need an independent pass.
-                let mut file = self.file.lock().map_err(|_| io::Error::other("marker table lock poisoned"))?;
+                let mut file = self
+                    .file
+                    .lock()
+                    .map_err(|_| io::Error::other("marker table lock poisoned"))?;
                 let metadata = file.metadata()?;
-                if metadata.len() != self.len || metadata.modified().ok() != self.modified || offset > self.len {
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, "marker table changed during analysis"));
+                if metadata.len() != self.len
+                    || metadata.modified().ok() != self.modified
+                    || offset > self.len
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "marker table changed during analysis",
+                    ));
                 }
                 if offset == self.len {
                     return Ok(());
@@ -563,10 +580,13 @@ impl MarkersTableStream {
             let batch = if should_use_parallel(data.len()) {
                 line_aligned_chunks(data, 1 << 20)
                     .into_par_iter()
-                    .try_fold(|| init.clone(), |mut local, chunk| {
-                        self.dispatch_on_slice(chunk, |marker| fold(&mut local, marker))?;
-                        Ok::<_, io::Error>(local)
-                    })
+                    .try_fold(
+                        || init.clone(),
+                        |mut local, chunk| {
+                            self.dispatch_on_slice(chunk, |marker| fold(&mut local, marker))?;
+                            Ok::<_, io::Error>(local)
+                        },
+                    )
                     .try_reduce(|| init.clone(), |left, right| Ok(reduce(left, right)))?
             } else {
                 let mut local = init.clone();
@@ -842,21 +862,27 @@ mod tests {
     fn visitors_share_the_same_header_and_keep_the_last_unterminated_row() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("markers.tsv");
-        std::fs::write(&path, "#note\r\n#source:rsx-subset;n_markers:63\r\nid\tsequence\ta\r\nid\tAC\t2\r\n1\tGT\t4").unwrap();
+        std::fs::write(
+            &path,
+            "#note\r\n#source:rsx-subset;n_markers:63\r\nid\tsequence\ta\r\nid\tAC\t2\r\n1\tGT\t4",
+        )
+        .unwrap();
         let stream = MarkersTableStream::open(&path, None, ParserConfig::default()).unwrap();
         assert_eq!(stream.n_tests(2), 63);
         assert_eq!(stream.count_markers().unwrap(), 2);
         let rows = b"id\tAC\t2\r\n1\tGT\t4";
         for target in 1..=rows.len() {
             let mut output = Vec::new();
-            stream.read_batches(target as u64, |batch| {
-                assert!(!batch.is_empty());
-                output.extend_from_slice(batch);
-                if output.len() < rows.len() {
-                    assert_eq!(batch.last(), Some(&b'\n'));
-                }
-                Ok(())
-            }).unwrap();
+            stream
+                .read_batches(target as u64, |batch| {
+                    assert!(!batch.is_empty());
+                    output.extend_from_slice(batch);
+                    if output.len() < rows.len() {
+                        assert_eq!(batch.last(), Some(&b'\n'));
+                    }
+                    Ok(())
+                })
+                .unwrap();
             assert_eq!(output, rows);
         }
         let mut ids = Vec::new();
