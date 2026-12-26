@@ -95,7 +95,11 @@ def read_table(folder: Path) -> Table:
     lines = (folder / "popmap.tsv").read_text().splitlines()
     labelled = [line.split("\t")[:2] for line in lines if line]
     sex = dict(labelled)
-    if len(sex) != len(labelled) or len(set(fish)) != len(fish) or set(sex) != set(fish):
+    if (
+        len(sex) != len(labelled)
+        or len(set(fish)) != len(fish)
+        or set(sex) != set(fish)
+    ):
         raise ValueError(f"{folder}: expected exactly one sex per sample")
     if len(set(ids)) != len(ids) or any(len(row) != len(fish) for row in reads):
         raise ValueError(f"{folder}: duplicate marker or incorrect number of depths")
@@ -307,7 +311,8 @@ def run(args: argparse.Namespace, known: dict) -> None:
     folder = args.workdir / known["dataset"]
     table = read_table(folder)
     if (int(table.male.sum()), int((~table.male).sum())) != (
-        int(known["males"]), int(known["females"])
+        int(known["males"]),
+        int(known["females"]),
     ):
         raise ValueError(f"{args.species}: sample counts do not match the study")
     print(
@@ -352,7 +357,10 @@ def summary(args: argparse.Namespace, every: dict[str, dict]) -> None:
             part = read_csv(path)
             if not part or any(
                 row["species"] != species
-                or not (row["design"] == design or (design == "recorded" and row["design"] == "agreeing"))
+                or not (
+                    row["design"] == design
+                    or (design == "recorded" and row["design"] == "agreeing")
+                )
                 for row in part
             ):
                 sys.exit(f"empty or misplaced comparison: {path}")
@@ -379,7 +387,10 @@ def summary(args: argparse.Namespace, every: dict[str, dict]) -> None:
             line |= {name: row[name] for name in COUNTS[:6]}
             line |= {name: row[name] for name in ("axes_explain", "excess")}
         for row in designs["agreeing"]:
-            line |= {f"agreeing_{k}": row[k] for k in ("tested", "hits", "placed", "on_place")}
+            line |= {
+                f"agreeing_{k}": row[k]
+                for k in ("tested", "hits", "placed", "on_place")
+            }
         for design in DESIGNS[1:4]:
             false = [int(row["false"]) for row in designs[design]]
             if false:
