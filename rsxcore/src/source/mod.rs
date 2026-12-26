@@ -93,8 +93,8 @@ pub trait MarkerStream {
 
     /// Collect `filter_map` hits in table order.
     ///
-    /// The default walks the stream serially. The TSV reader overrides this and
-    /// parses line-aligned chunks in parallel, then concatenates them in order.
+    /// The default walks the stream serially. The TSV reader and the Arrow and Parquet
+    /// sources read pieces of the table in parallel and join the results in order.
     #[cfg(feature = "parallel")]
     fn par_filter_map_collect<T, F>(&self, filter_map: F) -> std::io::Result<Vec<T>>
     where
@@ -111,8 +111,8 @@ pub trait MarkerStream {
     }
 
     /// Lazy presence-filtered parallel collect: checks `pred(&presence, n_individuals)`
-    /// before materializing `id`, `sequence`, or `individual_depths` on mmap TSV
-    /// streams, preserving table order.
+    /// before materializing `id`, `sequence`, or `individual_depths`, preserving table
+    /// order. An Arrow source knows the depths already and saves id and sequence.
     #[cfg(feature = "parallel")]
     fn par_filter_map_presence<K, T, P, M>(
         &self,

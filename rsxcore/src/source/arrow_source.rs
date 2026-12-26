@@ -16,12 +16,17 @@ use arrow::array::{Array, ArrayRef, AsArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, UInt16Type};
 use arrow::record_batch::RecordBatch;
 
+use crate::bitset::BitsetRow;
 use crate::io::table_io::TableHeader;
 use crate::marker::Marker;
 use crate::popmap::Popmap;
 
 use super::MarkerStream;
 use super::columns::{Text, copy_text, depth_column, is_depths, text_column};
+
+/// Rows that one task of a parallel walk reads.
+#[cfg(feature = "parallel")]
+const ROWS_PER_PIECE: usize = 8_192;
 
 /// In-memory Arrow source. Holds Arc'd RecordBatches so cloning is cheap
 /// (parallel iteration shares the underlying buffers).
@@ -147,29 +152,64 @@ impl ArrowMarkerSource {
     where
         F: FnMut(&Marker),
     {
-        let mut marker = Marker::new(n_individuals);
         for batch in batches {
-            let ids = Text::new(batch.column(0));
-            let sequences = Text::new(batch.column(1));
-            let depths = depth_values(batch);
+            Self::filter_batch(
+                batch,
+                n_individuals,
+                min_depth,
+                |_, _| Some(()),
+                |(), marker| f(marker),
+            );
+        }
+    }
 
-            for row in 0..batch.num_rows() {
-                marker.reset(false);
+    /// Read the depths of each row, ask `pred`, and read id and sequence only for the
+    /// rows that pass.
+    fn filter_batch<K, P, F>(
+        batch: &RecordBatch,
+        n_individuals: u16,
+        min_depth: u16,
+        pred: P,
+        mut found: F,
+    ) where
+        P: Fn(&BitsetRow, u32) -> Option<K>,
+        F: FnMut(K, &Marker),
+    {
+        let mut marker = Marker::new(n_individuals);
+        let ids = Text::new(batch.column(0));
+        let sequences = Text::new(batch.column(1));
+        let depths = depth_values(batch);
+        for row in 0..batch.num_rows() {
+            marker.reset(false);
+            for (ind_idx, column) in depths.iter().enumerate() {
+                let depth = column[row];
+                marker.individual_depths[ind_idx] = depth;
+                if depth >= min_depth {
+                    marker.presence.set(ind_idx);
+                    marker.n_individuals += 1;
+                }
+            }
+            if let Some(key) = pred(&marker.presence, marker.n_individuals) {
                 marker.id.push_str(ids.cell(row));
                 marker.sequence.push_str(sequences.cell(row));
-
-                for (ind_idx, column) in depths.iter().enumerate() {
-                    let depth = column[row];
-                    marker.individual_depths[ind_idx] = depth;
-                    if depth >= min_depth {
-                        marker.presence.set(ind_idx);
-                        marker.n_individuals += 1;
-                    }
-                }
-
-                f(&marker);
+                found(key, &marker);
             }
         }
+    }
+
+    /// The batches in table order, cut to at most [`ROWS_PER_PIECE`] rows. A data frame
+    /// often comes as one batch, which would leave nothing to share. The pieces refer to
+    /// the buffers of the batch and copy nothing.
+    #[cfg(feature = "parallel")]
+    fn pieces(&self) -> Vec<RecordBatch> {
+        let mut pieces = Vec::new();
+        for batch in self.batches.iter() {
+            for start in (0..batch.num_rows()).step_by(ROWS_PER_PIECE) {
+                let rows = ROWS_PER_PIECE.min(batch.num_rows() - start);
+                pieces.push(batch.slice(start, rows));
+            }
+        }
+        pieces
     }
 }
 
@@ -233,8 +273,8 @@ impl MarkerStream for ArrowMarkerSource {
         use rayon::prelude::*;
         let n_ind = self.header.n_individuals;
         let min_depth = self.min_depth;
-        self.batches.par_iter().for_each(|batch| {
-            let single = std::slice::from_ref(batch);
+        self.pieces().par_iter().for_each(|piece| {
+            let single = std::slice::from_ref(piece);
             Self::for_each_in_batches(single, n_ind, min_depth, |m| f(m));
         });
         Ok(())
@@ -262,16 +302,54 @@ impl MarkerStream for ArrowMarkerSource {
 
         let init_for_reduce = init.clone();
         let res = self
-            .batches
+            .pieces()
             .par_iter()
-            .map(|batch| {
-                let mut local = init.clone();
-                let single = std::slice::from_ref(batch);
-                Self::for_each_in_batches(single, n_ind, min_depth, |m| fold(&mut local, m));
-                local
-            })
+            .fold(
+                || init.clone(),
+                |mut local, piece| {
+                    let single = std::slice::from_ref(piece);
+                    Self::for_each_in_batches(single, n_ind, min_depth, |m| fold(&mut local, m));
+                    local
+                },
+            )
             .reduce(|| init_for_reduce.clone(), reduce);
         Ok(res)
+    }
+
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_collect<T, F>(&self, filter_map: F) -> io::Result<Vec<T>>
+    where
+        T: Send,
+        F: Fn(&Marker) -> Option<T> + Send + Sync,
+    {
+        // The filter may ask for id and sequence, so every row is read in full.
+        let found =
+            self.par_filter_map_presence(|_, _| Some(()), |(), marker| filter_map(marker))?;
+        Ok(found.into_iter().flatten().collect())
+    }
+
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_presence<K, T, P, M>(&self, pred: P, materialize: M) -> io::Result<Vec<T>>
+    where
+        T: Send,
+        P: Fn(&BitsetRow, u32) -> Option<K> + Send + Sync,
+        M: Fn(K, &Marker) -> T + Send + Sync,
+    {
+        use rayon::prelude::*;
+        let n_ind = self.header.n_individuals;
+        let min_depth = self.min_depth;
+        let parts: Vec<Vec<T>> = self
+            .pieces()
+            .par_iter()
+            .map(|piece| {
+                let mut part = Vec::new();
+                Self::filter_batch(piece, n_ind, min_depth, &pred, |key, marker| {
+                    part.push(materialize(key, marker));
+                });
+                part
+            })
+            .collect();
+        Ok(parts.into_iter().flatten().collect())
     }
 }
 

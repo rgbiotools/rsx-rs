@@ -65,6 +65,30 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
                 .into(),
         );
     }
+    #[cfg(feature = "parallel")]
+    let done = on_threads(params.n_threads, || build_table(params))?;
+    #[cfg(not(feature = "parallel"))]
+    let done = build_table(params);
+    done.map_err(|error| -> Box<dyn std::error::Error> { error })
+}
+
+/// Run `work` on a pool of its own with this number of threads.
+///
+/// The shared pool of a program keeps the size that the first command gave it, and
+/// `process` would run at that size.
+#[cfg(feature = "parallel")]
+fn on_threads<R: Send>(
+    threads: u32,
+    work: impl FnOnce() -> R + Send,
+) -> Result<R, rayon::ThreadPoolBuildError> {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads as usize)
+        .build()?;
+    Ok(pool.install(work))
+}
+
+/// Count the reads of all files and write the table.
+fn build_table(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     log::info!("RADSex process started");
     let start = std::time::Instant::now();
 
@@ -89,11 +113,6 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "parallel")]
     let mut retained: Vec<(PackedDnaKey, Vec<u16>)> = {
         use rayon::prelude::*;
-
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(params.n_threads as usize)
-            .build_global()
-            .ok();
 
         let per_file: Vec<ahash::AHashMap<PackedDnaKey, u16>> = input_files
             .par_iter()
@@ -189,72 +208,9 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
         retained.len()
     );
 
-    #[cfg(feature = "parallel")]
-    {
-        use rayon::prelude::*;
-        const FORMAT_CHUNK: usize = 4_096;
-        if retained.len() >= FORMAT_CHUNK * 2 {
-            let formatted_chunks: Vec<Vec<u8>> = retained
-                .par_chunks(FORMAT_CHUNK)
-                .enumerate()
-                .map(|(chunk_idx, chunk)| {
-                    let base_id = (chunk_idx * FORMAT_CHUNK) as u64;
-                    let mut sequence = Vec::with_capacity(256);
-                    let mut buf = Vec::with_capacity(chunk.len() * (64 + n_individuals * 3));
-                    for (offset, (packed_seq, depths)) in chunk.iter().enumerate() {
-                        unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
-                        push_u64(&mut buf, base_id + offset as u64);
-                        buf.push(b'\t');
-                        buf.extend_from_slice(&sequence);
-                        for &depth in depths {
-                            buf.push(b'\t');
-                            push_u16(&mut buf, depth);
-                        }
-                        buf.push(b'\n');
-                    }
-                    buf
-                })
-                .collect();
-            for chunk in formatted_chunks {
-                output.write_all(&chunk)?;
-            }
-        } else {
-            let mut sequence = Vec::with_capacity(256);
-            let mut line = Vec::with_capacity(1024);
-            for (id, (packed_seq, depths)) in (0_u64..).zip(retained.iter()) {
-                unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
-                line.clear();
-                push_u64(&mut line, id);
-                line.push(b'\t');
-                line.extend_from_slice(&sequence);
-                for &depth in depths {
-                    line.push(b'\t');
-                    push_u16(&mut line, depth);
-                }
-                line.push(b'\n');
-                output.write_all(&line)?;
-            }
-        }
-    }
-
-    #[cfg(not(feature = "parallel"))]
-    {
-        let mut sequence = Vec::with_capacity(256);
-        let mut line = Vec::with_capacity(1024);
-        for (id, (packed_seq, depths)) in (0_u64..).zip(retained.iter()) {
-            unpack_2bit_into(packed_seq.as_slice(), &mut sequence);
-            line.clear();
-            push_u64(&mut line, id);
-            line.push(b'\t');
-            line.extend_from_slice(&sequence);
-            for &depth in depths {
-                line.push(b'\t');
-                push_u16(&mut line, depth);
-            }
-            line.push(b'\n');
-            output.write_all(&line)?;
-        }
-    }
+    write_rows(&mut output, &retained, n_individuals)?;
+    // Dropping the writer would hide an error of the last write.
+    output.flush()?;
 
     let elapsed = start.elapsed();
     let secs = elapsed.as_secs();
@@ -268,13 +224,95 @@ pub fn run(params: &ProcessParams) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Append one line of the marker table to `buf`. `sequence` is space to unpack the tag.
+fn push_row(
+    buf: &mut Vec<u8>,
+    sequence: &mut Vec<u8>,
+    id: u64,
+    (tag, depths): &(PackedDnaKey, Vec<u16>),
+) {
+    unpack_2bit_into(tag.as_slice(), sequence);
+    push_u64(buf, id);
+    buf.push(b'\t');
+    buf.extend_from_slice(sequence);
+    for &depth in depths {
+        buf.push(b'\t');
+        push_u16(buf, depth);
+    }
+    buf.push(b'\n');
+}
+
+/// Write the rows, numbered from 0.
+#[cfg(not(feature = "parallel"))]
+fn write_rows<W: Write>(
+    output: &mut W,
+    rows: &[(PackedDnaKey, Vec<u16>)],
+    n_individuals: usize,
+) -> std::io::Result<()> {
+    let mut sequence = Vec::with_capacity(256);
+    let mut line = Vec::with_capacity(256 + n_individuals * 3);
+    for (id, row) in (0_u64..).zip(rows) {
+        line.clear();
+        push_row(&mut line, &mut sequence, id, row);
+        output.write_all(&line)?;
+    }
+    Ok(())
+}
+
+/// Write the rows, numbered from 0. The threads format one window of the table while
+/// the window before it is written, so the text of two windows is in memory at most.
+#[cfg(feature = "parallel")]
+fn write_rows<W: Write + Send>(
+    output: &mut W,
+    rows: &[(PackedDnaKey, Vec<u16>)],
+    n_individuals: usize,
+) -> std::io::Result<()> {
+    use rayon::prelude::*;
+    const ROWS_PER_TASK: usize = 4_096;
+
+    let window = ROWS_PER_TASK * 4 * rayon::current_num_threads();
+    let format = |number: usize, rows: &[(PackedDnaKey, Vec<u16>)]| -> Vec<Vec<u8>> {
+        rows.par_chunks(ROWS_PER_TASK)
+            .enumerate()
+            .map(|(task, rows)| {
+                let first = (number * window + task * ROWS_PER_TASK) as u64;
+                let mut sequence = Vec::with_capacity(256);
+                let mut text = Vec::with_capacity(rows.len() * (64 + n_individuals * 3));
+                for (id, row) in (first..).zip(rows) {
+                    push_row(&mut text, &mut sequence, id, row);
+                }
+                text
+            })
+            .collect()
+    };
+
+    let mut windows = rows.chunks(window).enumerate();
+    let mut ready: Vec<Vec<u8>> = Vec::new();
+    loop {
+        let next = windows.next();
+        let (written, formatted) = rayon::join(
+            || ready.iter().try_for_each(|text| output.write_all(text)),
+            || next.map(|(number, rows)| format(number, rows)),
+        );
+        written?;
+        match formatted {
+            Some(texts) => ready = texts,
+            None => return Ok(()),
+        }
+    }
+}
+
+/// Keep one tag of each group of tags with the same k-mer signature: the one with
+/// the most reads, and of several such tags the first in the order of the keys.
 fn apply_kmer_dedup(global: &mut ahash::AHashMap<PackedDnaKey, Vec<u16>>, k: usize) {
     log::info!(
         "K-mer deduplication (k={}): grouping {} markers",
         k,
         global.len()
     );
-    let keys: Vec<PackedDnaKey> = global.keys().cloned().collect();
+    // The map has another order in each run.
+    let mut keys: Vec<PackedDnaKey> = global.keys().cloned().collect();
+    keys.sort_unstable_by(|a, b| a.as_slice().cmp(b.as_slice()));
     let sequences: Vec<Vec<u8>> = keys
         .iter()
         .map(|key| crate::io::seq_reader::unpack_2bit(key.as_slice()))
@@ -288,14 +326,14 @@ fn apply_kmer_dedup(global: &mut ahash::AHashMap<PackedDnaKey, Vec<u16>>, k: usi
         n_groups,
         (1.0 - n_groups as f64 / n_before as f64) * 100.0
     );
-    // For each group, keep the representative with highest total depth
     let mut keep: ahash::AHashSet<usize> = ahash::AHashSet::new();
     for (_hash, indices) in &groups {
-        let best = indices.iter().copied().max_by_key(|&i| {
-            global
+        let best = indices.iter().copied().min_by_key(|&i| {
+            let reads = global
                 .get(&keys[i])
                 .map(|d| d.iter().map(|&v| v as u64).sum::<u64>())
-                .unwrap_or(0)
+                .unwrap_or(0);
+            (std::cmp::Reverse(reads), i)
         });
         if let Some(b) = best {
             keep.insert(b);
@@ -467,6 +505,16 @@ mod tests {
 
     #[cfg(feature = "parallel")]
     #[test]
+    fn process_gets_its_number_of_threads_after_the_shared_pool_has_started() {
+        let shared = rayon::current_num_threads();
+        let asked = shared as u32 + 3;
+        let given = on_threads(asked, rayon::current_num_threads).unwrap();
+        assert_eq!(given, shared + 3);
+        assert_eq!(rayon::current_num_threads(), shared);
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
     fn parallel_merge_capacity_scales_with_input_size() {
         assert_eq!(parallel_merge_capacity_from_bytes(0), 1_024);
         assert_eq!(parallel_merge_capacity_from_bytes(8 * 512), 1_024);
@@ -583,5 +631,77 @@ mod tests {
             err.is_err(),
             "must fail when an individual cannot be read, got Ok"
         );
+    }
+
+    /// A tag and its reverse complement have one signature. When both have the same
+    /// number of reads, the first in the order of the bases stays, in every run.
+    #[test]
+    fn kmer_dedup_keeps_the_first_of_equal_tags() {
+        const LENGTH: usize = 24;
+        let revcomp = |tag: &str| -> String {
+            let pairs = |base| match base {
+                'A' => 'T',
+                'C' => 'G',
+                'G' => 'C',
+                _ => 'A',
+            };
+            tag.chars().rev().map(pairs).collect()
+        };
+        let mut state = 1_u64;
+        let mut pairs: Vec<(String, String)> = (0..60)
+            .map(|_| {
+                let tag: String = (0..LENGTH)
+                    .map(|_| {
+                        state = state
+                            .wrapping_mul(6_364_136_223_846_793_005)
+                            .wrapping_add(1);
+                        ['A', 'C', 'G', 'T'][(state >> 62) as usize]
+                    })
+                    .collect();
+                let other = revcomp(&tag);
+                (tag, other)
+            })
+            .collect();
+        let expected: std::collections::BTreeSet<String> = pairs
+            .iter()
+            .map(|(tag, other)| tag.min(other).clone())
+            .collect();
+        assert_eq!(expected.len(), 60);
+        // With more reads the later one stays.
+        let first = pairs[0].0.clone().max(pairs[0].1.clone());
+        pairs.push((first.clone(), first.clone()));
+
+        // Fewer than eight files are merged one after the other, more in shards.
+        for n_files in [2, 9] {
+            let dir = tempfile::tempdir().unwrap();
+            let reads = dir.path().join("reads");
+            std::fs::create_dir(&reads).unwrap();
+            for file in 0..n_files {
+                let body: String = pairs
+                    .iter()
+                    .map(|(tag, other)| format!(">a\n{tag}\n>b\n{other}\n"))
+                    .collect();
+                std::fs::write(reads.join(format!("ind{file}.fa")), body).unwrap();
+            }
+            let out = dir.path().join("markers.tsv");
+            run(&ProcessParams {
+                input_dir_path: reads.to_str().unwrap().to_string(),
+                output_file_path: out.to_str().unwrap().to_string(),
+                n_threads: 2,
+                min_depth: 1,
+                kmer_dedup: Some(LENGTH),
+            })
+            .unwrap();
+            let table = std::fs::read_to_string(&out).unwrap();
+            let kept: std::collections::BTreeSet<String> = table
+                .lines()
+                .skip(2)
+                .map(|line| line.split('\t').nth(1).unwrap().to_string())
+                .collect();
+            let mut expected = expected.clone();
+            expected.remove(&revcomp(&first));
+            expected.insert(first.clone());
+            assert_eq!(kept, expected, "{n_files} files");
+        }
     }
 }

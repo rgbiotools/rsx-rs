@@ -81,6 +81,109 @@ path for =len ∈ {1,2,3,4}= reduces instruction count on the parse-heavy
 - Cachegrind: included in both workload legs (all marker streams parse depths
   when =min_depth > 1= or depths are stored).
 
+* Table reader and =process= on two real panels
+
+** Method
+
+The two tables are the RAD panels of /P. altivelis/ (65 fish, 7,338,124 markers, 1.7 GB)
+and /D. albolineatus/ (58 fish, 29,357,812 markers, 6.4 GB) with every marker. A third
+table, =benchmarks/data/large=, is the opposite of a RAD table: 97% of its depths are
+above 0. The table commands ran with one thread on an AMD EPYC 7713, =process= with 1 and
+16. The profile takes samples of the cycles in user mode, and
+=scripts/perf/sample_shares.py= gives each sample to the function in the source, inlined
+functions included. The counters are the medians of five rounds in which the programs
+took turns. Every round wrote the same bytes.
+
+- =benchmarks/results/parser_profile.csv=: samples of each function
+- =benchmarks/results/parser_counters_raw.csv=: counters of every run
+
+** Where the time goes
+
+Share of the samples before (commit f91b7e1) and after (5887a06) the change below. The
+reader is everything in =markers_table.rs=, which includes depth columns and lines.
+
+| Table | Command | Depth columns | Lines and tabs | Reader | Depth columns after | Lines and tabs after | Reader after |
+|-------+---------+---------------+----------------+--------+---------------------+----------------------+--------------|
+| /P. altivelis/ | signif | 61% | 26% | 96% | 51% | 41% | 96% |
+| /P. altivelis/ | distrib | 67% | 22% | 96% | 50% | 38% | 95% |
+| /P. altivelis/ | freq | 67% | 23% | 96% | 53% | 36% | 95% |
+| /P. altivelis/ | depth | 54% | 17% | 79% | 33% | 25% | 65% |
+| /D. albolineatus/ | signif | 61% | 25% | 96% | 48% | 46% | 98% |
+| /D. albolineatus/ | distrib | 63% | 26% | 97% | 46% | 43% | 97% |
+| /D. albolineatus/ | freq | 64% | 25% | 97% | 48% | 40% | 95% |
+| /D. albolineatus/ | depth | 54% | 17% | 80% | 31% | 30% | 68% |
+
+Before the change a loop looked at each byte of the depth columns. Most columns of a RAD
+table are =0=, so that loop was the largest part of every command.
+
+** Eight bytes at a time
+
+=skip_absent= compares eight bytes with the text of four absent individuals. Cycles in
+user mode, in units of 10^9:
+
+| Table | Command | Byte loop (f91b7e1) | Counted steps (49d3a79) | Fixed steps (5887a06) | Change |
+|-------+---------+---------------------+-------------------------+-----------------------+--------|
+| /P. altivelis/ | signif | 5.31 | 4.87 | 3.29 | -38% |
+| /P. altivelis/ | distrib | 2.96 | 2.66 | 1.81 | -39% |
+| /P. altivelis/ | freq | 2.84 | 2.51 | 1.76 | -38% |
+| /P. altivelis/ | depth | 4.80 | 3.72 | 2.94 | -39% |
+| /D. albolineatus/ | signif | 19.13 | 17.06 | 11.61 | -39% |
+| /D. albolineatus/ | distrib | 10.93 | 9.19 | 6.23 | -43% |
+| /D. albolineatus/ | freq | 10.05 | 8.68 | 6.18 | -39% |
+| /D. albolineatus/ | depth | 16.92 | 12.31 | 9.68 | -43% |
+| dense | signif | 0.162 | 0.177 | 0.163 | +1% |
+| dense | distrib | 0.074 | 0.088 | 0.079 | +5% |
+| dense | freq | 0.069 | 0.081 | 0.070 | +1% |
+| dense | depth | 0.110 | 0.120 | 0.101 | -8% |
+
+The first version computed every step from the comparison. It halved the instructions,
+but each load had to wait for the count before it. The second version moves by eight
+bytes as long as the words are equal, so the processor reads ahead, and it counts only at
+the first difference. A field that does not start with =0= skips the comparison, which
+keeps the dense table near its old time in the commands.
+
+The parser bench runs each path alone, with one thread. Millions of lines per second before
+(f91b7e1) and after (6e56bfc), from =benchmarks/results/bench_parser.csv=:
+
+| Path | /P. altivelis/ before | after | Change | dense before | after | Change |
+|------+-----------------------+-------+--------+--------------+-------+--------|
+| =presence at depth 1= | 8.94 | 15.73 | +76% | 5.30 | 5.38 | +2% |
+| =presence at depth 10= | 8.74 | 15.83 | +81% | 5.27 | 5.23 | -1% |
+| =depths= | 7.61 | 13.66 | +80% | 4.87 | 4.40 | -10% |
+| =full rows= | 6.34 | 10.57 | +67% | 4.47 | 3.78 | -15% |
+| =count_markers at depth 1= | 16.87 | 26.57 | +57% | 43.05 | 42.27 | -2% |
+| =count_markers at depth 10= | 9.82 | 17.43 | +77% | 31.74 | 31.92 | +1% |
+| =par_fold_reduce at depth 1= | 8.99 | 14.81 | +65% | 5.21 | 4.51 | -13% |
+| =par_fold_reduce at depth 10= | 9.59 | 15.01 | +56% | 5.45 | 4.56 | -16% |
+| =par_filter_map_presence at depth 10= | 8.79 | 15.32 | +74% | 4.54 | 4.99 | +10% |
+
+On the RAD table every path reads 56% to 81% more lines per second. On the dense table four
+paths read 10% to 16% fewer, one reads 10% more, and four stay within 2%. The change is a
+gain for tables with many absent individuals, and a loss for some uses of a table where
+nearly every individual has every marker.
+
+** Wider vectors
+
+=skip_absent= is left with 12% to 20% of the samples on the two RAD tables. This is the
+most that wider registers could save, and only on runs longer than four individuals. The
+rest is spent on line ends and tabs, where =memchr= uses vector instructions already, and
+on the digits of the individuals that are present. The reader therefore has no code for
+one kind of processor.
+
+** Allocations of =process=
+
+A tag has a heap block of its own for its depths, 29,357,812 of them for
+/D. albolineatus/. All functions of the allocator together have 4.5% of the samples of
+=process= at most: 2.3% to 3.7% for /P. altivelis/ and 4.3% to 4.5% for
+/D. albolineatus/ with one thread, 1.5% to 4.1% with 16. One block for many tags could
+not save more than that, so each tag keeps its block. Unpacking gzip takes 33% to 57%.
+
+The largest demand for memory came from the output: the text of the whole table was
+formatted before the first byte was written. With one window formatted while the last
+one is written, the peak falls from 11.8 to 9.3 GiB for /D. albolineatus/ with 16 threads,
+and from 11.7 to 8.2 GiB with one. For /P. altivelis/ it falls from 3.5 to 2.8 GiB with one
+thread. With more threads the merge of the counts sets the peak there, and it stays at 3.3 GiB.
+
 * Workload definition (fixed)
 
 Run the release build of =rsx= from =benchmarks/data/medium=.

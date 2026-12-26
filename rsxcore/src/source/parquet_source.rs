@@ -15,6 +15,8 @@ use std::path::PathBuf;
 use arrow::record_batch::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
+#[cfg(feature = "parallel")]
+use crate::bitset::BitsetRow;
 use crate::io::table_io::TableHeader;
 use crate::marker::Marker;
 
@@ -149,6 +151,31 @@ impl MarkerStream for ParquetMarkerSource {
         let arrow = ArrowMarkerSource::from_batches(batches, None, self.min_depth)
             .map_err(map_arrow_err)?;
         arrow.par_fold_reduce(init, fold, reduce)
+    }
+
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_collect<T, F>(&self, filter_map: F) -> io::Result<Vec<T>>
+    where
+        T: Send,
+        F: Fn(&Marker) -> Option<T> + Send + Sync,
+    {
+        let batches = self.open_batches()?;
+        let arrow = ArrowMarkerSource::from_batches(batches, None, self.min_depth)
+            .map_err(map_arrow_err)?;
+        arrow.par_filter_map_collect(filter_map)
+    }
+
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_presence<K, T, P, M>(&self, pred: P, materialize: M) -> io::Result<Vec<T>>
+    where
+        T: Send,
+        P: Fn(&BitsetRow, u32) -> Option<K> + Send + Sync,
+        M: Fn(K, &Marker) -> T + Send + Sync,
+    {
+        let batches = self.open_batches()?;
+        let arrow = ArrowMarkerSource::from_batches(batches, None, self.min_depth)
+            .map_err(map_arrow_err)?;
+        arrow.par_filter_map_presence(pred, materialize)
     }
 }
 

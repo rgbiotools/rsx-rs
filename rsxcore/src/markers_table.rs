@@ -10,10 +10,12 @@
 //! - Bitset presence tracking via popcount
 //! - Optional parallel chunk processing behind the `parallel` feature
 
+use crate::bitset::BitsetRow;
 use crate::marker::Marker;
 use crate::popmap::Popmap;
 
 use memmap2::Mmap;
+use std::ops::ControlFlow;
 use std::path::Path;
 
 #[cfg(feature = "parallel")]
@@ -175,7 +177,7 @@ impl MarkersTableStream {
         }
         #[cfg(feature = "parallel")]
         if should_use_parallel(data.len()) {
-            let chunks = self.make_line_aligned_chunks(data, 1 << 20);
+            let chunks = line_aligned_chunks(data, 1 << 20);
             let n: u64 = chunks
                 .par_iter()
                 .map(|chunk| self.count_present_slice(chunk))
@@ -199,7 +201,7 @@ impl MarkersTableStream {
             let Some((_, tab2)) = find_first_two_tabs(line) else {
                 return;
             };
-            if any_depth_field_present(line, tab2, n_individuals, min_depth) {
+            if any_carrier(&line[tab2 + 1..], n_individuals, min_depth) {
                 n += 1;
             }
         });
@@ -240,33 +242,7 @@ impl MarkersTableStream {
         self.for_each(|m| f(m))
     }
 
-    /// Fast path: `min_depth == 1` and depths are not stored.
-    ///
-    /// Presence is exactly `fast_parse_u16(field) >= 1`. `"0"`, `"00"`, and an
-    /// empty field are absent; a non-digit field is absent too. `min_depth == 0`
-    /// cannot use this path, because a literal zero is present at that threshold.
-    #[inline]
-    fn for_each_fast_d1<F>(&self, data: &[u8], f: &mut F)
-    where
-        F: FnMut(&Marker),
-    {
-        let n_ind = self.n_individuals as usize;
-        let mut marker = Marker::new_presence_only(self.n_individuals);
-
-        for_each_line(data, |line| {
-            let (_, tab2) = match find_first_two_tabs(line) {
-                Some(t) => t,
-                None => return,
-            };
-
-            marker.n_individuals = scan_presence_d1(&line[tab2 + 1..], n_ind, &mut marker.presence);
-            f(&marker);
-            marker.presence.clear();
-            marker.n_individuals = 0;
-        });
-    }
-
-    /// Medium path: skip id+seq, parse depths for min_depth > 1 (or when storing depths).
+    /// Path without id and sequence.
     #[inline]
     fn for_each_skip_seq<F>(&self, data: &[u8], f: &mut F)
     where
@@ -296,7 +272,7 @@ impl MarkersTableStream {
                     &mut marker.presence,
                 )
             } else {
-                scan_presence_min_depth(&line[tab2 + 1..], n_ind, min_depth, &mut marker.presence)
+                scan_presence(&line[tab2 + 1..], n_ind, min_depth, &mut marker.presence)
             };
 
             f(&marker);
@@ -345,7 +321,7 @@ impl MarkersTableStream {
                     &mut marker.presence,
                 )
             } else {
-                scan_presence_min_depth(&line[tab2 + 1..], n_ind, min_depth, &mut marker.presence)
+                scan_presence(&line[tab2 + 1..], n_ind, min_depth, &mut marker.presence)
             };
 
             f(&marker);
@@ -368,7 +344,7 @@ impl MarkersTableStream {
     ) -> std::io::Result<Vec<T>>
     where
         T: Send,
-        P: Fn(&crate::bitset::BitsetRow, u32) -> Option<K> + Send + Sync,
+        P: Fn(&BitsetRow, u32) -> Option<K> + Send + Sync,
         M: Fn(K, &Marker) -> T + Send + Sync,
     {
         let data = &self.mmap[self.data_start..];
@@ -382,7 +358,7 @@ impl MarkersTableStream {
             return Ok(out);
         }
 
-        let chunks = self.make_line_aligned_chunks(data, 1 << 20);
+        let chunks = line_aligned_chunks(data, 1 << 20);
         let chunked: Vec<Vec<T>> = chunks
             .into_par_iter()
             .map(|chunk| {
@@ -408,7 +384,7 @@ impl MarkersTableStream {
         materialize: &M,
         out: &mut Vec<T>,
     ) where
-        P: Fn(&crate::bitset::BitsetRow, u32) -> Option<K>,
+        P: Fn(&BitsetRow, u32) -> Option<K>,
         M: Fn(K, &Marker) -> T,
     {
         let min_depth = self.config.min_depth;
@@ -428,11 +404,8 @@ impl MarkersTableStream {
             };
 
             let depth_bytes = &line[tab2 + 1..];
-            marker.n_individuals = if min_depth == 1 {
-                scan_presence_d1(depth_bytes, n_ind, &mut marker.presence)
-            } else {
-                scan_presence_min_depth(depth_bytes, n_ind, min_depth, &mut marker.presence)
-            };
+            marker.n_individuals =
+                scan_presence(depth_bytes, n_ind, min_depth, &mut marker.presence);
 
             if let Some(key) = pred(&marker.presence, marker.n_individuals) {
                 if store_seq {
@@ -469,38 +442,13 @@ impl MarkersTableStream {
         Ok(self.collect()?.into_iter())
     }
 
-    /// Returns line-aligned chunks of the data for parallel processing.
-    /// Target chunk size ~1 MiB for good granularity on large tables.
-    #[cfg(feature = "parallel")]
-    fn make_line_aligned_chunks<'a>(&self, data: &'a [u8], target: usize) -> Vec<&'a [u8]> {
-        let mut chunks = Vec::new();
-        let mut start = 0usize;
-        while start < data.len() {
-            let mut end = (start + target).min(data.len());
-            if end < data.len() {
-                if let Some(rel) = memchr::memchr(b'\n', &data[end..]) {
-                    end = end + rel + 1;
-                } else {
-                    end = data.len();
-                }
-            }
-            if end > start {
-                chunks.push(&data[start..end]);
-            }
-            start = end;
-        }
-        chunks
-    }
-
     /// Parallel for_each when the "parallel" feature is enabled.
     /// Splits the mmap into ~1 MiB line-aligned chunks and processes them
     /// concurrently with rayon. The closure must be `Send + Sync`.
     ///
-    /// Use this for strong scaling on large marker tables (100k+ rows) on
-    /// multi-core machines for commands like distrib, signif (non-FDR), freq, depth.
-    ///
-    /// For FDR in signif, the caller must use a thread-safe collector (e.g. DashMap
-    /// or crossbeam channel + final sort by original order).
+    /// The order of the calls is not specified and the closure has no state of its
+    /// own. To add up counts take [`Self::par_fold_reduce`]. To keep rows in table
+    /// order take [`Self::par_filter_map_presence`] or [`Self::par_filter_map_collect`].
     #[cfg(feature = "parallel")]
     pub fn par_for_each<F>(&self, f: F) -> std::io::Result<()>
     where
@@ -516,7 +464,7 @@ impl MarkersTableStream {
         }
 
         let target_chunk = 1 << 20;
-        let chunks = self.make_line_aligned_chunks(data, target_chunk);
+        let chunks = line_aligned_chunks(data, target_chunk);
 
         chunks
             .into_par_iter()
@@ -549,7 +497,7 @@ impl MarkersTableStream {
         }
 
         let target_chunk = 1 << 20;
-        let chunks = self.make_line_aligned_chunks(data, target_chunk);
+        let chunks = line_aligned_chunks(data, target_chunk);
         let chunked: Vec<std::io::Result<Vec<T>>> = chunks
             .into_par_iter()
             .map(|chunk| {
@@ -577,9 +525,7 @@ impl MarkersTableStream {
     where
         F: FnMut(&Marker),
     {
-        if !self.config.store_sequence && !self.config.store_depths && self.config.min_depth == 1 {
-            self.for_each_fast_d1(slice, &mut visit);
-        } else if !self.config.store_sequence {
+        if !self.config.store_sequence {
             self.for_each_skip_seq(slice, &mut visit);
         } else {
             self.for_each_full(slice, &mut visit);
@@ -633,7 +579,7 @@ impl MarkersTableStream {
         }
 
         let target_chunk = 1 << 20;
-        let chunks = self.make_line_aligned_chunks(data, target_chunk);
+        let chunks = line_aligned_chunks(data, target_chunk);
 
         let result = chunks
             .into_par_iter()
@@ -652,175 +598,143 @@ impl MarkersTableStream {
     }
 }
 
-/// Single-pass direct byte scanner for `min_depth == 1` presence bits.
+/// Cut `data` after newlines into pieces of about `target` bytes.
 ///
-/// Fast-paths `"0\t"` (the 75-95% common case in RAD-seq tables) without
-/// per-field `memchr` setup overhead, while matching `fast_parse_u16(field) >= 1`
-/// identically on every valid, multi-digit, empty, and non-digit field.
-#[inline]
-fn scan_presence_d1(bytes: &[u8], n_ind: usize, presence: &mut crate::bitset::BitsetRow) -> u32 {
-    let len = bytes.len();
+/// The pieces follow each other without a gap, and a row is never split. A row
+/// that crosses the target ends its piece, so a piece can be longer than
+/// `target`. Pieces of 1 MiB share the work well on large tables.
+#[cfg(feature = "parallel")]
+fn line_aligned_chunks(data: &[u8], target: usize) -> Vec<&[u8]> {
+    let mut chunks = Vec::with_capacity(data.len() / target.max(1) + 1);
+    let mut start = 0usize;
+    while start < data.len() {
+        let mut end = start.saturating_add(target).min(data.len());
+        if end < data.len() {
+            end = memchr::memchr(b'\n', &data[end..]).map_or(data.len(), |rel| end + rel + 1);
+        }
+        chunks.push(&data[start..end]);
+        start = end;
+    }
+    chunks
+}
+
+/// Four absent individuals as they stand in the file.
+const ABSENT: u64 = u64::from_le_bytes(*b"0\t0\t0\t0\t");
+
+/// Move `pos` over columns that hold a single `0`, and return how many there are.
+///
+/// `pos` is at the start of a field. Eight bytes are compared at once. As long as they
+/// are equal the step is fixed, so the processor can read ahead of the comparison. The
+/// first byte that differs shows how many whole columns are left. The last few bytes of
+/// a row are left to the caller.
+#[inline(always)]
+fn skip_absent(bytes: &[u8], pos: &mut usize) -> usize {
+    let start = *pos;
+    while let Some(word) = bytes[*pos..].first_chunk::<8>() {
+        let differs = u64::from_le_bytes(*word) ^ ABSENT;
+        if differs != 0 {
+            *pos += 2 * (differs.trailing_zeros() / 16) as usize;
+            break;
+        }
+        *pos += 8;
+    }
+    (*pos - start) / 2
+}
+
+/// Call `visit` with column and depth of each individual above depth 0, from left
+/// to right, until it breaks.
+///
+/// Most columns of a RAD table are `0`, so runs of them are skipped eight bytes at a
+/// time. The depth of every other field is what `fast_parse_u16` gives. Columns after
+/// `n_ind` are not read.
+#[inline(always)]
+fn visit_carriers<F>(bytes: &[u8], n_ind: usize, mut visit: F)
+where
+    F: FnMut(usize, u16) -> ControlFlow<()>,
+{
     let mut pos = 0usize;
     let mut col = 0usize;
-    let mut count = 0u32;
-
-    while pos < len && col < n_ind {
-        let b = bytes[pos];
-        if b == b'0' {
-            let next = pos + 1;
-            if next == len {
-                break;
-            }
-            if bytes[next] == b'\t' {
-                pos = next + 1;
-                col += 1;
-                continue;
+    while pos < bytes.len() {
+        if bytes[pos] == b'0' {
+            col += skip_absent(bytes, &mut pos);
+            if pos >= bytes.len() {
+                return;
             }
         }
-        // General field: scan to next '\t' or end of line.
-        let mut nonzero = false;
-        let mut valid = true;
-        let start = pos;
-        while pos < len {
-            let ch = bytes[pos];
-            if ch == b'\t' {
-                pos += 1;
-                break;
-            }
-            if ch.is_ascii_digit() {
-                if ch != b'0' {
-                    nonzero = true;
-                }
-            } else {
-                valid = false;
-            }
-            pos += 1;
+        if col >= n_ind {
+            return;
         }
-        if valid && nonzero && pos > start {
-            presence.set(col);
-            count += 1;
+        let depth = parse_depth_inline(bytes, &mut pos);
+        if depth > 0 && visit(col, depth).is_break() {
+            return;
         }
         col += 1;
     }
-    count
 }
 
-/// Single-pass direct byte scanner for presence bits at arbitrary `min_depth`.
-#[inline]
-fn scan_presence_min_depth(
-    bytes: &[u8],
-    n_ind: usize,
-    min_depth: u16,
-    presence: &mut crate::bitset::BitsetRow,
-) -> u32 {
-    let len = bytes.len();
-    let mut pos = 0usize;
-    let mut col = 0usize;
-    let mut count = 0u32;
+/// Mark every column that the row has. At a threshold of 0 each field counts,
+/// whatever it holds, and only columns missing at the end of a short row do not.
+#[cold]
+fn mark_all_columns(bytes: &[u8], n_ind: usize, presence: &mut BitsetRow) -> u32 {
+    let fields = memchr::memchr_iter(b'\t', bytes).count() + 1;
+    let columns = fields.min(n_ind);
+    for col in 0..columns {
+        presence.set(col);
+    }
+    columns as u32
+}
 
-    while pos < len && col < n_ind {
-        // Fast path for literal "0\t" when min_depth > 0.
-        if min_depth > 0 && bytes[pos] == b'0' {
-            let next = pos + 1;
-            if next == len {
-                break;
-            }
-            if bytes[next] == b'\t' {
-                pos = next + 1;
-                col += 1;
-                continue;
-            }
-        }
-        let depth = parse_depth_inline(bytes, &mut pos);
+/// Set the bit of each individual at or above `min_depth` and return their number.
+#[inline(always)]
+fn scan_presence(bytes: &[u8], n_ind: usize, min_depth: u16, presence: &mut BitsetRow) -> u32 {
+    if min_depth == 0 {
+        return mark_all_columns(bytes, n_ind, presence);
+    }
+    let mut count = 0u32;
+    visit_carriers(bytes, n_ind, |col, depth| {
         if depth >= min_depth {
             presence.set(col);
             count += 1;
         }
-        col += 1;
-    }
+        ControlFlow::Continue(())
+    });
     count
 }
 
-/// Single-pass direct byte scanner storing `u16` depths and presence bits.
-/// Only zeroes tail slots `[col..n_ind]` if a row is shorter than `n_ind`.
-#[inline]
+/// [`scan_presence`] that also stores the depths. Columns that the row lacks get 0.
+#[inline(always)]
 fn scan_depths_and_presence(
     bytes: &[u8],
     n_ind: usize,
     min_depth: u16,
     depths: &mut [u16],
-    presence: &mut crate::bitset::BitsetRow,
+    presence: &mut BitsetRow,
 ) -> u32 {
-    let len = bytes.len();
-    let mut pos = 0usize;
-    let mut col = 0usize;
+    if min_depth == 0 {
+        scan_depths_only(bytes, n_ind, depths);
+        return mark_all_columns(bytes, n_ind, presence);
+    }
+    depths[..n_ind].fill(0);
     let mut count = 0u32;
-
-    while pos < len && col < n_ind {
-        if bytes[pos] == b'0' {
-            let next = pos + 1;
-            if next == len {
-                depths[col] = 0;
-                if min_depth == 0 {
-                    presence.set(col);
-                    count += 1;
-                }
-                col += 1;
-                break;
-            }
-            if bytes[next] == b'\t' {
-                depths[col] = 0;
-                if min_depth == 0 {
-                    presence.set(col);
-                    count += 1;
-                }
-                pos = next + 1;
-                col += 1;
-                continue;
-            }
-        }
-        let depth = parse_depth_inline(bytes, &mut pos);
+    visit_carriers(bytes, n_ind, |col, depth| {
         depths[col] = depth;
         if depth >= min_depth {
             presence.set(col);
             count += 1;
         }
-        col += 1;
-    }
-    if col < n_ind {
-        depths[col..n_ind].fill(0);
-    }
+        ControlFlow::Continue(())
+    });
     count
 }
 
-/// Single-pass direct byte scanner storing only `u16` depths (for lazy materialization).
-#[cfg(feature = "parallel")]
-#[inline]
+/// Store the depths of a row whose presence is known already.
+#[inline(always)]
 fn scan_depths_only(bytes: &[u8], n_ind: usize, depths: &mut [u16]) {
-    let len = bytes.len();
-    let mut pos = 0usize;
-    let mut col = 0usize;
-    while pos < len && col < n_ind {
-        if bytes[pos] == b'0' {
-            let next = pos + 1;
-            if next == len {
-                depths[col] = 0;
-                col += 1;
-                break;
-            }
-            if bytes[next] == b'\t' {
-                depths[col] = 0;
-                pos = next + 1;
-                col += 1;
-                continue;
-            }
-        }
-        depths[col] = parse_depth_inline(bytes, &mut pos);
-        col += 1;
-    }
-    if col < n_ind {
-        depths[col..n_ind].fill(0);
-    }
+    depths[..n_ind].fill(0);
+    visit_carriers(bytes, n_ind, |col, depth| {
+        depths[col] = depth;
+        ControlFlow::Continue(())
+    });
 }
 
 /// Parse one tab-delimited `u16` depth field starting at `*pos`, advancing `*pos`
@@ -860,76 +774,21 @@ fn parse_depth_inline(bytes: &[u8], pos: &mut usize) -> u16 {
     }
 }
 
-/// Return true as soon as any individual column in `[0, n_individuals)` meets `min_depth`.
-#[inline]
-fn any_depth_field_present(line: &[u8], tab2: usize, n_individuals: usize, min_depth: u16) -> bool {
-    let depth_start = tab2 + 1;
-    if depth_start >= line.len() {
-        return false;
+/// Whether an individual reaches `min_depth`. Stops at the first one that does.
+#[inline(always)]
+fn any_carrier(bytes: &[u8], n_ind: usize, min_depth: u16) -> bool {
+    if min_depth == 0 {
+        return n_ind > 0;
     }
-
-    let bytes = &line[depth_start..];
-    let len = bytes.len();
-    let mut pos = 0usize;
-    let mut col = 0usize;
-
-    if min_depth == 1 {
-        while pos < len && col < n_individuals {
-            if bytes[pos] == b'0' {
-                let next = pos + 1;
-                if next == len {
-                    return false;
-                }
-                if bytes[next] == b'\t' {
-                    pos = next + 1;
-                    col += 1;
-                    continue;
-                }
-            }
-            let start = pos;
-            let mut nonzero = false;
-            let mut valid = true;
-            while pos < len {
-                let ch = bytes[pos];
-                if ch == b'\t' {
-                    pos += 1;
-                    break;
-                }
-                if ch.is_ascii_digit() {
-                    if ch != b'0' {
-                        nonzero = true;
-                    }
-                } else {
-                    valid = false;
-                }
-                pos += 1;
-            }
-            if valid && nonzero && pos > start {
-                return true;
-            }
-            col += 1;
+    let mut found = false;
+    visit_carriers(bytes, n_ind, |_, depth| {
+        if depth >= min_depth {
+            found = true;
+            return ControlFlow::Break(());
         }
-        return false;
-    }
-
-    while pos < len && col < n_individuals {
-        if min_depth > 0 && bytes[pos] == b'0' {
-            let next = pos + 1;
-            if next == len {
-                return false;
-            }
-            if bytes[next] == b'\t' {
-                pos = next + 1;
-                col += 1;
-                continue;
-            }
-        }
-        if parse_depth_inline(bytes, &mut pos) >= min_depth {
-            return true;
-        }
-        col += 1;
-    }
-    false
+        ControlFlow::Continue(())
+    });
+    found
 }
 
 /// Iterate over lines using `memchr_iter(b'\n')`.
@@ -973,6 +832,8 @@ fn find_first_two_tabs(line: &[u8]) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::io::table_io::fast_parse_u16;
+    use proptest::prelude::*;
 
     #[test]
     fn tested_before_reads_the_comment_of_signif_and_subset_only() {
@@ -1010,6 +871,154 @@ mod tests {
             let stream = MarkersTableStream::open(&path, None, ParserConfig::default()).unwrap();
             assert_eq!(stream.n_tests(3), expected, "{comment}");
             assert_eq!(stream.count_markers().unwrap(), 1, "{comment}");
+        }
+    }
+
+    /// The plain reading of the depth columns: split at tabs, parse each field,
+    /// compare. A column that the row does not have is absent with depth 0.
+    fn plain_columns(bytes: &[u8], n_ind: usize, min_depth: u16) -> (Vec<u16>, Vec<bool>) {
+        let mut depths = vec![0_u16; n_ind];
+        let mut present = vec![false; n_ind];
+        let fields = bytes.split(|&byte| byte == b'\t').take(n_ind);
+        for (col, field) in fields.enumerate() {
+            depths[col] = fast_parse_u16(field);
+            present[col] = depths[col] >= min_depth;
+        }
+        (depths, present)
+    }
+
+    fn bits(row: &BitsetRow, n_ind: usize) -> Vec<bool> {
+        (0..n_ind).map(|col| row.is_set(col)).collect()
+    }
+
+    /// Compare every scanner with the plain reading of the same bytes.
+    fn check_scanners(bytes: &[u8], n_ind: usize, min_depth: u16) -> Result<(), TestCaseError> {
+        let (depths, present) = plain_columns(bytes, n_ind, min_depth);
+        let count = present.iter().filter(|&&p| p).count() as u32;
+
+        let mut row = BitsetRow::new(n_ind as u16);
+        let n = scan_presence(bytes, n_ind, min_depth, &mut row);
+        prop_assert_eq!(n, count, "scan_presence count");
+        prop_assert_eq!(bits(&row, n_ind), present.clone(), "scan_presence bits");
+        prop_assert_eq!(row.count_total(), count, "scan_presence extra bits");
+        row.clear();
+
+        // Values of an earlier row must not survive in the reused buffer.
+        let mut found = vec![4_242_u16; n_ind];
+        let n = scan_depths_and_presence(bytes, n_ind, min_depth, &mut found, &mut row);
+        prop_assert_eq!(n, count, "scan_depths_and_presence count");
+        prop_assert_eq!(&found, &depths, "scan_depths_and_presence depths");
+        prop_assert_eq!(bits(&row, n_ind), present, "scan_depths_and_presence bits");
+        prop_assert_eq!(
+            row.count_total(),
+            count,
+            "scan_depths_and_presence extra bits"
+        );
+
+        let mut found = vec![4_242_u16; n_ind];
+        scan_depths_only(bytes, n_ind, &mut found);
+        prop_assert_eq!(&found, &depths, "scan_depths_only depths");
+
+        prop_assert_eq!(
+            any_carrier(bytes, n_ind, min_depth),
+            count > 0,
+            "any_carrier"
+        );
+        Ok(())
+    }
+
+    /// One depth field. `zeros` sets how often it is a single `0`.
+    fn field(zeros: u32) -> impl Strategy<Value = String> {
+        prop_oneof![
+            zeros => Just("0".to_string()),
+            2 => Just(String::new()),
+            2 => "0{2,6}",
+            2 => "0{1,3}[1-9][0-9]{0,3}",
+            6 => "[1-9][0-9]{0,2}",
+            2 => "[0-9]{4,12}",
+            1 => prop::sample::select(vec!["65534", "65535", "65536", "655349", "4294967296"])
+                .prop_map(str::to_string),
+            2 => "[0-9]{0,3}[/:a.+ -][0-9]{0,3}",
+            1 => "[^\t\r\n]{1,4}",
+        ]
+    }
+
+    fn min_depths() -> impl Strategy<Value = u16> {
+        prop::sample::select(vec![0_u16, 1, 2, 5, 10, 11, 100, 1_000, u16::MAX])
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1_024))]
+
+        /// Rows with every kind of field, shorter and longer than the header.
+        #[test]
+        fn scanners_match_the_plain_parser_on_mixed_rows(
+            fields in prop::collection::vec(field(12), 0..=80),
+            n_ind in 0_usize..=80,
+            min_depth in min_depths(),
+        ) {
+            check_scanners(fields.join("\t").as_bytes(), n_ind, min_depth)?;
+        }
+
+        /// Rows as a RAD table has them, with long runs of zeros.
+        #[test]
+        fn scanners_match_the_plain_parser_on_sparse_rows(
+            fields in prop::collection::vec(field(400), 0..=200),
+            n_ind in 0_usize..=200,
+            min_depth in min_depths(),
+        ) {
+            check_scanners(fields.join("\t").as_bytes(), n_ind, min_depth)?;
+        }
+
+        /// Digits, tabs and neighbours of the digits in any order.
+        #[test]
+        fn scanners_match_the_plain_parser_on_raw_bytes(
+            bytes in "[0019\t\t/:]{0,90}",
+            n_ind in 0_usize..=70,
+            min_depth in min_depths(),
+        ) {
+            check_scanners(bytes.as_bytes(), n_ind, min_depth)?;
+        }
+
+        /// The pieces join to the input, end after a newline and are not larger than needed.
+        #[cfg(feature = "parallel")]
+        #[test]
+        fn chunks_cover_the_table_and_never_split_a_row(
+            rows in prop::collection::vec("[0-9\t]{0,20}\r?\n", 0..=40),
+            last in "[0-9\t]{0,20}",
+            target in 0_usize..=120,
+        ) {
+            let table = rows.concat() + &last;
+            let chunks = line_aligned_chunks(table.as_bytes(), target);
+            prop_assert_eq!(chunks.concat(), table.as_bytes());
+            for (index, chunk) in chunks.iter().enumerate() {
+                prop_assert!(!chunk.is_empty());
+                if index + 1 < chunks.len() {
+                    prop_assert_eq!(chunk.last(), Some(&b'\n'));
+                }
+                let before_last_row = chunk[..chunk.len() - 1]
+                    .iter()
+                    .rposition(|&byte| byte == b'\n')
+                    .map_or(0, |at| at + 1);
+                prop_assert!(before_last_row <= target);
+            }
+        }
+    }
+
+    /// A row that ends with each short field, at every number of zeros before it.
+    #[test]
+    fn scanners_match_the_plain_parser_at_every_offset() {
+        for zeros in 0..=70 {
+            for last in ["", "0", "00", "1", "9", "10", "0\t", "3\t", "x", "0x"] {
+                let bytes = format!("{}{last}", "0\t".repeat(zeros));
+                for n_ind in [zeros, zeros + 1, zeros + 2] {
+                    for min_depth in [0, 1, 2, 10] {
+                        check_scanners(bytes.as_bytes(), n_ind, min_depth).unwrap_or_else(|e| {
+                            panic!("{bytes:?}, {n_ind} columns, depth {min_depth}: {e}")
+                        });
+                    }
+                }
+            }
         }
     }
 }
