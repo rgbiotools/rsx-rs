@@ -551,6 +551,14 @@ Only markers shown by at least one member of the two groups can be fitted.
 Rows removed by filtering or screening count with \(p=1\). Their depths cannot
 inform the exposure model, so use the full table to learn library effects.
 
+=n_eligible= counts rows that meet the depth and sample requirements, before
+the screen compares the groups. =n_fitted= counts rows that pass the screen.
+These fits take most of the time. Changing the labels can therefore change the
+run time on the same table. The command reports progress every 50,000 fits.
+With a small group, the chi-squared approximation for the likelihood ratio
+can give too many small p-values. The command flags groups below 20 as a
+precaution. Check the result in independent libraries at any sample size.
+
 Individuals of the table that are in neither group take part too, with \(g = 0\)
 and a frequency of carriage of their own. They add nothing to the difference
 between the groups, but they show what a library does to a marker. So leave
@@ -565,13 +573,18 @@ can give false hits:
 - A library with additional tags that the others do not have.
 - A group with a family in it, whose private alleles then go with the group.
 
-Two numbers in the first line of the result tell about them, and the command warns when
-one is high. =axes_explain= is the share of the difference between the groups that the
-axes explain, an adjusted \(R^2\). Above 0.8 the library nearly tells the group, and only
-individuals of neither group from the same libraries can tell a lost marker from a
-missing one. =excess= is the number of markers with a p-value below 0.001 that are no
-hits, over the number that chance gives. Above 6, hits need a check of where they lie in
-a genome.
+The first line reports how much the exposure axes explain of the difference
+between groups (=axes_explain=, an adjusted \(R^2\)). Above 0.8 the library
+can nearly tell the group. A biological difference can give the same pattern.
+Check the positions of hits and compare the result with =--max-axes 0=.
+
+=n_rare= counts markers with \(p < 0.001\) that miss the Bonferroni cutoff.
+=excess= divides that count by 0.001 times =n_tested=. =excess_eligible=
+uses =n_eligible= in the denominator to show what a large number of singletons
+can hide. The command warns at a ratio above six with at least ten such
+markers. Both ratios are descriptive. With 50 tests or fewer at the default
+threshold, every rare marker passes Bonferroni. A zero then tells us nothing
+about the families or libraries.
 
 The parts of this model are known. Barnes et al. (2008) test association with a copy
 number that is not observed, and show that errors which differ between the groups give

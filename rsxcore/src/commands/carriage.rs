@@ -81,8 +81,8 @@ const GUESSES: [f64; 2] = [2.0, 0.0];
 const ENTANGLED: f64 = 0.8;
 /// A p-value below this is rare enough that few markers of a table have it by chance.
 const RARE: f64 = 1e-3;
-/// When markers that are no hits have a rare p-value this many times as often as by chance, the
-/// groups differ in more than one trait, and the command says so.
+/// Warn when enough rare p-values remain after Bonferroni hits are set aside.
+/// Either library structure or genuine differences can cause an excess.
 const MANY_RARE: f64 = 6.0;
 /// Fewer markers than this say nothing about how often a rare p-value occurs.
 const LEAST_RARE: u64 = 10;
@@ -1222,6 +1222,13 @@ pub fn run_with_source<S: MarkerStream>(
         return Err("carriage: no stratum contains both groups with reads".into());
     }
 
+    if totals.iter().any(|&n| n < 20) {
+        eprintln!(
+            "warning: carriage: group sizes {} and {}. With fewer than 20 individuals in a group the chi-squared approximation can give too many small p-values. Check hits with independent samples",
+            totals[0], totals[1]
+        );
+    }
+
     let explained = design.explained_by_axes();
     if explained > ENTANGLED {
         eprintln!(
@@ -1233,6 +1240,8 @@ pub fn run_with_source<S: MarkerStream>(
     }
 
     let visible = AtomicU64::new(0);
+    let eligible = AtomicU64::new(0);
+    let fitted = AtomicU64::new(0);
     let evaluate = |marker: &crate::marker::Marker| -> Option<Association> {
         // Match the first pass of signif, including rows shown only by a third group.
         if marker.n_individuals == 0 {
@@ -1244,16 +1253,23 @@ pub fn run_with_source<S: MarkerStream>(
         if !own.clone().any(|d| d >= params.min_depth) {
             return None;
         }
-        if params.screen < 1.0
-            && (own.clone().filter(|&d| d > 0).count() < LEAST_CARRIERS
-                || design.screen(depths, params.min_depth) >= params.screen)
-        {
+        if params.screen < 1.0 && own.clone().filter(|&d| d > 0).take(LEAST_CARRIERS).count() < LEAST_CARRIERS {
+            return None;
+        }
+        // Count before the contrast screen. The fit count depends on the
+        // labels, even when depth and sample membership stay fixed.
+        eligible.fetch_add(1, Ordering::Relaxed);
+        if params.screen < 1.0 && design.screen(depths, params.min_depth) >= params.screen {
             return None;
         }
         let columns = design.columns.iter();
         let depth: Vec<f64> = columns.map(|&column| f64::from(depths[column])).collect();
         let limit = (!params.emit_all).then_some(params.threshold);
         let (p, parts) = design.select(&depth, &exposure, limit);
+        let done = fitted.fetch_add(1, Ordering::Relaxed) + 1;
+        if done.is_multiple_of(50_000) {
+            eprintln!("carriage: {done} markers fitted, {} visible so far", visible.load(Ordering::Relaxed));
+        }
         let row = parts.map(|parts| {
             let mut fit = design.combine(&parts);
             let mut shows = [0; 2];
@@ -1288,6 +1304,7 @@ pub fn run_with_source<S: MarkerStream>(
         rows
     };
     let visible = visible.into_inner();
+    let eligible = eligible.into_inner();
     let tested = source.n_tests(visible);
 
     // Markers that were not fitted count as tested, with a p-value of one.
@@ -1296,17 +1313,23 @@ pub fn run_with_source<S: MarkerStream>(
     let q_values = stats::benjamini_hochberg_weighted(&p_values);
 
     let (rare, excess) = excess_of_rare(&p_values, tested, params.threshold);
-    if rare >= LEAST_RARE && excess > MANY_RARE {
+    // The original test count belongs in both corrections. For a diagnostic
+    // also use the rows that have enough reads to enter the screen.
+    let excess_eligible = rare as f64 / (RARE * eligible.max(1) as f64);
+    if tested as f64 * RARE <= params.threshold || eligible == 0 {
         eprintln!(
-            "warning: carriage: {rare} markers that are no hits have a p-value below {RARE}, {excess:.0} times as many as by chance. {} and {} differ in more than one trait, such as the library or the family, and hits can come from that. Check where they lie in a genome",
-            groups.group1, groups.group2
+            "warning: carriage: no rare non-hit can be counted with {tested} tests, {eligible} eligible markers and this threshold. A zero excess is uninformative"
+        );
+    } else if rare >= LEAST_RARE && excess_eligible > MANY_RARE {
+        eprintln!(
+            "warning: carriage: {rare} markers below p = {RARE} miss the Bonferroni cutoff. This is {excess_eligible:.1} times the baseline among {eligible} eligible markers ({excess:.1} across all tests). Check families, libraries and genomic positions"
         );
     }
 
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
     writeln!(
         output,
-        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};axes_explain:{:.2};excess:{:.2};group1:{};group2:{};n_group1:{};n_group2:{};n_others:{};n_tested:{};n_fitted:{};n_visible:{visible};n_markers:{tested}",
+        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};axes_explain:{:.2};excess:{:.2};group1:{};group2:{};n_group1:{};n_group2:{};n_others:{};n_tested:{};n_fitted:{};n_visible:{visible};n_eligible:{eligible};n_rare:{rare};excess_eligible:{excess_eligible:.2};n_markers:{tested}",
         params.min_depth,
         design.n_compared_strata,
         Cg(params.threshold),
