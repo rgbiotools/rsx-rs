@@ -6,9 +6,9 @@
 //! the beta-binomial probability.
 //!
 //! The number of steps of each function has a bound that does not depend on its arguments,
-//! except in [`is_likelier`], where the caller gives it. The errors in the documentation are
-//! the largest ones against 50-digit values, which `scripts/mpmath/special_functions.py`
-//! calculates and `tests/data/special_functions.tsv` holds.
+//! except in `is_likelier`, where the caller gives it. The reference grid in
+//! `tests/data/special_functions.tsv` comes from `scripts/mpmath/special_functions.py`.
+//! Separate regression cases include large, nearly balanced tables and extreme tails.
 //!
 //! The parts come from the NIST Digital Library of Mathematical Functions (DLMF), from Temme
 //! (1979, doi:10.1137/0510071), Didonato and Morris (1992, Algorithm 708,
@@ -16,7 +16,7 @@
 
 use crate::eft::{Sum2, two_prod_fma};
 use rgsafemath_core::{
-    erfc_certified, exp_certified, fast_two_sum, ln_certified, ln_gamma_certified, ln1p_certified,
+    erfc_certified, erfcx_certified, exp_certified, fast_two_sum, ln_certified, ln_gamma_certified, ln1p_certified,
 };
 use std::f64::consts::TAU;
 
@@ -255,9 +255,8 @@ fn divide(x: (f64, f64), y: (f64, f64)) -> (f64, f64) {
     fast_two_sum(quotient, rest / y.0)
 }
 
-/// Smallest `a` for [`gamma_q_near_mean`]. The coefficients in [`TEMME`] leave a relative
-/// error below 1e-15 there, while at 8 they leave 1e-14.
-const TEMME_FROM: f64 = 12.0;
+/// Below this shape finite sums are short and avoid the truncation error at x = 2a.
+const TEMME_FROM: f64 = 16.0;
 
 /// η/(λ - 1) in powers of η, with η²/2 = λ - 1 - ln λ and the sign of λ - 1.
 const TEMME: [f64; 26] = [
@@ -291,27 +290,53 @@ const TEMME: [f64; 26] = [
 
 /// Regularized upper incomplete gamma function Q(a, x) = Γ(a, x)/Γ(a) for a >= 1.
 ///
-/// - a >= 12 and a/2 <= x <= 2a: Temme's uniform expansion.
+/// - For small whole or half shapes above the lower tail, use a finite recurrence.
+/// - a >= 16 and a/2 <= x <= 2a: Temme's uniform expansion.
 /// - Other x < a + 1: the series of P(a, x), and Q = 1 - P with P <= 0.87.
 /// - Other x: the continued fraction of Q(a, x).
 ///
-/// Away from the mean the ratio of two terms stays below a constant, so a larger `a` needs no
-/// more steps: the series ends after 53 and the fraction after 38 at the latest.
-///
-/// The largest relative error is 2e-13, far out in the tail, where the rounding of x alone
-/// changes Q by as much. It is 2e-14 where Q is above 1e-16.
+/// Away from the mean, the ratio of successive terms stays below a constant.
+/// The reference grid and deep-tail regression cases check the error separately.
 pub(crate) fn gamma_q(a: f64, x: f64) -> f64 {
     debug_assert!(a >= 1.0);
     if x <= 0.0 {
         1.0
     } else if x.is_infinite() {
         0.0
+    } else if a < TEMME_FROM && (2.0 * a).fract() == 0.0 && x >= 0.5 * a {
+        gamma_q_steps(a, x)
     } else if a >= TEMME_FROM && (0.5 * a..=2.0 * a).contains(&x) {
         gamma_q_near_mean(a, x)
     } else if x < a + 1.0 {
         1.0 - gamma_density(a, x) * lower_series(a, x)
     } else {
         gamma_density(a, x) * upper_fraction(a, x)
+    }
+}
+
+/// Q(a+1,x) = Q(a,x) + exp(-x) x^a / Gamma(a+1). Start at Q(1,x)
+/// or Q(1/2,x) and carry the common exponential outside the sum.
+fn gamma_q_steps(a: f64, x: f64) -> f64 {
+    if x > 1024.0 {
+        // Even Q(16,1024) is below the smallest subnormal.
+        return 0.0;
+    }
+    let (mut order, first, mut term) = if a.fract() == 0.0 {
+        (1.0, 1.0, x)
+    } else {
+        (0.5, erfcx_certified(x.sqrt()), 2.0 * (x / std::f64::consts::PI).sqrt())
+    };
+    let mut sum = Sum2::from_value(first);
+    while order < a {
+        sum.add(term);
+        order += 1.0;
+        term *= x / order;
+    }
+    if x < 700.0 {
+        exp_certified(-x) * sum.value()
+    } else {
+        let part = exp_certified(-0.5 * x);
+        (part * sum.value()) * part
     }
 }
 
@@ -380,9 +405,24 @@ fn gamma_q_near_mean(a: f64, x: f64) -> f64 {
         sum = sum * eta + below;
     }
     let s = sum / (1.0 + above / a);
-    let exponent = a * half_square;
-    0.5 * erfc_certified(exponent.sqrt().copysign(m))
-        + exp_certified(-exponent) / (TAU * a).sqrt() * s
+    // Compute x - a - a ln(x/a) with s = (x-a)/(x+a). Carry the
+    // rounding error of s into the leading product in the far tail.
+    let exponent = if m > 0.0 {
+        let gap = x - a;
+        let ratio = divide((gap, 0.0), fast_two_sum(x, a));
+        let square = ratio.0 * ratio.0;
+        let series = ATANH.iter().rev().fold(0.0, |acc, term| acc * square + term);
+        let leading = multiply((gap, 0.0), ratio);
+        leading.0 + (leading.1 - (2.0 * a * ratio.0) * square * series)
+    } else {
+        a * half_square
+    };
+    let correction = s / (TAU * a).sqrt();
+    if m > 0.0 {
+        exp_certified(-exponent) * (0.5 * erfcx_certified(exponent.sqrt()) + correction)
+    } else {
+        0.5 * erfc_certified(-exponent.sqrt()) + exp_certified(-exponent) * correction
+    }
 }
 
 #[cfg(test)]
@@ -431,6 +471,29 @@ mod tests {
             }
         }
         println!("{name}: {} values, error {worst:e} at {at:?}", rows.len());
+    }
+
+    #[test]
+    fn chi_square_extreme_tails_keep_the_exponent() {
+        for (x, df, reference) in [
+            (2_516_571_195.861_131, 2_513_942_718, 7.144_841_621_498_424e-301),
+            (2_190_199.840_196_003, 2_113_438, 2.851_169_282_651_368e-298),
+            (1_053_852.446_228_030_6, 1_000_000, 1.032_207_830_617_468e-306),
+        ] {
+            let q = stats::chi2_sf(x, df);
+            assert!((q / reference - 1.0).abs() <= 2e-13, "{x}, {df}, {q:e}");
+        }
+    }
+
+    #[test]
+    fn chi_square_tail_decreases_across_the_series_boundaries() {
+        for (x1, x2, df) in [
+            (48.0, 48.000_000_000_000_01, 24),
+            (20.999_999_999_999_986, 20.999_999_999_999_993, 19),
+        ] {
+            let [p1, p2] = [x1, x2].map(|x| stats::chi2_sf(x, df));
+            assert!(p1 > p2, "{x1}, {x2}, {df}, {p1:e}, {p2:e}");
+        }
     }
 
     #[test]
