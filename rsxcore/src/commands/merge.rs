@@ -13,13 +13,13 @@
 
 use crate::io::seq_reader::{PackedDnaKey, pack_2bit_key, unpack_2bit_into};
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
 /// Arguments for `merge`.
 pub struct MergeParams {
-    /// Marker depth tables, in the order their individuals are concatenated.
+    /// Marker depth tables. A sample keeps the column of its first occurrence.
     pub input_files: Vec<String>,
     /// Path of the file to write.
     pub output_file_path: String,
@@ -81,7 +81,9 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
 
     // Phase 1: read headers
     let mut all_samples: Vec<String> = Vec::new();
-    let mut file_samples: Vec<Vec<String>> = Vec::new();
+    let mut file_widths = Vec::new();
+    let mut by_name = HashMap::new();
+    let mut sample_columns = Vec::new();
     let mut sample_offsets: Vec<u32> = Vec::new();
 
     for (i, path) in params.input_files.iter().enumerate() {
@@ -120,7 +122,10 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
                 format!("marker table {path} is missing the id and sequence columns").into(),
             );
         }
-        let samples: Vec<String> = parts[2..].iter().map(|s| s.to_string()).collect();
+        let samples = &parts[2..];
+        if samples.is_empty() {
+            return Err(format!("merge: no sample columns in {path}").into());
+        }
 
         eprintln!(
             "  Input {}: {} ({} samples, {} markers)",
@@ -133,11 +138,22 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
             n_markers
         );
 
-        let offset = u32::try_from(all_samples.len())
+        let offset = u32::try_from(sample_columns.len())
             .map_err(|_| format!("merge sample offset exceeds u32::MAX while reading {path}"))?;
         sample_offsets.push(offset);
-        all_samples.extend(samples.clone());
-        file_samples.push(samples);
+        file_widths.push(samples.len());
+        let mut seen = HashSet::with_capacity(samples.len());
+        for &name in samples {
+            if name.trim().is_empty() || !seen.insert(name) {
+                return Err(format!("merge: empty or duplicate sample '{name}' in {path}").into());
+            }
+            // A name can occur at different positions in several libraries.
+            let column = *by_name.entry(name.to_owned()).or_insert_with(|| {
+                all_samples.push(name.to_owned());
+                all_samples.len() - 1
+            });
+            sample_columns.push(column);
+        }
     }
 
     let total_samples = all_samples.len();
@@ -152,7 +168,7 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
     let mut line_buf: Vec<u8> = Vec::with_capacity(4096);
 
     for (i, path) in params.input_files.iter().enumerate() {
-        let n_samples_this = file_samples[i].len();
+        let n_samples_this = file_widths[i];
         let offset = sample_offsets[i];
         eprintln!("  Reading input {}...", i + 1);
 
@@ -173,12 +189,12 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
                     break;
                 }
             }
-            if line.is_empty() || line[0] == b'#' || line.starts_with(b"id\t") {
+            if line.is_empty() || line[0] == b'#' || line.starts_with(b"id\tsequence\t") {
                 continue;
             }
 
             let Some(tab1) = memchr::memchr(b'\t', line) else {
-                continue;
+                return Err(format!("merge: missing sequence and depths in {path}").into());
             };
             let rest = &line[tab1 + 1..];
             let (seq_bytes, depths_bytes) = match memchr::memchr(b'\t', rest) {
@@ -206,6 +222,10 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
                     &depths_bytes[start..end],
                 ));
                 pos = end + 1;
+            }
+
+            if seq_bytes.is_empty() || depths.len() != n_samples_this || pos != dlen + 1 {
+                return Err(format!("merge: expected a sequence and {n_samples_this} depths in {path}").into());
             }
 
             buffer.push(MergeEntry {
@@ -266,13 +286,15 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
     // Phase 3 output: choose TSV or Parquet
     if params.output_parquet {
         eprintln!("  Writing Parquet {}...", params.output_file_path);
-        let row_iter = KWayMergeIter::new(heap, chunk_readers, total_samples);
+        let mut row_iter = KWayMergeIter::new(heap, chunk_readers, total_samples, sample_columns);
         crate::commands::merge_parquet::write_parquet(
             &params.output_file_path,
             &all_samples,
-            row_iter,
+            &mut row_iter,
         )?;
-        let _n_merged = 0u64; // count tracked internally by parquet writer
+        if let Some(error) = row_iter.read_error {
+            return Err(error.into());
+        }
         eprintln!("  Done (Parquet output)");
         return Ok(());
     }
@@ -323,17 +345,7 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
             current_seq = Some(entry.packed_seq);
         }
 
-        let offset = entry.sample_offset as usize;
-        for (j, &d) in entry.depths.iter().enumerate() {
-            let col = offset + j;
-            if col < total_samples {
-                if current_depths[col] == 0 {
-                    current_depths[col] = d;
-                } else {
-                    current_depths[col] = current_depths[col].saturating_add(d);
-                }
-            }
-        }
+        add_depths(&mut current_depths, &sample_columns, entry.sample_offset, &entry.depths)?;
 
         if let Some(next) = chunk_readers[chunk_idx].next_entry()? {
             heap.push(HeapEntry {
@@ -420,11 +432,22 @@ fn write_merged_row(
     writer.write_all(line_scratch)
 }
 
+/// The offset addresses the concatenated input headers, including repeated names.
+fn add_depths(output: &mut [u16], columns: &[usize], offset: u32, depths: &[u16]) -> std::io::Result<()> {
+    let mapping = columns.get(offset as usize..).and_then(|rest| rest.get(..depths.len()))
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid sample offset in merge chunk"))?;
+    for (&column, &depth) in mapping.iter().zip(depths) {
+        output[column] = output[column].saturating_add(depth);
+    }
+    Ok(())
+}
+
 /// Iterator adapter for the k-way merge that yields (id, packed_seq, depths).
 struct KWayMergeIter {
     heap: BinaryHeap<HeapEntry>,
     chunk_readers: Vec<ChunkReader>,
-    total_samples: usize,
+    sample_columns: Vec<usize>,
+    read_error: Option<std::io::Error>,
     current_seq: Option<PackedDnaKey>,
     current_depths: Vec<u16>,
     n_emitted: u64,
@@ -435,11 +458,13 @@ impl KWayMergeIter {
         heap: BinaryHeap<HeapEntry>,
         chunk_readers: Vec<ChunkReader>,
         total_samples: usize,
+        sample_columns: Vec<usize>,
     ) -> Self {
         KWayMergeIter {
             heap,
             chunk_readers,
-            total_samples,
+            sample_columns,
+            read_error: None,
             current_seq: None,
             current_depths: vec![0u16; total_samples],
             n_emitted: 0,
@@ -482,24 +507,17 @@ impl Iterator for KWayMergeIter {
                         self.current_seq = Some(entry.packed_seq);
                     }
 
-                    let offset = entry.sample_offset as usize;
-                    for (j, &d) in entry.depths.iter().enumerate() {
-                        let col = offset + j;
-                        if col < self.total_samples {
-                            if self.current_depths[col] == 0 {
-                                self.current_depths[col] = d;
-                            } else {
-                                self.current_depths[col] =
-                                    self.current_depths[col].saturating_add(d);
-                            }
-                        }
+                    if let Err(error) = add_depths(&mut self.current_depths, &self.sample_columns, entry.sample_offset, &entry.depths) {
+                        self.read_error = Some(error);
+                        return None;
                     }
-
-                    if let Ok(Some(next)) = self.chunk_readers[chunk_idx].next_entry() {
-                        self.heap.push(HeapEntry {
-                            entry: next,
-                            chunk_idx,
-                        });
+                    match self.chunk_readers[chunk_idx].next_entry() {
+                        Ok(Some(entry)) => self.heap.push(HeapEntry { entry, chunk_idx }),
+                        Ok(None) => {}
+                        Err(error) => {
+                            self.read_error = Some(error);
+                            return None;
+                        }
                     }
 
                     if emit.is_some() {

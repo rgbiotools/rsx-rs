@@ -672,11 +672,11 @@ The default maxima leave those bounds open for typical cohorts.")]
         max_individuals: u32,
     },
 
-    /// Merge marker depth tables by sequence, concatenating individuals.
+    /// Merge marker depth tables by sequence and sample name.
     #[command(after_help = "\
-Input tables are marker depth tables. Individuals are appended in the order
-the files are given. Equal sequences have their depths added with saturation
-at 65535. The output is a marker depth table unless --output-parquet is set.
+Each sample has one column, in order of first appearance. Give distinct
+samples distinct names. Depths for the same sequence and sample add up to
+a maximum of 65535. Use --output-parquet to write Parquet instead of TSV.
 Progress messages are written to stderr and are not part of the table.")]
     Merge {
         /// Marker depth tables to merge, in individual-column order
