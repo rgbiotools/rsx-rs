@@ -23,7 +23,12 @@ else:
 
 def blocks(values, names, size=6):
     """Sort by score with a fixed orientation even if a PC changes sign."""
-    if not len(values) or not np.isfinite(values).all() or len(names) != len(values) or size < 2:
+    if (
+        not len(values)
+        or not np.isfinite(values).all()
+        or len(names) != len(values)
+        or size < 2
+    ):
         raise ValueError("invalid scores or block size")
     anchor = max(range(len(values)), key=lambda i: (abs(values[i]), names[i]))
     sign = -1 if values[anchor] < 0 else 1
@@ -71,23 +76,59 @@ def main():
         def record(kind, k, labels, possible, depth):
             pop.write_text("".join(f"{n}\t{g}\n" for n, g in zip(names, labels)))
             rsx(
-                args.rsx, args.threads, "sexcheck", "-t", str(args.table), "-p", str(pop),
-                "-d", str(depth), "-G", "M,F", "-o", str(call)
+                args.rsx,
+                args.threads,
+                "sexcheck",
+                "-t",
+                str(args.table),
+                "-p",
+                str(pop),
+                "-d",
+                str(depth),
+                "-G",
+                "M,F",
+                "-o",
+                str(call),
             )
             settings, _ = read_result(call)
-            row = dict(kind=kind, round=k, depth=depth, possible=possible,
-                       changed=int((labels != groups).sum()), labels="".join(labels))
-            for key in ("sex_system", "depth_check", "fit_g1", "fit_g2", "n_g1_markers", "n_g2_markers", "opposite_depths"):
+            row = dict(
+                kind=kind,
+                round=k,
+                depth=depth,
+                possible=possible,
+                changed=int((labels != groups).sum()),
+                labels="".join(labels),
+            )
+            for key in (
+                "sex_system",
+                "depth_check",
+                "fit_g1",
+                "fit_g2",
+                "n_g1_markers",
+                "n_g2_markers",
+                "opposite_depths",
+            ):
                 row[key] = settings[key]
             rows.append(row)
 
         for depth in depths:
             record("recorded", 0, groups, 1, depth)
         rsx(
-            args.rsx, args.threads, "pca", "-t", str(args.table), "-o", str(root / "pca"),
-            "-d", "2", "-r", "10",
+            args.rsx,
+            args.threads,
+            "pca",
+            "-t",
+            str(args.table),
+            "-o",
+            str(root / "pca"),
+            "-d",
+            "2",
+            "-r",
+            "10",
         )
-        _, scores = read_result(root / "pca" / "sample_scores.tsv", individual=str, PC1=float, PC2=float)
+        _, scores = read_result(
+            root / "pca" / "sample_scores.tsv", individual=str, PC1=float, PC2=float
+        )
         if scores["individual"].tolist() != names:
             raise ValueError("PCA changed the sample order")
         for kind, strata in (
@@ -98,7 +139,9 @@ def main():
             for k, labels, count in permutations(groups, strata):
                 record(kind, k, labels, count, 2)
     with args.output.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, rows[0].keys(), delimiter="\t", lineterminator="\n")
+        writer = csv.DictWriter(
+            handle, rows[0].keys(), delimiter="\t", lineterminator="\n"
+        )
         writer.writeheader()
         writer.writerows(rows)
 
