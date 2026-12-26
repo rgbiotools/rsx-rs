@@ -10,7 +10,7 @@ use crate::smallest_p::Comparison;
 use crate::source::MarkerStream;
 use crate::stats;
 use crate::stats::Cg;
-use crate::test_method::{CorrectionMethod, TestMethod, compute_p};
+use crate::test_method::{CorrectionMethod, TestMethod};
 use std::io::Write;
 use std::path::Path;
 
@@ -128,7 +128,7 @@ pub fn run_with_source<S: MarkerStream>(
                 continue;
             }
             let count = distribution[g as usize * cols + h as usize];
-            let p = compute_p(params.test_method, g, h, total_g1, total_g2);
+            let p = params.correction.probability(params.test_method, g, h, total_g1, total_g2);
             cells.push((g, h, count, p));
         }
     }
