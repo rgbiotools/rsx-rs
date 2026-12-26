@@ -59,7 +59,7 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Stray reads of an individual without the marker, as a share of the reads of a carrier.
+/// Mean share of reads that spill over to a non-carrier.
 const STRAY_SHARE: f64 = 0.004;
 /// Stray reads that do not depend on the depth of the marker.
 const STRAY_FLOOR: f64 = 0.003;
@@ -91,6 +91,38 @@ const LEAST_RARE: u64 = 10;
 const SETTLE_ROUNDS: usize = 12;
 const MAX_ROUNDS: usize = 80;
 const TOLERANCE: f64 = 1e-6;
+
+/// Log probability, score and observed and complete-data information for a
+/// non-carrier. A library can be free of spillover even at very high depth.
+/// Give the clean and exposed states equal weight and preserve the mean.
+/// Both states also have the same independent background.
+fn stray_terms(y: f64, log_factorial: f64, mean: f64) -> (f64, f64, f64, f64) {
+    let extra = 2.0 * STRAY_SHARE * mean;
+    let rate = STRAY_FLOOR + extra;
+    let mut clean = -STRAY_FLOOR;
+    let mut exposed = -rate;
+    if y > 0.0 {
+        clean += y * ln_certified(STRAY_FLOOR) - log_factorial;
+        exposed += y * ln_certified(rate) - log_factorial;
+    }
+    let (weight, log_sum) = match exposed - clean {
+        gap if gap > 37.0 => (1.0, exposed),
+        gap if gap < -37.0 => (0.0, clean),
+        gap => {
+            let odds = exp_certified(-gap);
+            (1.0 / (1.0 + odds), exposed + ln1p_certified(odds))
+        }
+    };
+    let share = extra / rate;
+    let slope = (y - rate) * share;
+    let bend = y * share * share - slope;
+    (
+        log_sum - std::f64::consts::LN_2,
+        weight * slope,
+        weight * (bend - (1.0 - weight) * slope * slope),
+        0.5 * extra * share,
+    )
+}
 
 /// Arguments for `carriage`.
 #[derive(Clone, Debug)]
@@ -496,12 +528,9 @@ impl Design {
             let (share, ln_share, ln_rest) = shares[self.cell[i]];
             let with =
                 reads.constant[i] - reads.size * spread + y * (eta - ln_size - spread) + ln_share;
-            let of_mean = STRAY_SHARE * mean;
-            let stray = of_mean + STRAY_FLOOR;
-            let mut without = ln_rest - stray;
-            if y > 0.0 {
-                without += y * ln_certified(stray) - reads.factorial[i];
-            }
+            let (stray, slope_without, bend_without, info_without) =
+                stray_terms(y, reads.factorial[i], mean);
+            let without = ln_rest + stray;
             // Beyond this difference the smaller term is lost in rounding
             let (carriage, own) = match with - without {
                 gap if gap > 37.0 => (1.0, with),
@@ -517,12 +546,9 @@ impl Design {
             let rest = 1.0 - carriage;
             let over = 1.0 + mean / reads.size;
             let slope_with = (y - mean) / over;
-            let slope_without = (y / stray - 1.0) * of_mean;
-            let strayed = of_mean / stray;
             let apart = slope_with - slope_without;
             let both = carriage * rest;
             let bend_with = mean * (1.0 + y / reads.size) / (over * over);
-            let bend_without = y * strayed * strayed - slope_without;
             term.depth = carriage * slope_with + rest * slope_without;
             term.share = carriage - share;
             term.exact = [
@@ -531,7 +557,7 @@ impl Design {
                 share * (1.0 - share) - both,
             ];
             term.expected = [
-                carriage * mean / over + rest * of_mean * strayed,
+                carriage * mean / over + rest * info_without,
                 0.0,
                 share * (1.0 - share),
             ];
@@ -1306,6 +1332,21 @@ mod tests {
             x: vec![1.0; groups.len()],
             products: vec![1.0; groups.len()],
             q: 1,
+        }
+    }
+
+    #[test]
+    fn a_clean_library_can_lack_even_the_deepest_marker() {
+        let groups = [0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5, -0.5];
+        let design = design(&groups, &[0; 8]);
+        for y in [2000.0, 20_000.0, f64::from(u16::MAX)] {
+            let mut reads = [0.0; 8];
+            reads[..4].fill(y);
+            let fit = design.test(&reads, &Exposure::flat(vec![1.0; 8]));
+            assert!(fit.carriage[..4].iter().all(|&p| p > 0.999));
+            assert!(fit.carriage[4..].iter().all(|&p| p < 0.001));
+            assert!((fit.depth / y - 1.0).abs() < 0.01, "{fit:?}");
+            assert!((fit.statistic - 16.0 * std::f64::consts::LN_2).abs() < 0.1, "{fit:?}");
         }
     }
 
