@@ -614,6 +614,41 @@ markers. Both ratios are descriptive. With 50 tests or fewer at the default
 threshold, every rare marker passes Bonferroni. A zero then tells us nothing
 about the families or libraries.
 
+*Why the same table can take eight minutes or fifteen seconds.* In 77
+walleye (PRJNA548074), 1,019,042 of 1,188,392 markers passed the depth
+and sample filters. The screen fits a model only where the two groups
+differ enough. These are elapsed times for =carriage= alone on 16 threads
+of a Xeon Platinum 8358. We selected three of 20 permutations to illustrate
+the range of work. They cannot estimate the false positive rate.
+
+| Labels | Models fitted | Seconds | Corrected hits | =excess= |
+|--------+---------------+---------+----------------+----------|
+| Recorded | 962,637 | 491.4 | 19 | 35.96 |
+| Shuffle 5 | 29,263 | 15.1 | 0 | 0.18 |
+| Shuffle 8 | 899,199 | 432.9 | 0 | 1.31 |
+| Shuffle 18 | 900,039 | 455.8 | 0 | 2.60 |
+
+We grouped the fish by the fragments they share, without using their sex.
+One group held 40 males and 25 females, the other 12 females. At five reads
+each of the 19 hits occurred in eight to twelve of the latter, in at most
+two of the other females and in no male. The data cannot separate an effect
+of sex from an effect of the library for those 12 females. Counting markers
+again in the 65 fish left 122,494 tests, 11,892 fits, no hits and an
+=excess= of 0.91. No hit establishes a sex marker in these fish.
+
+Start with the =process -d 5= table in its original column order. The shuffle
+numbers count from zero. The script writes the counts, times and checksums
+to =summary.tsv= for each case. The five rows are in
+=benchmarks/results/walleye_carriage.tsv=. The group assignments and counts
+per hit are in =walleye_groups.tsv= and =walleye_hits.tsv= alongside it.
+
+#+begin_src bash
+for sample in recorded largest 5 8 18; do
+    python benchmarks/walleye_carriage.py --case "$sample" --threads 16 \
+        --table markers.tsv --popmap popmap.tsv --output walleye
+done
+#+end_src
+
 The parts of this model are known. Barnes et al. (2008) test association with a copy
 number that is not observed, and show that errors which differ between the groups give
 false associations. GATK-gCNV (Babadi et al. 2023) models read depth with a negative
