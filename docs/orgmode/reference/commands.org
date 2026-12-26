@@ -676,11 +676,12 @@ variance-inflation collinearity guard).
 
 * sexcheck
 
-Infer the sex-determination system (=XY=, =ZW=, =undifferentiated=, or
-=bidirectional_sex_linked=) via a 3-component Directional Empirical Bayes EM model and
-flag mislabelled or sex-reversed individuals via per-sample log-likelihood ratios. Where
-the numbers come from, and when not to trust them, is in
-:doc:`../explanation/statistics`.
+The two groups can differ because one sex carries a Y or W, because one
+group has more reads, or both. The program checks depth, fits a mixture of
+shared and group-specific markers, and reports which system the counts fit
+(=XY=, =ZW=, =undifferentiated= or =bidirectional_sex_linked=). It flags
+individuals whose markers disagree with their labels. The scores alone cannot
+distinguish a labelling error from sex reversal. See :doc:`../explanation/statistics`.
 
 #+begin_src bash
 rsx sexcheck -t <table.tsv> -p <popmap.tsv> -o <sexcheck.tsv> [-d 1] [-G M,F] \
@@ -694,9 +695,24 @@ rsx sexcheck -t <table.tsv> -p <popmap.tsv> -o <sexcheck.tsv> [-d 1] [-G M,F] \
 | =-o=, =--output-file= | | Output table with one row per individual |
 | =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
 | =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
-| =--posterior-threshold= | 0.9 | Posterior probability at which a marker counts as sex-linked |
-| =--linked-probability= | 0.9 | Share of the sex with two different sex chromosomes that shows a marker of Y or W |
+| =--posterior-threshold= | 0.9 | Posterior probability at which a marker counts as sex-linked. Must be above 0.5 and at most 1 |
+| =--linked-probability= | 0.9 | Share of the sex with two different sex chromosomes that shows a marker of Y or W. Must be above 0.5 and below 1 |
 | =--min-informative= | 3 | Fewest sex-linked markers from which the sex of an individual is told |
+
+The header gives the size of the discovery panel in =fit_g1= and =fit_g2=.
+For =depth_check= the program adds the reads at tags seen in at least a
+quarter of each group. A library with no such reads cannot supply evidence.
+If expected detection differs by at least one shared tag, the program compares
+the ranks of these read totals. A Mann-Whitney p-value below 0.05, or two
+ranges separated by more than 10%, calls for matching. Starting with the
+shallowest libraries, it pairs one individual from each group when the larger
+total is at most 1.1 times the smaller. Each individual enters at most one pair.
+
+With =balanced= all usable libraries enter the fit. With =matched= only pairs
+enter it. With =no_overlap= the groups cannot be paired or the ranks still
+differ after pairing. The program then reports =undifferentiated=. It scores
+every sample from the markers of the fitted panel. A sample without coverage,
+or with a log likelihood ratio of zero, has posterior 0.5.
 
 Prints the inferred system to =stderr=. The first line of the TSV has it too, with
 =pi_g1= and =pi_g2=, the shares of markers that follow the first and the second group,
@@ -709,7 +725,7 @@ individual:
 | =Sample= | Name of the individual in the table |
 | =Reported_Group= | Group in the popmap, or =unassigned= |
 | =Inferred_Group= | Group by the counted markers, =ambiguous=, or =undetermined= |
-| =Status= | =concordant=, =discordant_swap=, =ambiguous=, =undetermined= (the table has fewer linked markers than =--min-informative=) or =unassigned= (not in the population map) |
+| =Status= | =concordant=, =discordant_swap=, =ambiguous=, =undetermined= (the table has fewer linked markers than =--min-informative=) or =unassigned= (no label in either compared group) |
 | =<group>_Markers_Present= | Counted markers of each group that the individual carries |
 | =LogLR_<group1>_vs_<group2>= | Log-likelihood ratio of the first group against the second |
 | =Posterior_<group1>= | Probability of the first group |
@@ -720,8 +736,9 @@ individual:
 absence of a marker then says little. Each marker therefore counts as much as this
 rate allows, so that such an individual becomes =ambiguous= and does not look like
 one of the other sex. The rate is estimated from tags that nearly all /other/
-individuals carry (=n_common_tags= in the first line of the output). It is =NA=,
-and all individuals count the same, when the table has fewer than 50 such tags.
+individuals carry (=n_common_tags= in the first line of the output). It is =NA=
+when fewer than 50 tags qualify or none gives a detection in any sample. In
+that case all individuals with coverage count alike.
 
 The markers of a sex chromosome are inherited together, so they are not independent
 observations. A posterior close to 0 or 1 states the direction, not the number of

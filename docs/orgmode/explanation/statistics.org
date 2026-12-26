@@ -76,6 +76,11 @@ An empty cell adds nothing. \(G\) then goes through the same tail as \(\chi^2\).
 
 *The steps.*
 
+For this calculation use the individuals with comparable depth in the two groups
+(=fit_g1= and =fit_g2= in the header). The command reference explains how
+=depth_check= chooses them. The model estimates marker frequencies from
+these individuals and scores all columns of the original table.
+
 1. Count \(x\) and \(y\) for the marker.
 2. When nobody carries it, or everybody does, it cannot tell the sexes apart:
    \(p = 1\).
@@ -457,7 +462,7 @@ pattern, as markers of a W. Neither is a probability that the species is XY or Z
 *The steps.*
 
 1. Start with \(\pi_0 = 0.99\) and \(\pi_1 = \pi_2 = 0.005\).
-2. E-step and M-step over all markers that at least one individual carries. No share may fall
+2. E-step and M-step over the markers that at least one fitted individual carries. No share may fall
    below \(10^{-9}\), and the three are scaled to a sum of 1.
 3. Stop when the changes of \(\pi_1\) and \(\pi_2\) add up to less than \(10^{-8}\), or after 100
    steps.
@@ -475,7 +480,8 @@ pattern, as markers of a W. Neither is a probability that the species is XY or Z
    counts only as much as its reads allow. The sum is the column =LogLR_M_vs_F=.
    With the odds before the data \(m / f\), it becomes =Posterior_M=. From 0.95 up the individual
    counts as a male, from 0.05 down as a female, and in between as =ambiguous=. The status is
-   =discordant_swap= when the label says the opposite.
+   =discordant_swap= when the label says the opposite. With no library coverage or a log ratio of exactly
+   zero, the program gives a posterior of 0.5.
 
 *By hand.* The 20 markers of the last section, with \(s = 0.9\) and \(N = 8\):
 
@@ -553,6 +559,47 @@ labels agree with them. For the rockcod both shares sit at the lowest value that
   =discordant_swap= with a PCR test or a second look at the fish.
 - Each fish helped to choose the markers that judge it. In a small panel, a wrong label can hide
   that way.
+
+** A family with unequal read depth
+
+In the /Xenopus borealis/ cross (PRJNA319044) the 25 females had a median of
+8.2 million reads and the 23 males 1.4 million. At a given marker, a daughter
+could therefore have reads where her brother had none, even if they had received
+the same allele. We asked two questions. Does the signal survive at comparable
+depth? Do the markers fall on the first 54.1 Mb of chromosome 8L, the interval
+reported by [[https://doi.org/10.1111/jeb.14078][Evans et al. (2022)]]?
+
+With markers retained at five reads in at least one animal, we counted a marker
+as present in an animal from one read up. Eight females and eight males could be
+paired by depth. Of 534,303 markers seen in those animals, 1,524 favoured females
+and 183 favoured males. Of the 869 female markers that could be placed, 747 lay
+in the interval. Among the animals left out of the fit, females showed those
+1,524 markers in 24,158 of 25,908 comparisons and males in 575 of 22,860. These
+are repeated observations on the same animals and linked markers.
+
+| Samples | Females + males in fit | Recorded labels | Free shuffles with a call | Restricted shuffles with a call |
+|---------+-----------------------+-----------------+---------------------------+---------------------------------|
+| Cross | 8 + 8 | ZW | 0/20 | 1/20 |
+| Cross, at least 3 million reads | 7 + 7 | ZW | 1/20 | |
+| Wild animals | 26 + 25 | undifferentiated | 0/20 | 0/20 |
+| Wild, Wundanyi | 5 + 5 | undifferentiated | 0/20 | |
+| Wild, western sites | 13 + 15 | undifferentiated | 1/20 | |
+
+For each shuffle we fitted the model again, including the choice of pairs.
+The restricted shuffles exchange labels within blocks of six animals ordered
+by read count in the cross, or within collection sites in the wild samples
+(PRJNA616217). A blank means we did not run that control. All three shuffled
+calls were ZW, with seven, eighteen and three female markers. None of their
+placed markers fell in the interval. Twenty shuffles give a coarse check.
+One cross can show linkage in the mother. It cannot settle which chromosomes
+determine sex in other families. These are the reads behind the published
+result, so the comparison checks the program on known data. With five females
+and five males at Wundanyi, an empty result tells us little.
+
+=benchmarks/xenopus_borealis.tsv= names the 99 runs.
+=benchmarks/sexcheck_depth.py= makes the population maps, runs the comparisons
+and reconstructs the marker counts from the fitted shares. The rows are in
+=benchmarks/results/xenopus_calls.tsv= and =benchmarks/results/xenopus_locations.tsv=.
 
 * When libraries, families and populations differ
 
