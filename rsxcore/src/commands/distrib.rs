@@ -224,7 +224,11 @@ pub fn run_with_source<S: MarkerStream>(
             count,
             Cg(p),
             Cg(p_corrected_vals[i]),
-            if count > 0 && signif_flags[i] { "True" } else { "False" },
+            if count > 0 && signif_flags[i] {
+                "True"
+            } else {
+                "False"
+            },
             Cg(bias)
         )?;
         if params.output_bayes {

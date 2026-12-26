@@ -106,7 +106,9 @@ pub fn load_popmap_and_strata(
         popmap.individual_groups.insert(ind.clone(), grp);
         if separate.is_none() {
             if fields[2].trim().is_empty() {
-                return Err(format!("missing stratum for {ind} in {}", popmap_path.display()).into());
+                return Err(
+                    format!("missing stratum for {ind} in {}", popmap_path.display()).into(),
+                );
             }
             strata.insert(ind, fields[2].to_string());
         }
@@ -144,8 +146,13 @@ fn load_strata_tsv(path: &Path) -> Result<HashMap<String, String>, Box<dyn std::
         if fields[1].trim().is_empty() {
             return Err(format!("missing stratum for {} in {}", fields[0], path.display()).into());
         }
-        if strata.insert(fields[0].to_string(), fields[1].to_string()).is_some() {
-            return Err(format!("duplicate stratum for {} in {}", fields[0], path.display()).into());
+        if strata
+            .insert(fields[0].to_string(), fields[1].to_string())
+            .is_some()
+        {
+            return Err(
+                format!("duplicate stratum for {} in {}", fields[0], path.display()).into(),
+            );
         }
     }
     Ok(strata)
@@ -214,7 +221,9 @@ pub fn run_with_source<S: MarkerStream>(
         if grp != groups.group1 && grp != groups.group2 {
             continue;
         }
-        let stratum = strata_map.get(ind_name).filter(|s| !s.trim().is_empty())
+        let stratum = strata_map
+            .get(ind_name)
+            .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| format!("cmh: missing stratum for {ind_name}"))?;
         let entry = stratum_labels
             .entry(stratum.clone())
@@ -399,9 +408,13 @@ mod tests {
             popmap_file_path: path("popmap"),
             strata_file_path: None,
             output_file_path: path("out"),
-            min_depth: 1, q_threshold: 0.05, heterogeneity_threshold: 0.01,
-            continuity_correction: true, emit_all: true,
-            group1: "M".into(), group2: "F".into(),
+            min_depth: 1,
+            q_threshold: 0.05,
+            heterogeneity_threshold: 0.01,
+            continuity_correction: true,
+            emit_all: true,
+            group1: "M".into(),
+            group2: "F".into(),
         };
         for (comment, n) in [("", 5), ("#source:rsx-subset;n_markers:8\n", 8)] {
             std::fs::write(path("markers"), format!("{comment}{table}")).unwrap();
@@ -416,10 +429,18 @@ mod tests {
         }
         params.emit_all = false;
         run(&params).unwrap();
-        assert_eq!(std::fs::read_to_string(path("out")).unwrap().lines().count(), 2);
+        assert_eq!(
+            std::fs::read_to_string(path("out"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
         params.strata_file_path = Some(path("strata"));
-        for (data, reason) in [("fish0\tnorth\n", "missing stratum"),
-            ("fish0\tnorth\nfish0\tsouth\n", "duplicate stratum")] {
+        for (data, reason) in [
+            ("fish0\tnorth\n", "missing stratum"),
+            ("fish0\tnorth\nfish0\tsouth\n", "duplicate stratum"),
+        ] {
             std::fs::write(path("strata"), data).unwrap();
             assert!(run(&params).unwrap_err().to_string().contains(reason));
         }
