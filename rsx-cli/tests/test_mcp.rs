@@ -649,7 +649,10 @@ fn mcp_handles_unknown_method_and_parse_errors() {
 
 #[test]
 fn sexcheck_describes_the_range_of_each_cutoff() {
-    let (_, schema) = run_tools().into_iter().find(|(name, _)| name == "sexcheck").unwrap();
+    let (_, schema) = run_tools()
+        .into_iter()
+        .find(|(name, _)| name == "sexcheck")
+        .unwrap();
     let p = &schema["properties"];
     assert_eq!(p["min_depth"]["minimum"], 1);
     assert_eq!(p["min_depth"]["maximum"], 65535);

@@ -1226,7 +1226,9 @@ fn call_run_sexcheck(args: &Value) -> Result<String, String> {
     let cite = rsx_core::citations::for_methods("sexcheck", None, None, false).format_notice();
     let mut warning = String::new();
     if let Some(depths) = summary.opposite_depths.filter(|ds| !ds.is_empty()) {
-        warning = format!("\nWarning: the same panel supports the opposite group at read depths {depths:?}. Treat assignments as depth-sensitive.");
+        warning = format!(
+            "\nWarning: the same panel supports the opposite group at read depths {depths:?}. Treat assignments as depth-sensitive."
+        );
     }
     Ok(format!(
         "Wrote sexcheck results ({total} lines) to {output_file}.\nInferred system: {} (g1_markers={}, g2_markers={}, pi_g1={:.4}, pi_g2={:.4}).{warning}\n\n{preview}\n\n{cite}",

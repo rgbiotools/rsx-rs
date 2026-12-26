@@ -765,12 +765,14 @@ fn warn_of(names: &[&str], what: &str) {
 fn read_sexcheck(path: &Path, groups: &GroupConfig) -> Result<HashMap<String, f64>, String> {
     let lines = lines_with_comments(path, "sexcheck table", |line| {
         if line.starts_with("#source:rsx-sexcheck;")
-            && let Some(depths) = line.split(';').find_map(|s| s.strip_prefix("opposite_depths:"))
+            && let Some(depths) = line
+                .split(';')
+                .find_map(|s| s.strip_prefix("opposite_depths:"))
             && !matches!(depths, "none" | "NA" | "")
         {
-                    eprintln!(
-                        "warning: classify: the sexcheck panel supports the opposite group at read depths {depths}. Treat assignments from this table as depth-sensitive."
-                    );
+            eprintln!(
+                "warning: classify: the sexcheck panel supports the opposite group at read depths {depths}. Treat assignments from this table as depth-sensitive."
+            );
         }
     })?;
     let mut rows = lines

@@ -834,10 +834,23 @@ fn classify_warns_when_a_sexcheck_call_reverses_at_another_depth() {
         let file = format!("#source:rsx-sexcheck;opposite_depths:{depths}\n{body}");
         std::fs::write(&checked, file).unwrap();
         let output = succeed(&[
-            "classify", "-t", path_str(&markers), "-p", path_str(&popmap), "-G", "M,F",
-            "-o", path_str(&classified), "--sexcheck", path_str(&checked),
+            "classify",
+            "-t",
+            path_str(&markers),
+            "-p",
+            path_str(&popmap),
+            "-G",
+            "M,F",
+            "-o",
+            path_str(&classified),
+            "--sexcheck",
+            path_str(&checked),
         ]);
         let messages = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(messages.contains("opposite group at read depths"), depths == "5,10", "{messages}");
+        assert_eq!(
+            messages.contains("opposite group at read depths"),
+            depths == "5,10",
+            "{messages}"
+        );
     }
 }
