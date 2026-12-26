@@ -128,7 +128,9 @@ pub fn run_with_source<S: MarkerStream>(
                 continue;
             }
             let count = distribution[g as usize * cols + h as usize];
-            let p = params.correction.probability(params.test_method, g, h, total_g1, total_g2);
+            let p = params
+                .correction
+                .probability(params.test_method, g, h, total_g1, total_g2);
             cells.push((g, h, count, p));
         }
     }

@@ -57,17 +57,27 @@ impl CorrectionMethod {
     /// Raw, uncorrected probabilities retain the tail below the compatibility
     /// floor used by Bonferroni and Benjamini-Hochberg.
     pub(crate) fn probability(
-        self, method: TestMethod, n1: u32, n2: u32, total1: u32, total2: u32,
+        self,
+        method: TestMethod,
+        n1: u32,
+        n2: u32,
+        total1: u32,
+        total2: u32,
     ) -> f64 {
         use crate::stats;
         if !matches!(self, Self::None) {
             return compute_p(method, n1, n2, total1, total2);
         }
         match method {
-            TestMethod::ChiSquared => stats::chi_squared_p(stats::chi_squared_yates(n1, n2, total1, total2)),
-            TestMethod::Fisher => stats::fisher_probability(n1, n2, total1, total2, f64::MIN_POSITIVE),
+            TestMethod::ChiSquared => {
+                stats::chi_squared_p(stats::chi_squared_yates(n1, n2, total1, total2))
+            }
+            TestMethod::Fisher => {
+                stats::fisher_probability(n1, n2, total1, total2, f64::MIN_POSITIVE)
+            }
             TestMethod::GTest => stats::g_probability(n1, n2, total1, total2),
-        }.max(f64::MIN_POSITIVE)
+        }
+        .max(f64::MIN_POSITIVE)
     }
     /// Name on the command line and in a run profile.
     pub const fn as_str(self) -> &'static str {
@@ -126,7 +136,10 @@ impl AssociationLattice {
     }
 
     pub(crate) fn for_correction(
-        method: TestMethod, total_g1: u32, total_g2: u32, correction: CorrectionMethod,
+        method: TestMethod,
+        total_g1: u32,
+        total_g2: u32,
+        correction: CorrectionMethod,
     ) -> Self {
         let rows = total_g1 as usize + 1;
         let cols = total_g2 as usize + 1;
@@ -162,7 +175,13 @@ impl AssociationLattice {
     #[inline]
     pub fn p(&self, n_g1: u32, n_g2: u32) -> f64 {
         if self.stride == 0 || n_g1 > self.total_g1 || n_g2 > self.total_g2 {
-            return self.correction.probability(self.method, n_g1, n_g2, self.total_g1, self.total_g2);
+            return self.correction.probability(
+                self.method,
+                n_g1,
+                n_g2,
+                self.total_g1,
+                self.total_g2,
+            );
         }
         self.values[n_g1 as usize * self.stride + n_g2 as usize]
     }
@@ -197,7 +216,11 @@ mod tests {
         let tables = (1..=30).fold(1.0, |n, i| n * f64::from(i + 31) / f64::from(i));
         assert!((p * tables - 1.0).abs() < 1e-12);
         assert_eq!(AssociationLattice::build(fisher, 31, 30).p(31, 0), 1e-16);
-        for method in [TestMethod::Fisher, TestMethod::ChiSquared, TestMethod::GTest] {
+        for method in [
+            TestMethod::Fisher,
+            TestMethod::ChiSquared,
+            TestMethod::GTest,
+        ] {
             let lattice = AssociationLattice::for_correction(method, 500, 500, raw);
             assert!(!lattice.is_cached());
             let p = lattice.p(500, 0);
@@ -209,9 +232,11 @@ mod tests {
         let reciprocal = (1..=500).fold(1.0, |p, i| p * f64::from(i) / f64::from(i + 500));
         let p = raw.probability(fisher, 500, 0, 500, 500);
         assert!((p / (2.0 * reciprocal) - 1.0).abs() < 1e-11);
-        assert_eq!(raw.probability(fisher, 1000, 0, 1000, 1000), f64::MIN_POSITIVE);
+        assert_eq!(
+            raw.probability(fisher, 1000, 0, 1000, 1000),
+            f64::MIN_POSITIVE
+        );
     }
-
 
     #[test]
     fn lattice_matches_direct_p_values() {
