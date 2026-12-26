@@ -26,7 +26,7 @@ use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
 use crate::stats::{self, Cg};
-use rgsafemath_core::{ln_certified, log2_certified};
+use rgsafemath_core::ln_certified;
 use std::io::Write;
 use std::path::Path;
 
@@ -233,7 +233,7 @@ pub fn run_with_sources<S1: MarkerStream, S2: MarkerStream>(
         let mean_g1 = sum2(&g1_vals) / g1_vals.len() as f64;
         let mean_g2 = sum2(&g2_vals) / g2_vals.len() as f64;
         let eps = 0.05_f64;
-        let log2_fc = log2_certified((mean_g1 + eps) / (mean_g2 + eps));
+        let log2_fc = libm::log2((mean_g1 + eps) / (mean_g2 + eps));
         let (welch_t, _df, welch_p) = stats::welch_t_test(&g1_vals, &g2_vals);
         let (_u, mwu_p) = stats::mann_whitney_u_test(&g1_vals, &g2_vals);
         let log_bf_2to1 = dosage_log_bf_2to1(&g1_vals, &g2_vals);

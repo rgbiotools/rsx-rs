@@ -47,8 +47,9 @@ cuda = ["dep:cudarc"]
 [dependencies]
 needletail = { version = "0.6", default-features = false }
 flate2 = "1"
-# elementary and special functions, compensated sums, Gram kernels; the same
-# bits on every platform
+# Logarithms to bases 2 and 10 and references for the precision tests.
+libm = "0.2"
+# Natural logarithms, other elementary and special functions, sums and Gram kernels.
 rgsafemath-core = "0.13"
 cudarc = { version = "0.18", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12020"] }
 # crossbeam removed -- inline parsing is faster than channel-based
@@ -75,8 +76,6 @@ cbindgen = { version = "0.29", optional = true }
 criterion = { version = "0.5", features = ["html_reports"] }
 proptest = "1.11"
 tempfile = "3"
-# an independent reference for the special functions in the precision suite
-libm = "0.2"
 
 [[bench]]
 name = "bench_stats"

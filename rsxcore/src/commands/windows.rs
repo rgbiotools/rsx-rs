@@ -13,7 +13,6 @@
 
 use crate::stats::{self, Cg};
 use indexmap::IndexMap;
-use rgsafemath_core::log10_certified;
 use std::io::{BufRead, Write};
 use std::path::Path;
 
@@ -150,7 +149,7 @@ pub fn run(params: &WindowsParams) -> Result<Vec<SdrPeak>, Box<dyn std::error::E
             .and_then(|i| cols.get(i))
             .and_then(|s| s.parse::<f64>().ok())
             .filter(|v| v.is_finite() && *v > 0.0)
-            .map_or(0.0, log10_certified);
+            .map_or(0.0, libm::log10);
 
         let entry = contig_markers
             .entry(contig.to_string())
@@ -338,7 +337,7 @@ fn kadane_peak_sdr(contig: &str, markers: &[MappedMarker], baseline: f64) -> Opt
     let mut cur_l = 0usize;
 
     for (i, m) in markers.iter().enumerate() {
-        let s = -log10_certified(m.p.clamp(1e-300, 1.0)) - baseline;
+        let s = -libm::log10(m.p.clamp(1e-300, 1.0)) - baseline;
         if cur_sum.value() > 0.0 {
             cur_sum.add(s);
         } else {
