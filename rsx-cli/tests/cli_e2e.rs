@@ -76,6 +76,17 @@ fn path_str(path: &Path) -> &str {
 }
 
 #[test]
+fn triage_help_distinguishes_calls_from_the_exploratory_row() {
+    let output = succeed(&["triage", "--help"]);
+    let help = String::from_utf8(output.stdout).unwrap();
+    let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("Calls follow input order"));
+    assert!(words.contains("highest posterior as exploratory"));
+    assert!(words.contains("must exceed this value for Posterior_Call"));
+    assert!(words.contains("must exceed this value for Bayes_Factor_Call"));
+}
+
+#[test]
 fn help_and_version_succeed() {
     let help = succeed(&["--help"]);
     let help_text = String::from_utf8(help.stdout).unwrap();

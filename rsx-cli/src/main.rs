@@ -392,9 +392,10 @@ FASTA records look like:
         bayes_model: BayesModelArgs,
     },
 
-    /// Rank markers by a strict test and by Bayesian sex-linkage evidence.
+    /// Report markers passing a strict, posterior or Bayes factor cutoff.
     ///
-    /// Every marker with at least one individual above `--min-depth` is written.
+    /// Calls follow input order. If no marker passes, report the marker with
+    /// the highest posterior as exploratory. An empty screen gives no rows.
     #[command(after_help = "\
 Writes one row per retained marker. Columns:
   id sequence Group1 Group1_Present Group1_Total Group1_Penetrance
@@ -411,7 +412,7 @@ Strict calls use a Bonferroni threshold (signif_threshold / n_markers).")]
         /// Population map: one `individual<TAB>group` row per line
         #[arg(short = 'p', long = "popmap", value_name = "FILE")]
         popmap: String,
-        /// Ranked-candidate table to write
+        /// Candidate table to write
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
@@ -433,13 +434,13 @@ Strict calls use a Bonferroni threshold (signif_threshold / n_markers).")]
             value_name = "P"
         )]
         signif_threshold: f32,
-        /// Posterior P(sex-linked) at or above which Posterior_Call is true
+        /// Posterior P(sex-linked) must exceed this value for Posterior_Call
         #[arg(long = "posterior-threshold", default_value_t = defaults::POSTERIOR_THRESHOLD, value_name = "P")]
         posterior_threshold: f64,
         /// Where the p-value and Bayesian evidence are computed: cpu (default) or cuda
         #[arg(long = "backend", default_value = defaults::BACKEND.name(), value_name = "BACKEND")]
         backend: String,
-        /// Bayes factor at or above which Bayes_Factor_Call is true
+        /// Bayes factor must exceed this value for Bayes_Factor_Call
         #[arg(
             long = "bayes-factor-threshold",
             default_value_t = defaults::triage::BAYES_FACTOR_THRESHOLD,
