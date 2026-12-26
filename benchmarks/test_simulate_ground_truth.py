@@ -244,16 +244,29 @@ class PublishedTables(unittest.TestCase):
     def test_male_subset_and_minimum_depth_each_have_their_own_test_count(self):
         rows = []
         for command, rule in [
-            ("signif", "bonferroni"), ("triage", "posterior"), ("cmh", "fdr"),
-            ("carriage", "bonferroni"), (truth.NO_AXES, "bonferroni"),
+            ("signif", "bonferroni"),
+            ("triage", "posterior"),
+            ("cmh", "fdr"),
+            ("carriage", "bonferroni"),
+            (truth.NO_AXES, "bonferroni"),
         ]:
             for depth in ("5", "1"):
-                for tool in (("rsx", "RADSex") if command == "signif" else ("rsx",)):
-                    rows.append(dict(
-                        species="medaka", tool=tool, command=command, rule=rule,
-                        min_depth=depth, tested=f"10{depth}", agreeing_tested=f"20{depth}",
-                        hits=1, agreeing_hits=2, on_place="", agreeing_on_place="",
-                    ))
+                for tool in ("rsx", "RADSex") if command == "signif" else ("rsx",):
+                    rows.append(
+                        dict(
+                            species="medaka",
+                            tool=tool,
+                            command=command,
+                            rule=rule,
+                            min_depth=depth,
+                            tested=f"10{depth}",
+                            agreeing_tested=f"20{depth}",
+                            hits=1,
+                            agreeing_hits=2,
+                            on_place="",
+                            agreeing_on_place="",
+                        )
+                    )
         with tempfile.TemporaryDirectory() as name:
             path = Path(name)
             truth.write_csv(path / "sex_marker_methods.csv", rows, list(rows[0]))

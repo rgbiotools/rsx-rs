@@ -315,7 +315,12 @@ def paired_runs(own: list[dict], plain: list[dict]) -> list[tuple[dict, dict]]:
     """Compare the two fits of each table even if the files use a different order."""
     by_seed = {row["seed"]: row for row in plain}
     seeds = {row["seed"] for row in own}
-    if not seeds or seeds != by_seed.keys() or len(seeds) != len(own) or len(seeds) != len(plain):
+    if (
+        not seeds
+        or seeds != by_seed.keys()
+        or len(seeds) != len(own)
+        or len(seeds) != len(plain)
+    ):
         raise ValueError("missing or duplicate seed in the comparison of exposure axes")
     return [(row, by_seed[row["seed"]]) for row in own]
 
@@ -336,9 +341,7 @@ def lost_rows(runs: Runs) -> list[dict]:
                 if own[0]["found_all"] == "":
                     continue
                 lost = [
-                    row
-                    for row, other in paired
-                    if is_lost(row) and not is_lost(other)
+                    row for row, other in paired if is_lost(row) and not is_lost(other)
                 ]
                 entry = {"name": name, "fish": fish, "depth": depth, "tables": len(own)}
                 entry["lost"] = len(lost)
@@ -559,13 +562,18 @@ def with_tables(page: str, new: dict[str, str]) -> str:
     blocks = re.findall(r"^# (table|text) (\S+)$", page, flags=re.M)
     names = {name for _, name in blocks}
     if len(blocks) != len(names) or names != new.keys():
-        raise ValueError(f"missing, duplicate or unknown results block: {sorted(names ^ new.keys())}")
+        raise ValueError(
+            f"missing, duplicate or unknown results block: {sorted(names ^ new.keys())}"
+        )
     for kind, name in blocks:
         block = re.compile(
             rf"(^# {kind} {re.escape(name)}\n).*?(^# end {re.escape(name)}$)",
             re.M | re.S,
         )
-        if len(block.findall(page)) != 1 or page.splitlines().count(f"# end {name}") != 1:
+        if (
+            len(block.findall(page)) != 1
+            or page.splitlines().count(f"# end {name}") != 1
+        ):
             raise ValueError(f"missing or duplicate end of {name}")
         page = block.sub(lambda m: m.group(1) + new[name] + "\n" + m.group(2), page)
     return page
