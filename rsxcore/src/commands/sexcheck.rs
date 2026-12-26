@@ -308,6 +308,15 @@ pub fn run_with_source<S: MarkerStream>(
     popmap: &Popmap,
     params: &SexCheckParams,
 ) -> Result<SexSystemSummary, Box<dyn std::error::Error>> {
+    if params.min_depth == 0 || params.min_informative_markers == 0 {
+        return Err("sexcheck: --min-depth and --min-informative must be positive".into());
+    }
+    if !(params.posterior_threshold > 0.5 && params.posterior_threshold <= 1.0) {
+        return Err("sexcheck: --posterior-threshold must be in (0.5, 1]".into());
+    }
+    if !(params.linked_prevalence > 0.5 && params.linked_prevalence < 1.0) {
+        return Err("sexcheck: --linked-probability must be in (0.5, 1)".into());
+    }
     let mut groups = GroupConfig {
         group1: params.group1.clone(),
         group2: params.group2.clone(),
@@ -342,6 +351,9 @@ pub fn run_with_source<S: MarkerStream>(
             }
             let g1 = marker.presence.count_masked(&mask_g1) as usize;
             let g2 = marker.presence.count_masked(&mask_g2) as usize;
+            if g1 + g2 == 0 {
+                return;
+            }
             counts.cells[g1 * cols + g2] += 1;
             counts.markers += 1;
             if marker.individual_depths.len() == n_ind {
@@ -354,13 +366,12 @@ pub fn run_with_source<S: MarkerStream>(
     let (dist, n_markers) = (counts.cells, counts.markers);
 
     // Fit 3-component Directional Empirical Bayes EM over compressed cells.
-    let p_linked = params.linked_prevalence.clamp(0.55, 0.999);
     let (pi_g1, pi_g2, cell_table, n_g1_markers, n_g2_markers) = fit_directional_em(
         &dist,
         total_g1,
         total_g2,
         n_markers,
-        p_linked,
+        params.linked_prevalence,
         params.posterior_threshold,
     );
 
@@ -852,6 +863,37 @@ mod tests {
                     assert!(name == "f0" || rate > 0.9, "{line}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_the_two_compared_groups_contribute_markers() {
+        let folder = tempfile::tempdir().unwrap();
+        let p = params(folder.path(), 1);
+        std::fs::write(&p.popmap_file_path, "a\tM\nb\tF\nc\tother\n").unwrap();
+        std::fs::write(
+            &p.markers_table_path,
+            "id\tsequence\ta\tb\tc\n0\tACGT\t0\t0\t9\n",
+        )
+        .unwrap();
+        let summary = run(&p).unwrap();
+        assert_eq!(summary.n_markers, 0);
+        assert_eq!((summary.pi_g1, summary.pi_g2), (0.0, 0.0));
+        assert_eq!(summary.system, "undifferentiated");
+
+        let mut invalid = p.clone();
+        invalid.min_depth = 0;
+        assert!(run(&invalid).is_err());
+        invalid = p.clone();
+        invalid.min_informative_markers = 0;
+        assert!(run(&invalid).is_err());
+        for x in [0.5, 0.1, 1.1, f64::INFINITY, f64::NAN] {
+            invalid = p.clone();
+            invalid.posterior_threshold = x;
+            assert!(run(&invalid).is_err());
+            invalid = p.clone();
+            invalid.linked_prevalence = x;
+            assert!(run(&invalid).is_err());
         }
     }
 
