@@ -831,8 +831,14 @@ impl Design {
         found.map(Peaks::distinct)
     }
 
-    /// The best fits of a marker for every size and prior.
-    fn parts(&self, depth: &[f64], exposure: &Exposure) -> Vec<Part> {
+    /// Keep the p-value of every fit for correction. The complete-linkage
+    /// model and the individual posteriors are needed only for the output.
+    fn select(
+        &self,
+        depth: &[f64],
+        exposure: &Exposure,
+        threshold: Option<f64>,
+    ) -> (f64, Option<Vec<Part>>) {
         let factorial: Vec<f64> = depth.iter().map(|&y| ln_gamma_certified(y + 1.0)).collect();
         let constants = SIZES.map(|size| {
             let base = ln_gamma_certified(size);
@@ -874,8 +880,16 @@ impl Design {
             })
             .collect();
 
-        // Complete linkage means the group with the higher odds of carriage, over all parts
         let free = over_parts(&parts, |part| part.free);
+        let null = over_parts(&parts, |part| part.null);
+        let p = stats::chi2_sf((2.0 * (free - null)).max(0.0), 1);
+        // Neither correction can lower p. Keep values within rounding
+        // distance of the cutoff for the final weighted BH comparison.
+        if threshold.is_some_and(|limit| p - limit > 4.0 * f64::EPSILON) {
+            return (p, None);
+        }
+
+        // Complete linkage means the group with the higher odds of carriage, over all parts
         let log_odds = sum_of(
             parts
                 .iter()
@@ -893,15 +907,23 @@ impl Design {
                 }
             }
         }
-        parts
+        (p, Some(parts))
     }
 
-    /// Test one marker.
+    #[cfg(test)]
+    fn parts(&self, depth: &[f64], exposure: &Exposure) -> Vec<Part> {
+        self.select(depth, exposure, None).1.unwrap()
+    }
+
+    #[cfg(test)]
     fn test(&self, depth: &[f64], exposure: &Exposure) -> CarriageFit {
-        let parts = self.parts(depth, exposure);
-        let free = over_parts(&parts, |part| part.free);
-        let null = over_parts(&parts, |part| part.null);
-        let complete = over_parts(&parts, |part| part.complete);
+        self.combine(&self.parts(depth, exposure))
+    }
+
+    fn combine(&self, parts: &[Part]) -> CarriageFit {
+        let free = over_parts(parts, |part| part.free);
+        let null = over_parts(parts, |part| part.null);
+        let complete = over_parts(parts, |part| part.complete);
         let mut fit = CarriageFit {
             statistic: (2.0 * (free - null)).max(0.0),
             log_odds: 0.0,
@@ -909,7 +931,7 @@ impl Design {
             complete: (2.0 * (free - complete)).max(0.0),
             carriage: vec![0.0; self.len()],
         };
-        for part in &parts {
+        for part in parts {
             let share = exp_certified(part.free - free);
             fit.log_odds += share * part.state.beta;
             fit.depth += share * exp_certified(part.state.theta[0]);
@@ -995,7 +1017,14 @@ struct CarriageRow {
     id: String,
     sequence: String,
     shows: [u32; 2],
+    carry: [f64; 2],
+    unsure: f64,
     fit: CarriageFit,
+}
+
+struct Association {
+    p: f64,
+    row: Option<Box<CarriageRow>>,
 }
 
 /// The individuals of both groups, and after them those of neither unless they are left out.
@@ -1158,7 +1187,7 @@ pub fn run_with_source<S: MarkerStream>(
     }
 
     let visible = AtomicU64::new(0);
-    let evaluate = |marker: &crate::marker::Marker| -> Option<CarriageRow> {
+    let evaluate = |marker: &crate::marker::Marker| -> Option<Association> {
         // Match the first pass of signif, including rows shown only by a third group.
         if marker.n_individuals == 0 {
             return None;
@@ -1177,21 +1206,37 @@ pub fn run_with_source<S: MarkerStream>(
         }
         let columns = design.columns.iter();
         let depth: Vec<f64> = columns.map(|&column| f64::from(depths[column])).collect();
-        let mut shows = [0; 2];
-        for (d, &g) in own.zip(&design.contrast) {
-            shows[usize::from(g < 0.0)] += u32::from(d >= params.min_depth);
-        }
-        Some(CarriageRow {
-            id: marker.id.clone(),
-            sequence: marker.sequence.clone(),
-            shows,
-            fit: design.test(&depth, &exposure),
-        })
+        let limit = (!params.emit_all).then_some(params.threshold);
+        let (p, parts) = design.select(&depth, &exposure, limit);
+        let row = parts.map(|parts| {
+            let mut fit = design.combine(&parts);
+            let mut shows = [0; 2];
+            let mut carry = [0.0; 2];
+            let mut unsure = 0.0;
+            for ((d, &g), &value) in own.zip(&design.contrast).zip(&fit.carriage) {
+                let group = usize::from(g < 0.0);
+                shows[group] += u32::from(d >= params.min_depth);
+                carry[group] += value;
+                unsure += 4.0 * value * (1.0 - value);
+            }
+            if params.carriers_file_path.is_none() {
+                fit.carriage = Vec::new();
+            }
+            Box::new(CarriageRow {
+                id: marker.id.clone(),
+                sequence: marker.sequence.clone(),
+                shows,
+                carry,
+                unsure,
+                fit,
+            })
+        });
+        Some(Association { p, row })
     };
     #[cfg(feature = "parallel")]
-    let rows: Vec<CarriageRow> = source.par_filter_map_collect(evaluate)?;
+    let rows: Vec<Association> = source.par_filter_map_collect(evaluate)?;
     #[cfg(not(feature = "parallel"))]
-    let rows: Vec<CarriageRow> = {
+    let rows: Vec<Association> = {
         let mut rows = Vec::new();
         source.for_each(|marker| rows.extend(evaluate(marker)))?;
         rows
@@ -1202,7 +1247,7 @@ pub fn run_with_source<S: MarkerStream>(
     // Markers that were not fitted count as tested, with a p-value of one.
     let mut p_values: Vec<(f64, u64)> = rows
         .iter()
-        .map(|row| (stats::chi2_sf(row.fit.statistic, 1), 1))
+        .map(|row| (row.p, 1))
         .collect();
     p_values.push((1.0, tested - rows.len() as u64));
     let q_values = stats::benjamini_hochberg_weighted(&p_values);
@@ -1259,14 +1304,10 @@ pub fn run_with_source<S: MarkerStream>(
         if !params.emit_all && q >= params.threshold {
             continue;
         }
+        let row = row.row.as_ref().ok_or("carriage: adjusted p-value below its raw bound")?;
         let fit = &row.fit;
-        let mut carry = [0.0; 2];
-        let mut unsure = 0.0;
-        let compared = &fit.carriage[..totals[0] + totals[1]];
-        for (value, &g) in compared.iter().zip(&design.contrast) {
-            carry[usize::from(g < 0.0)] += value;
-            unsure += 4.0 * value * (1.0 - value);
-        }
+        let carry = row.carry;
+        let unsure = row.unsure;
         writeln!(
             output,
             "{}\t{}\t{}\t{}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
