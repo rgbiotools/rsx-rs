@@ -153,6 +153,8 @@ struct Counts {
     cells: Vec<u64>,
     /// Reads at tags observed in at least one quarter of each group.
     library: Vec<u64>,
+    /// Expected number of those tags visible at one copy, scaled by WHOLE.
+    visible: Vec<u64>,
     /// A stream must supply depths to distinguish absence from shallow sequencing.
     missing_depths: bool,
     /// For each entry of [`COMMON`] and each individual, the tags which this share
@@ -168,13 +170,14 @@ impl Counts {
         Counts {
             cells: vec![0; cells],
             library: vec![0; individuals],
+            visible: vec![0; individuals],
             missing_depths: false,
             common: vec![0; COMMON.len() * individuals],
             shown: vec![0; COMMON.len() * individuals],
         }
     }
 
-    fn add_depths(&mut self, marker: &Marker, labels: &[usize], totals: [u32; 2]) {
+    fn add_depths(&mut self, marker: &Marker, labels: &[usize], totals: [u32; 2], chances: &[u64]) {
         let depths = &marker.individual_depths;
         if depths.len() != labels.len() {
             self.missing_depths = true;
@@ -187,8 +190,9 @@ impl Counts {
             seen[group] += u32::from(depth > 0);
         }
         if 4 * seen[0] >= totals[0] && 4 * seen[1] >= totals[1] {
-            for (sum, &depth) in self.library.iter_mut().zip(depths) {
-                *sum += u64::from(depth);
+            for (i, &depth) in depths.iter().enumerate() {
+                self.library[i] += u64::from(depth);
+                self.visible[i] += chances.get(usize::from(depth)).copied().unwrap_or(WHOLE as u64);
             }
         }
     }
@@ -243,6 +247,7 @@ impl Counts {
         add(&mut self.common, &other.common);
         add(&mut self.shown, &other.shown);
         add(&mut self.library, &other.library);
+        add(&mut self.visible, &other.visible);
         self.missing_depths |= other.missing_depths;
         self
     }
@@ -274,7 +279,8 @@ struct Panel {
 }
 
 impl Panel {
-    fn new(library: &[u64], names: &[String], labels: &[usize]) -> Self {
+    fn new(counts: &Counts, names: &[String], labels: &[usize]) -> Self {
+        let library = &counts.library;
         let mut members = [Vec::new(), Vec::new()];
         for (i, &group) in labels.iter().enumerate() {
             if group < 2 && library[i] > 0 {
@@ -287,6 +293,13 @@ impl Panel {
         };
         if members.iter().any(Vec::is_empty) {
             return no_overlap();
+        }
+        // Copy number can change the ranks of deep libraries even when
+        // every tag is detectable. Match only if individual expectations
+        // differ by at least one shared tag at the requested cutoff.
+        let visible = members.iter().flatten().map(|&i| counts.visible[i]);
+        if visible.clone().max().unwrap_or(0) - visible.min().unwrap_or(0) < WHOLE as u64 {
+            return Self { members, check: "balanced" };
         }
         let imbalanced = |members: &[Vec<usize>; 2]| {
             let [x, y] = members.each_ref().map(|indices| {
@@ -399,7 +412,9 @@ impl Detection {
                 break;
             }
         }
-        let rates: Vec<f64> = if tags < MIN_COMMON_TAGS as u64 {
+        // At the lowest occupancy boundary a tag can qualify only for
+        // noncarriers. Zero detections across the panel give no rate.
+        let rates: Vec<f64> = if tags < MIN_COMMON_TAGS as u64 || shown.iter().all(|&x| x == 0) {
             tags = 0;
             vec![1.0; individuals]
         } else {
@@ -498,7 +513,7 @@ pub fn run_with_source<S: MarkerStream>(
         source,
         Counts::new(rows * cols, n_ind),
         |counts, marker| {
-            counts.add_depths(marker, &labels, [total_g1, total_g2]);
+            counts.add_depths(marker, &labels, [total_g1, total_g2], &chances);
             if marker.n_individuals == 0 {
                 return;
             }
@@ -524,7 +539,7 @@ pub fn run_with_source<S: MarkerStream>(
     if counts.missing_depths {
         return Err("sexcheck needs a depth for each sample in each marker".into());
     }
-    let panel = Panel::new(&counts.library, &source.header().columns[2..], &labels);
+    let panel = Panel::new(&counts, &source.header().columns[2..], &labels);
     let [mask_g1, mask_g2] = panel
         .members
         .each_ref()
@@ -664,7 +679,7 @@ pub fn run_with_source<S: MarkerStream>(
         for (info, count) in &informative {
             llr_acc.add_prod(*count, info.log_ratios(detection.relative[i], least).1);
         }
-        let no_coverage = counts.library[i] == 0 || detection.rates[i] == LEAST_RATE;
+        let no_coverage = counts.library[i] == 0 || llr_acc.value() == 0.0;
         let llr = if no_coverage { 0.0 } else { llr_acc.value() };
         let log_post_odds = llr + prior_log_odds;
         let post_g1 = if no_coverage || total_informative < params.min_informative_markers {

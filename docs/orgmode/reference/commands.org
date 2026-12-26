@@ -3,9 +3,7 @@
 #+AUTHOR: Rohit Goswami, Ruhila Goswami
 
 
-All commands match the original C++ RADSex CLI interface exactly.
-
-* Number of threads
+*Number of threads.*
 
 =process= takes the number of threads with =-T= and uses one thread without it. It does
 not read =RAYON_NUM_THREADS=.
