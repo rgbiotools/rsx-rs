@@ -158,6 +158,80 @@ fn params(folder: &Path, output: &str) -> carriage::CarriageParams {
 }
 
 #[test]
+fn failed_library_and_unequal_depth_do_not_hide_linkage() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    let mut random = Random(77);
+    let mut names = (0..41).collect::<Vec<_>>();
+    let mut expected = None;
+    for reverse in [false, true] {
+        if reverse {
+            names.reverse();
+        }
+        let mut table = String::from("#Number of markers : 360\nid\tsequence");
+        let mut map = String::new();
+        for &i in &names {
+            write!(table, "\ts{i}").unwrap();
+            writeln!(map, "s{i}\t{}", if i < 20 { "M" } else { "F" }).unwrap();
+        }
+        random.0 = 77;
+        for j in 0..360 {
+            let counts: Vec<_> = (0..41)
+                .map(|i| match (i, j) {
+                    (40, _) | (20.., 300..) => 0,
+                    (0..20, _) => random.poisson(30.0),
+                    _ => random.poisson(6.0),
+                })
+                .collect();
+            write!(table, "\n{j}\t{}", random.sequence()).unwrap();
+            for &i in &names {
+                write!(table, "\t{}", counts[i]).unwrap();
+            }
+        }
+        table.push('\n');
+        std::fs::write(path.join("markers.tsv"), table).unwrap();
+        std::fs::write(path.join("popmap.tsv"), map).unwrap();
+        let mut options = params(path, "fit.tsv");
+        options.min_depth = 1;
+        carriage::run(&options).unwrap();
+        let (header, rows) = read(&path.join("fit.tsv"));
+        assert!(header.contains("n_group1:20;n_group2:20;"), "{header}");
+        for j in 300..360 {
+            assert_eq!(rows[&j]["Signif"], "True", "{j} {header} {:?}", rows[&j]);
+        }
+        if let Some(first) = &expected {
+            assert_eq!(first, &rows);
+        }
+        expected = Some(rows);
+    }
+}
+
+#[test]
+fn empty_refinement_panel_falls_back_to_the_common_markers() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    let mut table = String::from("#Number of markers : 240\nid\tsequence");
+    let mut map = String::new();
+    for i in 0..20 {
+        write!(table, "\ts{i}").unwrap();
+        writeln!(map, "s{i}\t{}", if i < 10 { "M" } else { "F" }).unwrap();
+    }
+    for j in 0..240 {
+        write!(table, "\n{j}\tACGT").unwrap();
+        for i in 0..20 {
+            let y = if i == j % 20 { 0 } else { 20 };
+            write!(table, "\t{y}").unwrap();
+        }
+    }
+    table.push('\n');
+    std::fs::write(path.join("markers.tsv"), table).unwrap();
+    std::fs::write(path.join("popmap.tsv"), map).unwrap();
+    carriage::run(&params(path, "fit.tsv")).unwrap();
+    let (header, _) = read(&path.join("fit.tsv"));
+    assert!(header.contains("n_panel:240;"), "{header}");
+}
+
+#[test]
 fn library_that_goes_with_the_sex_makes_no_false_markers() {
     let folder = tempfile::tempdir().unwrap();
     let folder = folder.path();

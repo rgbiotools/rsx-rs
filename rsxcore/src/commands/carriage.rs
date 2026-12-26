@@ -325,10 +325,11 @@ impl Design {
         if solved.is_err() {
             return 0.0;
         }
-        if free <= r {
-            return 1.0;
-        }
         let explained = dot2(&cross, &slopes);
+        if free <= r {
+            // There are no residual degrees of freedom for an adjusted R squared.
+            return (explained / total).clamp(0.0, 1.0);
+        }
         let rest = (1.0 - explained / total) * free as f64 / (free - r) as f64;
         (1.0 - rest).clamp(0.0, 1.0)
     }
@@ -974,12 +975,14 @@ fn compared_and_others(
     let mut compared = Vec::new();
     let mut others = Vec::new();
     for (column, name) in names.iter().enumerate() {
+        if exposure.size[column] == 0.0 {
+            continue;
+        }
         match (contrast(name), label(name)) {
             (contrast, Some(label)) if contrast != 0.0 => compared.push((column, contrast, label)),
-            (_, label) if exposure.size[column] > 0.0 => {
+            (_, label) => {
                 others.push((column, 0.0, label.unwrap_or("")));
             }
-            _ => {}
         }
     }
     if params.tested_only {
@@ -1061,21 +1064,47 @@ pub fn run_with_source<S: MarkerStream>(
         return Err("carriage: use a positive panel size and 0 to 10 exposure axes".into());
     }
 
-    let exposure = Exposure::learn(source, &params.exposure)?;
+    let mut members = [Vec::new(), Vec::new()];
+    for (i, name) in names.iter().enumerate() {
+        for (g, group) in [&groups.group1, &groups.group2].into_iter().enumerate() {
+            if popmap.get_group(name) == Some(group.as_str()) {
+                if strata.is_some_and(|strata| !strata.contains_key(name)) {
+                    return Err(format!("carriage: missing stratum for {name}").into());
+                }
+                members[g].push(i);
+            }
+        }
+    }
+    let exposure = Exposure::learn_for(source, &params.exposure, &members)?;
+    for (i, name) in names.iter().enumerate() {
+        if exposure.size[i] == 0.0 {
+            eprintln!("warning: carriage: excluding {name}, no reads in the table");
+        }
+    }
     if exposure.n_axes == 0 {
-        eprintln!("warning: carriage: no axes of exposure, only the size factors are in use");
+        eprintln!(
+            "warning: carriage: no exposure axes from {} shared markers. Only library sizes are in use",
+            exposure.n_panel
+        );
     }
 
     let design = compared_and_others(names, popmap, &groups, strata, &exposure, params);
     let totals = [0.5, -0.5].map(|sign| design.contrast.iter().filter(|&&g| g == sign).count());
     if totals.contains(&0) {
-        return Err("carriage: the depth table needs individuals of both groups".into());
+        return Err("carriage: both groups need individuals with reads".into());
+    }
+    let mut present = vec![[false; 2]; design.n_compared_strata];
+    for (i, _) in design.compared().enumerate() {
+        present[design.stratum[i]][usize::from(design.contrast[i] < 0.0)] = true;
+    }
+    if !present.contains(&[true, true]) {
+        return Err("carriage: no stratum contains both groups with reads".into());
     }
 
     let explained = design.explained_by_axes();
     if explained > ENTANGLED {
         eprintln!(
-            "warning: carriage: the libraries explain {:.0}% of the difference between {} and {}, so a lost marker can hardly be told from a missing one. Individuals of neither group from the same libraries help when they are in the table. Check hits in other individuals",
+            "warning: carriage: exposure axes explain {:.0}% of the difference between {} and {}. Library effects and biological dosage can both give this pattern. Check the result with --max-axes 0 and in independent libraries",
             100.0 * explained,
             groups.group1,
             groups.group2
