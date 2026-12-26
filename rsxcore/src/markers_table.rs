@@ -1,10 +1,10 @@
 // GPL-3.0-or-later
 // Copyright 2024--present rsx-rs developers
 
-//! Markers table parser: mmap + algorithmic optimizations.
+//! Bounded, line-aligned streaming over marker depth tables.
 //!
 //! Key optimizations:
-//! - mmap for zero-copy I/O
+//! - Reuse a byte buffer for complete rows, including long marker sequences
 //! - memchr-based line and field iteration
 //! - Specialized parser paths for presence-only, depth-only, and full marker rows
 //! - Bitset presence tracking via popcount
@@ -14,7 +14,10 @@ use crate::bitset::BitsetRow;
 use crate::marker::Marker;
 use crate::popmap::Popmap;
 
-use memmap2::Mmap;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::sync::Mutex;
+use std::time::SystemTime;
 use std::ops::ControlFlow;
 use std::path::Path;
 
@@ -55,7 +58,7 @@ impl Default for ParserConfig {
     }
 }
 
-/// Streaming / bounded-memory view over a marker depth table (mmap or Arrow).
+/// Streaming view over a marker depth table in TSV format.
 ///
 /// This is the central abstraction: commands consume rows without ever
 /// materializing the full n_markers × n_ind matrix in RAM. See the paper and
@@ -66,8 +69,10 @@ pub struct MarkersTableStream {
     /// Two group names to compare, or none to use the only two groups in the popmap.
     pub groups: Vec<String>,
     config: ParserConfig,
-    mmap: Mmap,
-    data_start: usize,
+    file: Mutex<File>,
+    data_start: u64,
+    len: u64,
+    modified: Option<SystemTime>,
     n_individuals: u16,
     /// Markers that were tested before the rows of this table were chosen.
     tested_before: Option<u64>,
@@ -94,7 +99,16 @@ impl MarkersTableStream {
         popmap: Option<&Popmap>,
         config: ParserConfig,
     ) -> std::io::Result<Self> {
-        let header = crate::io::table_io::TableHeader::from_file(path)?;
+        use crate::io::table_io::TableHeader;
+
+        let mut file = TableHeader::open_file(path)?;
+        let metadata = file.metadata()?;
+        let mut tested = None;
+        let mut reader = BufReader::new(&mut file);
+        let header = TableHeader::read_from(path, &mut reader, |line| {
+            tested = tested.or_else(|| tested_before(line.as_bytes()));
+        })?;
+        let data_start = reader.stream_position()?;
 
         let groups: Vec<String> = if config.compute_groups {
             if let Some(pm) = popmap {
@@ -110,40 +124,56 @@ impl MarkersTableStream {
             Vec::new()
         };
 
-        let file = std::fs::File::open(path)?;
-        let mmap = unsafe { Mmap::map(&file)? };
-        #[cfg(unix)]
-        let _ = mmap.advise(memmap2::Advice::Sequential);
-
-        let mut data_start = 0;
-        let mut tested = None;
-        // Skip arbitrary leading `#` comment lines.
-        while data_start < mmap.len() && mmap[data_start] == b'#' {
-            let end = memchr::memchr(b'\n', &mmap[data_start..])
-                .map(|p| data_start + p + 1)
-                .unwrap_or(mmap.len());
-            tested = tested.or_else(|| tested_before(&mmap[data_start..end]));
-            data_start = end;
-        }
-        // Skip the single `id\tsequence\t...` header row (never skip a data row
-        // whose marker id happens to be `"id"`).
-        if data_start < mmap.len() && mmap[data_start..].starts_with(b"id\t") {
-            data_start = memchr::memchr(b'\n', &mmap[data_start..])
-                .map(|p| data_start + p + 1)
-                .unwrap_or(mmap.len());
-        }
-
         let n_individuals = header.n_individuals;
 
         Ok(MarkersTableStream {
             header,
             groups,
             config,
-            mmap,
+            file: Mutex::new(file),
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
             data_start,
             n_individuals,
             tested_before: tested,
         })
+    }
+
+    /// Keep the same descriptor through every pass. A caller can replace the
+    /// path or truncate the input while a callback runs. The callback borrows
+    /// owned bytes, and a change in length or modification time fails the pass.
+    fn batches(&self, visit: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+        let target = if cfg!(feature = "parallel") { 32 << 20 } else { 4 << 20 };
+        self.read_batches(target, visit)
+    }
+
+    fn read_batches(&self, target: u64, mut visit: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+        let mut offset = self.data_start;
+        let mut data = Vec::new();
+        loop {
+            {
+                // Only the cursor is shared. Release it before invoking the
+                // visitor, which may itself need an independent pass.
+                let mut file = self.file.lock().map_err(|_| io::Error::other("marker table lock poisoned"))?;
+                let metadata = file.metadata()?;
+                if metadata.len() != self.len || metadata.modified().ok() != self.modified || offset > self.len {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "marker table changed during analysis"));
+                }
+                if offset == self.len {
+                    return Ok(());
+                }
+                file.seek(SeekFrom::Start(offset))?;
+                let remaining = self.len - offset;
+                let mut reader = BufReader::new((&mut *file).take(remaining));
+                data.resize(remaining.min(target) as usize, 0);
+                reader.read_exact(&mut data)?;
+                if data.last() != Some(&b'\n') {
+                    reader.read_until(b'\n', &mut data)?;
+                }
+                offset += data.len() as u64;
+            }
+            visit(&data)?;
+        }
     }
 
     /// Number of tests that a correction has to allow for when `n_rows` markers of this table are
@@ -171,20 +201,20 @@ impl MarkersTableStream {
     /// not materialize ids, sequences, or depth vectors. Large tables are
     /// counted in line-aligned parallel chunks.
     pub fn count_markers(&self) -> std::io::Result<u64> {
-        let data = &self.mmap[self.data_start..];
-        if data.is_empty() {
-            return Ok(0);
-        }
-        #[cfg(feature = "parallel")]
-        if should_use_parallel(data.len()) {
-            let chunks = line_aligned_chunks(data, 1 << 20);
-            let n: u64 = chunks
-                .par_iter()
-                .map(|chunk| self.count_present_slice(chunk))
-                .sum();
-            return Ok(n);
-        }
-        Ok(self.count_present_slice(data))
+        let mut total = 0;
+        self.batches(|data| {
+            #[cfg(feature = "parallel")]
+            if should_use_parallel(data.len()) {
+                total += line_aligned_chunks(data, 1 << 20)
+                    .par_iter()
+                    .map(|chunk| self.count_present_slice(chunk))
+                    .sum::<u64>();
+                return Ok(());
+            }
+            total += self.count_present_slice(data);
+            Ok(())
+        })?;
+        Ok(total)
     }
 
     /// Markers whose parsed depth meets `min_depth` in at least one individual.
@@ -209,15 +239,11 @@ impl MarkersTableStream {
     }
 
     /// Process all markers. Uses fast path when sequence isn't needed.
-    pub fn for_each<F>(&self, f: F) -> std::io::Result<()>
+    pub fn for_each<F>(&self, mut f: F) -> std::io::Result<()>
     where
         F: FnMut(&Marker),
     {
-        let data = &self.mmap[self.data_start..];
-        if data.is_empty() {
-            return Ok(());
-        }
-        self.dispatch_on_slice(data, f)
+        self.batches(|data| self.dispatch_on_slice(data, &mut f))
     }
 
     /// Process all markers with a callback that is compatible with parallel execution.
@@ -347,32 +373,35 @@ impl MarkersTableStream {
         P: Fn(&BitsetRow, u32) -> Option<K> + Send + Sync,
         M: Fn(K, &Marker) -> T + Send + Sync,
     {
-        let data = &self.mmap[self.data_start..];
-        if data.is_empty() {
-            return Ok(Vec::new());
-        }
+        self.collect_batches(|chunk, local| {
+            self.filter_map_presence_slice(chunk, &pred, &materialize, local);
+            Ok(())
+        })
+    }
 
-        if !should_use_parallel(data.len()) {
-            let mut out = Vec::new();
-            self.filter_map_presence_slice(data, &pred, &materialize, &mut out);
-            return Ok(out);
-        }
-
-        let chunks = line_aligned_chunks(data, 1 << 20);
-        let chunked: Vec<Vec<T>> = chunks
-            .into_par_iter()
-            .map(|chunk| {
-                let mut local = Vec::new();
-                self.filter_map_presence_slice(chunk, &pred, &materialize, &mut local);
-                local
-            })
-            .collect();
-
-        let total: usize = chunked.iter().map(Vec::len).sum();
-        let mut out = Vec::with_capacity(total);
-        for mut part in chunked {
-            out.append(&mut part);
-        }
+    #[cfg(feature = "parallel")]
+    fn collect_batches<T: Send>(
+        &self,
+        collect: impl Fn(&[u8], &mut Vec<T>) -> io::Result<()> + Sync,
+    ) -> io::Result<Vec<T>> {
+        let mut out = Vec::new();
+        self.batches(|data| {
+            if !should_use_parallel(data.len()) {
+                return collect(data, &mut out);
+            }
+            let parts: Vec<io::Result<Vec<T>>> = line_aligned_chunks(data, 1 << 20)
+                .into_par_iter()
+                .map(|chunk| {
+                    let mut local = Vec::new();
+                    collect(chunk, &mut local)?;
+                    Ok(local)
+                })
+                .collect();
+            for part in parts {
+                out.append(&mut part?);
+            }
+            Ok(())
+        })?;
         Ok(out)
     }
 
@@ -443,7 +472,7 @@ impl MarkersTableStream {
     }
 
     /// Parallel for_each when the "parallel" feature is enabled.
-    /// Splits the mmap into ~1 MiB line-aligned chunks and processes them
+    /// Splits each batch into ~1 MiB line-aligned chunks and processes them
     /// concurrently with rayon. The closure must be `Send + Sync`.
     ///
     /// The order of the calls is not specified and the closure has no state of its
@@ -454,21 +483,14 @@ impl MarkersTableStream {
     where
         F: Fn(&Marker) + Send + Sync,
     {
-        let data = &self.mmap[self.data_start..];
-        if data.is_empty() {
-            return Ok(());
-        }
-
-        if !should_use_parallel(data.len()) {
-            return self.dispatch_on_slice(data, |m| f(m));
-        }
-
-        let target_chunk = 1 << 20;
-        let chunks = line_aligned_chunks(data, target_chunk);
-
-        chunks
-            .into_par_iter()
-            .try_for_each(|chunk| self.process_slice_serial(chunk, &f))
+        self.batches(|data| {
+            if !should_use_parallel(data.len()) {
+                return self.dispatch_on_slice(data, &f);
+            }
+            line_aligned_chunks(data, 1 << 20)
+                .into_par_iter()
+                .try_for_each(|chunk| self.process_slice_serial(chunk, &f))
+        })
     }
 
     /// Collect mapped marker values in table order, using parallel parsing for large inputs.
@@ -481,42 +503,13 @@ impl MarkersTableStream {
         T: Send,
         F: Fn(&Marker) -> Option<T> + Send + Sync,
     {
-        let data = &self.mmap[self.data_start..];
-        if data.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        if !should_use_parallel(data.len()) {
-            let mut collected = Vec::new();
-            self.dispatch_on_slice(data, |marker| {
+        self.collect_batches(|chunk, local| {
+            self.dispatch_on_slice(chunk, |marker| {
                 if let Some(item) = filter_map(marker) {
-                    collected.push(item);
+                    local.push(item);
                 }
-            })?;
-            return Ok(collected);
-        }
-
-        let target_chunk = 1 << 20;
-        let chunks = line_aligned_chunks(data, target_chunk);
-        let chunked: Vec<std::io::Result<Vec<T>>> = chunks
-            .into_par_iter()
-            .map(|chunk| {
-                let mut local = Vec::new();
-                self.dispatch_on_slice(chunk, |marker| {
-                    if let Some(item) = filter_map(marker) {
-                        local.push(item);
-                    }
-                })
-                .map(|()| local)
             })
-            .collect();
-
-        let mut collected = Vec::new();
-        for chunk in chunked {
-            let mut chunk = chunk?;
-            collected.append(&mut chunk);
-        }
-        Ok(collected)
+        })
     }
 
     /// Internal dispatcher: run the appropriate specialized parser on a data slice,
@@ -565,36 +558,28 @@ impl MarkersTableStream {
         Fold: Fn(&mut Acc, &Marker) + Send + Sync + Clone,
         Reduce: Fn(Acc, Acc) -> Acc + Send + Sync,
     {
-        let data = &self.mmap[self.data_start..];
-        if data.is_empty() {
-            return Ok(init);
-        }
-
-        if !should_use_parallel(data.len()) {
-            let mut local = init;
-            self.dispatch_on_slice(data, |marker| {
-                fold(&mut local, marker);
-            })?;
-            return Ok(local);
-        }
-
-        let target_chunk = 1 << 20;
-        let chunks = line_aligned_chunks(data, target_chunk);
-
-        let result = chunks
-            .into_par_iter()
-            .fold(
-                || init.clone(),
-                |mut local, chunk| {
-                    let _ = self.dispatch_on_slice(chunk, |marker| {
-                        fold(&mut local, marker);
-                    });
-                    local
-                },
-            )
-            .reduce(|| init.clone(), reduce);
-
-        Ok(result)
+        let mut result = None;
+        self.batches(|data| {
+            let batch = if should_use_parallel(data.len()) {
+                line_aligned_chunks(data, 1 << 20)
+                    .into_par_iter()
+                    .try_fold(|| init.clone(), |mut local, chunk| {
+                        self.dispatch_on_slice(chunk, |marker| fold(&mut local, marker))?;
+                        Ok::<_, io::Error>(local)
+                    })
+                    .try_reduce(|| init.clone(), |left, right| Ok(reduce(left, right)))?
+            } else {
+                let mut local = init.clone();
+                self.dispatch_on_slice(data, |marker| fold(&mut local, marker))?;
+                local
+            };
+            result = Some(match result.take() {
+                Some(total) => reduce(total, batch),
+                None => batch,
+            });
+            Ok(())
+        })?;
+        Ok(result.unwrap_or(init))
     }
 }
 
@@ -834,6 +819,50 @@ mod tests {
     use super::*;
     use crate::io::table_io::fast_parse_u16;
     use proptest::prelude::*;
+
+    #[test]
+    fn truncating_the_input_during_a_visit_returns_an_error() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("markers.tsv");
+        std::fs::write(&path, "id\tsequence\ta\n1\tAC\t3\n2\tGT\t4\n").unwrap();
+        let stream = MarkersTableStream::open(&path, None, ParserConfig::default()).unwrap();
+        let mut visited = 0;
+        let result = stream.for_each(|_| {
+            visited += 1;
+            if visited == 1 {
+                assert_eq!(stream.count_markers().unwrap(), 2);
+                File::create(&path).unwrap();
+            }
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert!(stream.count_markers().is_err());
+    }
+
+    #[test]
+    fn visitors_share_the_same_header_and_keep_the_last_unterminated_row() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("markers.tsv");
+        std::fs::write(&path, "#note\r\n#source:rsx-subset;n_markers:63\r\nid\tsequence\ta\r\nid\tAC\t2\r\n1\tGT\t4").unwrap();
+        let stream = MarkersTableStream::open(&path, None, ParserConfig::default()).unwrap();
+        assert_eq!(stream.n_tests(2), 63);
+        assert_eq!(stream.count_markers().unwrap(), 2);
+        let rows = b"id\tAC\t2\r\n1\tGT\t4";
+        for target in 1..=rows.len() {
+            let mut output = Vec::new();
+            stream.read_batches(target as u64, |batch| {
+                assert!(!batch.is_empty());
+                output.extend_from_slice(batch);
+                if output.len() < rows.len() {
+                    assert_eq!(batch.last(), Some(&b'\n'));
+                }
+                Ok(())
+            }).unwrap();
+            assert_eq!(output, rows);
+        }
+        let mut ids = Vec::new();
+        stream.for_each(|m| ids.push(m.id.clone())).unwrap();
+        assert_eq!(ids, ["id", "1"]);
+    }
 
     #[test]
     fn tested_before_reads_the_comment_of_signif_and_subset_only() {

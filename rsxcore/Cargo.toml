@@ -58,7 +58,6 @@ indexmap = "2"
 memchr = "2"
 ahash = "0.8"
 rayon = { version = "1.10", optional = true }
-memmap2 = "0.9"
 # mpi 0.8.2 uses bindgen 0.72, which exposes OpenMPI 5 status fields.
 mpi = { version = "0.8.2", optional = true }
 lz4_flex = "0.14"

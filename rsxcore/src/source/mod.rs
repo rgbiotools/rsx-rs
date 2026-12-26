@@ -4,7 +4,7 @@
 //! Marker source abstraction.
 //!
 //! A `MarkerStream` is anything that can hand a stream of markers to the
-//! analysis commands, regardless of where the data physically lives (mmap'd
+//! analysis commands, regardless of where the data physically lives (buffered
 //! TSV, in-memory Arrow RecordBatches, or a spilled Parquet temp file).
 //!
 //! The existing TSV reader (`crate::markers_table::MarkersTableStream`) gets
@@ -165,7 +165,7 @@ impl MarkerStream for crate::markers_table::MarkersTableStream {
         &self.header
     }
 
-    // freq_histogram_columnar: default (TSV path stays mmap + bitset stream)
+    // freq_histogram_columnar: default (TSV path stays a buffered bitset stream)
 
     fn groups(&self) -> &[String] {
         &self.groups
