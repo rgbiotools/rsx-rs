@@ -152,12 +152,9 @@ fn ln_factorial_excess(n: f64) -> f64 {
     }
 }
 
-/// Logarithm of the hypergeometric probability of the 2x2 table with rows (a, c) and (b, d).
-///
-/// The terms n ln n of the nine factorials add up to the deviance of the table from the
-/// product of its margins. No large terms are left that cancel. The table without individuals
-/// is the only one with its margins, so its probability is 1.
-pub(crate) fn ln_hypergeometric(a: u64, b: u64, c: u64, d: u64) -> f64 {
+/// Sum of the four Poisson deviances. Products of two cell counts
+/// fit in a u64, so even a residual of one count survives division.
+pub(crate) fn table_deviance(a: u64, b: u64, c: u64, d: u64) -> f64 {
     let total = a + b + c + d;
     if total == 0 {
         return 0.0;
@@ -173,15 +170,23 @@ pub(crate) fn ln_hypergeometric(a: u64, b: u64, c: u64, d: u64) -> f64 {
         (c, row1, col2, -gap),
         (d, row2, col2, gap),
     ];
-    let mut sum = -ln_factorial_excess(n);
-    for margin in [row1, row2, col1, col2] {
-        sum += ln_factorial_excess(margin as f64);
+    crate::eft::sum_of(cells.map(|(cell, row, col, gap)| {
+        deviance(cell as f64, row as f64 * col as f64 / n, gap)
+    }))
+}
+
+/// Log probability with the factorials split into their leading terms
+/// (the deviance) and their remainders. This also gives zero for an empty table.
+pub(crate) fn ln_hypergeometric(a: u64, b: u64, c: u64, d: u64) -> f64 {
+    let mut sum = Sum2::from_value(-ln_factorial_excess((a + b + c + d) as f64));
+    for margin in [a + c, b + d, a + b, c + d] {
+        sum.add(ln_factorial_excess(margin as f64));
     }
-    for (cell, row, col, gap) in cells {
-        let (cell, expected) = (cell as f64, row as f64 * col as f64 / n);
-        sum -= ln_factorial_excess(cell) + deviance(cell, expected, gap);
+    for cell in [a, b, c, d] {
+        sum.add(-ln_factorial_excess(cell as f64));
     }
-    sum
+    sum.add(-table_deviance(a, b, c, d));
+    sum.value()
 }
 
 /// Largest relative error that one step adds to the weight of a table in
@@ -210,6 +215,13 @@ pub(crate) fn is_likelier(grow: [u64; 2], shrink: [u64; 2], steps: u64) -> bool 
         ratio = divide(multiply(ratio, above), below);
     }
     (ratio.0 - 1.0) + ratio.1 > TIE
+}
+
+/// A step of the hypergeometric recurrence with a carried rounding error.
+pub(crate) fn fisher_step(value: (f64, f64), shrink: [f64; 2], grow: [f64; 2]) -> (f64, f64) {
+    let above = two_prod_fma(shrink[0], shrink[1]);
+    let below = two_prod_fma(grow[0], grow[1]);
+    divide(multiply(value, above), below)
 }
 
 /// Product of two numbers that are given as sums of a large and a small part.

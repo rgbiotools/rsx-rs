@@ -334,6 +334,13 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         unsigned long long b = total_group1 - n1;
         unsigned long long c = n2;
         unsigned long long d = total_group2 - n2;
+        if (a > c || (a == c && b > d)) {
+            unsigned long long first = a, second = b;
+            a = c;
+            b = d;
+            c = first;
+            d = second;
+        }
 
         double observed = exp(rsx_log_hypergeometric(a, b, c, d));
         unsigned long long tables = 1ull + (b < c ? b : c) + (a < d ? a : d);
@@ -355,14 +362,23 @@ const CUDA_KERNEL_SOURCE: &str = r#"
             double shrink1 = (double)shrinking1;
             double shrink2 = (double)shrinking2;
             double relative = 1.0;
+            struct RsxPair wide = {1.0, 0.0};
             double steps = 0.0;
             while (shrink1 > 0.0 && shrink2 > 0.0) {
                 grow1 += 1.0;
                 grow2 += 1.0;
                 double step = shrink1 * shrink2 / (grow1 * grow2);
+                if (tables > 4096ull) {
+                    wide = rsx_divide(
+                        rsx_multiply(wide, rsx_exact_product(shrink1, shrink2)),
+                        rsx_exact_product(grow1, grow2)
+                    );
+                    relative = wide.large;
+                } else {
+                    relative *= step;
+                }
                 shrink1 -= 1.0;
                 shrink2 -= 1.0;
-                relative *= step;
                 steps += 1.0;
                 double excess = relative - 1.0;
                 bool counts_here = fabs(excess) <= RSX_STEP_ERROR * steps
@@ -407,6 +423,15 @@ const CUDA_KERNEL_SOURCE: &str = r#"
         double c = (double)n2;
         double d = (double)(total_group2 - n2);
         double n = (double)total_group1 + (double)total_group2;
+        if (n == 0.0) {
+            p_values[index] = 1.0;
+            return;
+        }
+        unsigned long long ad = (unsigned long long)n1 * (total_group2 - n2);
+        unsigned long long bc = (unsigned long long)n2 * (total_group1 - n1);
+        double size = (double)(ad > bc ? ad - bc : bc - ad) / n;
+        double gap = ad > bc ? -size : size;
+        double gaps[4] = {gap, -gap, -gap, gap};
 
         double row1 = a + c;
         double row2 = b + d;
@@ -419,12 +444,8 @@ const CUDA_KERNEL_SOURCE: &str = r#"
 
         double g = 0.0;
         for (int cell = 0; cell < 4; ++cell) {
-            double observed = observations[cell];
-            if (observed <= 0.0) continue;
             double expected = rows[cell] * columns[cell] / n;
-            if (expected > 0.0) {
-                g += observed * log(observed / expected);
-            }
+            g += rsx_deviance(observations[cell], expected, gaps[cell]);
         }
         g *= 2.0;
 
