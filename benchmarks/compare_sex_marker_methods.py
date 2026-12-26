@@ -382,7 +382,9 @@ def summary(args: argparse.Namespace, every: dict[str, dict]) -> None:
         for d in MIN_DEPTHS
     }
     if groups.keys() != expected_keys:
-        sys.exit(f"unexpected or missing methods: {sorted(groups.keys() ^ expected_keys)}")
+        sys.exit(
+            f"unexpected or missing methods: {sorted(groups.keys() ^ expected_keys)}"
+        )
     lines = []
     for (species, *method), designs in groups.items():
         for design in DESIGNS:
