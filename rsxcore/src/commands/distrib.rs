@@ -136,8 +136,8 @@ pub fn run_with_source<S: MarkerStream>(
     }
 
     let n_tests = source.n_tests(n_markers);
-    // A marker that nobody in the two groups has is no test of the false discovery rate.
-    // Markers that the first table had and this one lacks are tests.
+    // The distribution omits cell (0, 0). Its FDR family covers the
+    // displayed markers plus tests inherited from an upstream filter.
     let in_groups: u64 = cells.iter().map(|c| c.2).sum();
     let n_fdr_tests = in_groups + n_tests.saturating_sub(n_markers);
     let (p_corrected_vals, signif_flags, corr_label, threshold_note): (
@@ -182,11 +182,17 @@ pub fn run_with_source<S: MarkerStream>(
         },
     };
     comparison.warn("distrib");
+    if matches!(params.correction, CorrectionMethod::Fdr) && n_fdr_tests != n_tests {
+        eprintln!(
+            "distrib: FDR uses {n_fdr_tests} tests. {} rows appear only outside the compared groups. Use signif for FDR over all {n_tests} tests",
+            n_tests - n_fdr_tests
+        );
+    }
 
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
     writeln!(
         output,
-        "#source:rsx-distrib;min_depth:{};signif_threshold:{};correction:{};n_markers:{};n_tests:{};smallest_p:{}",
+        "#source:rsx-distrib;min_depth:{};signif_threshold:{};correction:{};n_markers:{};n_tests:{};n_fdr_tests:{n_fdr_tests};smallest_p:{}",
         params.min_depth,
         Cg(threshold_note),
         corr_label,
@@ -218,7 +224,7 @@ pub fn run_with_source<S: MarkerStream>(
             count,
             Cg(p),
             Cg(p_corrected_vals[i]),
-            if signif_flags[i] { "True" } else { "False" },
+            if count > 0 && signif_flags[i] { "True" } else { "False" },
             Cg(bias)
         )?;
         if params.output_bayes {

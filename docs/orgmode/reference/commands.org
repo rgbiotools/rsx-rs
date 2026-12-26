@@ -70,19 +70,19 @@ rsx distrib -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0
 | =--bayes= | false | Add Bayes Factor + posterior columns per cell (see "priors") |
 | =-C=, =--disable-correction= | false | Legacy alias for =--correction none= |
 
-Correction note:
+The correction uses the following counts.
 
-- =bonferroni= follows RADSex: each cell's p is compared to =S / n_markers=
-  (marker-table size), preserving byte-compatible significance flags with
-  C++ RADSex when groups are explicit.
-- =fdr= applies Benjamini–Hochberg across markers. The implementation computes
-  one p-value per presence-count cell and weights it by the cell's =Markers=
-  count, which is equivalent to applying the procedure to the expanded list of
-  marker p-values without materializing that list.
-- =none= uses the raw threshold =S= on each cell p-value.
-
-The metadata header reports =n_markers= and =n_tests= from this marker-level
-testing universe. Empty cells have zero multiplicity and cannot be significant.
+- =n_markers= counts markers at the chosen depth in any column of the input.
+- =n_tests= includes tests from a preceding =signif= or =subset= run.
+  Bonferroni uses this count. The field =signif_threshold= gives the raw
+  cutoff after division for Bonferroni, and the requested level otherwise.
+- =n_fdr_tests= gives the number used by =distrib --correction fdr=.
+  The distribution omits the cell (0, 0), so it excludes markers visible
+  only outside the compared groups. It retains tests inherited from a
+  preceding filter. Benjamini and Hochberg weight the remaining cells by
+  their marker counts. Use =signif= for FDR across all =n_tests=.
+- =none= compares the raw p-value with =-S=. A cell with no observed markers
+  always has =Signif= equal to =False=.
 
 The last field of the header, =smallest_p=, is the p-value of a perfect marker, in
 all individuals of one group and in none of the other. No marker has a smaller
@@ -123,8 +123,10 @@ rsx signif -t <table.tsv> -p <popmap.tsv> -o <output.tsv> [-d 5] [-G M,F] [-S 0.
 The comment line states how many markers were tested (=n_markers=). The rows of a table
 from =signif= or =subset= were chosen for their p-values or counts, so a second run on
 such a table corrects for the =n_markers= of its comment line and passes the number on.
-=distrib=, =triage=, =subset=, =carriage= and =map= do the same. All other commands count the rows of
-the table, so give them the one from =process= or =merge=.
+=distrib=, =triage=, =cmh=, =subset=, =carriage= and =map= also read this
+count. For Benjamini and Hochberg, each omitted row counts with \(p=1\).
+That is conservative when a small p-value was left out. To recover the
+ranks of the original table, test the full table before selecting rows.
 
 Two-pass streaming for Bonferroni / none: pass 1 counts markers, pass 2 writes
 directly with O(n_individuals) working memory.
@@ -133,12 +135,10 @@ The first line of the table ends with =smallest_p=, the p-value of a perfect
 marker, and a warning tells when no marker can pass (see =distrib=). FASTA has no
 such line, but the warning is the same.
 
-FDR correction (=--correction fdr=) stores all marker p-values (O(n_markers)
-floats) for Benjamini–Hochberg, then *re-streams* the table to write hits — it
-does **not** materialize full sequences/depths for every marker. Still not
-suitable for panels where even a float per marker exceeds RAM. Combining
-=--output-fasta= with FDR is rejected with an error (use table output or
-Bonferroni/none for FASTA).
+For FDR, counts of the two groups index a histogram of p-values. With
+\(m\) and \(f\) individuals it has at most \((m+1)(f+1)\) cells. A
+second pass writes hits. =--output-fasta= with FDR is rejected. Use
+table output, or choose Bonferroni or no correction for FASTA.
 
 =--bayes= is table output. It adds =Bayes_Factor= and
 =Posterior_SexLinked= columns, where the posterior treats either compared
@@ -480,18 +480,22 @@ rsx cmh -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <cmh.tsv> \
 | Flag | Default | Description |
 |------+---------+-------------|
 | =-t=, =--markers-table= | | Marker depth table |
-| =-p=, =--popmap= | | 2-col =individual\tgroup= or 3-col =individual\tgroup\tstratum= |
-| =--strata= | | Optional separate 2-col =individual\tstratum= TSV |
+| =-p=, =--popmap= | | Two columns =individual\tgroup= with =--strata=, or three columns =individual\tgroup\tstratum= |
+| =--strata= | | Two columns =individual\tstratum=. Replaces the third column of the population map |
 | =-o=, =--output-file= | | Output table |
 | =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
 | =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
 | =-q=, =--q-threshold= | 0.05 | BH FDR cutoff on CMH p-values |
 | =--heterogeneity-threshold= | 0.01 | Breslow–Day homogeneity flag cutoff |
 | =--no-continuity= | false | Disable Yates 0.5 continuity correction on CMH \(\chi^2\) |
-| =--all= | false | Write all tested markers |
+| =--all= | false | Write all markers with a within-stratum comparison |
 
-Without =--all=, the output has the markers with =CMH_Q= below =-q=, and those with
-=Heterogeneous= equal to =True= whatever their =CMH_Q=.
+Each member of a compared group needs a stratum. A stratum with one group
+contributes no contrast. The command reports =n_informative= rows with
+variation in a stratum containing both groups. The correction counts all
+=n_tested= markers, including fixed rows and rows dropped by an upstream
+filter at \(p=1\). Without =--all= the command writes rows with =CMH_Q=
+below =-q= and rows flagged =Heterogeneous= at any =CMH_Q=.
 
 Uses precomputed per-stratum bitset masks (=popcount(row & mask)=) to
 evaluate all strata in a single parallel pass without hash lookups.
