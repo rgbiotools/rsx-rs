@@ -9,27 +9,34 @@ of six species and see which markers the programs recover.
 
 * In short
 
-- *Ten fish of each sex or fewer:* =signif= with the Bonferroni correction cannot report a
-  marker from a table with more than about 870 tested markers. An empty result says nothing.
-- *Fifteen fish of each sex* are enough for markers that every male carries. At 20 reads
-  =signif -d 1= finds three in four of them.
-- *Markers that only a part of the males carry* need 30 to 50 fish of each sex.
-- *A low minimum depth finds more.* At 15 fish and 20 reads =signif= finds 76% of the markers
-  of every Y with =-d 1= and 18% with =-d 5=, because such a marker has only half the reads.
-- *Keep both sexes in every library, and take them from the same families.* Otherwise the
-  commands report markers that have nothing to do with the sex, and more fish make this
-  worse.
+- *Count the tests before interpreting an empty result.* With 15 fish of
+  each sex the default chi-squared test cannot pass when the table
+  has more than 156,919 tests,
+  even for a marker seen in every male and no female. In one library at
+  depth 20, the median test count at =-d 1= was 167,444. No marker passed.
+- *Read depth changes both sides of the calculation.* At =-d 5= the
+  median fell to 132,926 tests. The command found 16% of the markers
+  carried by every male. With 20 fish of each sex it found 55% at
+  =-d 5= and 95% at =-d 1=. Neither cutoff wins in every design.
+- *A marker can be absent from part of a sex.* With 30 fish of each sex
+  in the same design, =signif -d 1= recovered 93% of the markers carried
+  by 80% of males, but only 22% of those carried by 60%.
+- *Sample both sexes from each family, population and library.* In the
+  simulations a difference between libraries could produce hundreds of
+  apparent sex markers. More fish can make that difference easier to see.
 
 * The smallest groups that can pass
 :PROPERTIES:
 :CUSTOM_ID: smallest
 :END:
 
-The Bonferroni correction multiplies each p-value by the number of markers in the table. A
-small group has a smallest possible p-value, the one of a marker in every male and no
-female. When even that one fails, =signif= cannot report anything, whatever the genome
-holds. This table gives the largest number of tested markers with which a marker can still
-pass.
+The default =signif= test uses a continuity correction and compares
+each p-value with 0.05 divided by the number of tests. The inequality
+is strict. A marker present in every male and no female gives the
+smallest possible p-value for equal groups. The table gives the last
+test count at which the indicated pattern can pass. The two right
+columns use the nearest whole number of males. For very small p-values
+the floor of \(10^{-16}\) in corrected tests limits the counts.
 
 # table limits
 | Fish of each sex | all males, =chisq= | all males, =fisher= | 80% of males, =chisq= | 60% of males, =chisq= |
@@ -45,12 +52,13 @@ pass.
 | 40               |                any |                 any |                   any |             2,400,000 |
 # end limits
 
-The columns for 80% and 60% of the males show how much larger the groups have to be when
-some males lack the marker or its reads. =--test fisher= allows somewhat smaller groups. So
-does =--correction fdr= when a table holds many markers of the sex: with ten fish and 20
-reads, =signif= found none of the markers of every Y with the Bonferroni correction and 88%
-with =fdr=. The simulated species has 600 markers of the sex. One with a handful gains
-little.
+With ten fish of each sex that ceiling is 877 for the default test and
+4,618 for Fisher's exact test. The Benjamini-Hochberg rule, selected by
+=--correction fdr=, also depends on how many markers have small p-values.
+With one library at depth 20 and 15 fish of each sex, =signif -d 1=
+found 98.5% of the markers carried by every male under this rule. With
+ten fish it found none. The simulation supplies 600 sex markers. A
+species with few such markers can gain much less.
 
 =rsx= writes the number of tested markers in the first line of its results. Compare it with
 the row of your groups before you read an empty result.
@@ -60,7 +68,11 @@ the row of your groups before you read an empty result.
 Two tables can have the same fish and the same sex markers, yet differ in
 the number of tests. The other tags set the Bonferroni cutoff. A tag with
 one read in one fish counts at =-d 1=. The first table varies the number
-of rare tags in simulated data. The second gives counts for four species.
+of rare tags at depth 20. The second starts from every tag in the raw
+reads of four species and gives hits and tests. In ayu, =-d 1= gives
+16 hits in 7,338,124 tests and =-d 5= gives 47 in 213,624. The comparison
+of six species below starts with tags that already have five reads in
+at least one fish. Lowering the cutoff there cannot restore excluded tags.
 
 # table sizes
 | Fish of each sex | Table                    | Tested at =-d 1= | Tested at =-d 5= | =signif -d 1=, all males | =signif -d 5=, all males | =cmh -d 1=, all males | =carriage -d 1=, all males | =signif -d 1=, 80% | =signif -d 5=, 80% |
@@ -125,11 +137,12 @@ A =triage= hit in the figures passes the posterior rule, strictly above
    rows are the commands, the columns the designs of the libraries.
 #+end_export
 
-All commands ran at =-d 1=, and =signif= also at =-d 5=. Of the two that use the Bonferroni
-correction, only =carriage= finds markers with ten fish, because it uses the number of reads
-and not only their presence. =cmh= and =triage= find more than =signif=, but their rules
-allow a share of false hits. In the first two designs every command kept its promise at each
-group size and depth.
+The figures use =-d 1= for all commands and also show =signif -d 5=.
+With ten fish of each sex and one library at depth 20, =carriage= found
+72% of markers carried by every male. It uses read counts. The presence
+test in =signif= could find none with the same Bonferroni rule. The
+numbers for =cmh= and =triage= use other rules. A red corner in a figure
+flags the error check described below.
 
 The next table asks how often at least one of ten markers would appear
 among the hits. If the program found \(h\) of the 150 markers of a class,
@@ -186,10 +199,11 @@ A low count for =carriage= warrants checking whether
    10% of the females as well.
 #+end_export
 
-With 15 fish of each sex =signif= finds 2% of the markers that 80% of the males carry, with
-30 it finds 97%. For 60% of the males the same step is from 30 fish (38%) to 50 (99%).
-Several types of the Y in one species have this effect too, because the males of one type
-lack the markers of the others.
+In one library at depth 20, =signif -d 1= recovered 16% of the markers
+carried by 80% of males with 20 fish of each sex, and 93% with 30.
+For markers carried by 60% of males, recovery rose from 22% with 30 fish
+to 96% with 50. A locus can segregate in every family even if a particular
+tag occurs on only one type of Y.
 
 * Where the commands fail
 
@@ -265,29 +279,32 @@ that the p-values are calibrated.
 | Males at a fifth of the reads                     | 7 / 0         | 0 / *100*     | 61 / *14*     | 34 / 2     | 52 / 0          | 53 / 0                       |
 # end scenarios-15
 
-- *The library goes with the sex.* =signif= and =triage= report tags that one kind of
-  library loses. With 30 fish of each sex all tables of =signif= have false hits, and more
-  than half of the hits of =triage= are false. =cmh= with the library as the stratum keeps
-  its level, as long as each library holds both sexes. So does =carriage=, which is not told
-  the libraries.
-- *A library for each sex.* No method can tell the two apart. =cmh= says so and gives no
-  result. =carriage= warns, and reports next to nothing but wrong tags. Fish of unknown sex
-  in the same libraries help it, but at 30 fish one table in four still has a false hit.
-- *One sex has fewer reads.* The strata of =cmh= do not help, because all fish are in one
-  library. =carriage= keeps its level at 20 and 40 reads. With 30 fish and 10 reads, of
-  which the males have two, it had a false hit in 6 of 20 tables, and with 5 reads in 14.
-- *Relatives.* Brothers share their Y and long stretches of the other chromosomes. When
-  males and females come from different families no command keeps its level, and with 30
-  fish =carriage= loses nearly all markers as well. The same families for both sexes do no
-  harm.
-- *Two populations in different shares.* =cmh= with the population as the stratum is right.
-  With 30 fish =signif= has a false hit in two tables of three, and =carriage= fails: it
-  takes the difference between the populations for one between libraries.
-- *Tags on fragments of two lengths*, as an insertion makes them, give false hits in
-  =carriage= when the library goes with the sex and the groups are large.
-- *Wrong labels.* One wrong label in 15 costs =signif= everything with 15 fish of each sex
-  and almost nothing with 30. With one in five, only =cmh= and =triage= find most markers
-  with 30 fish. Run =rsx sexcheck= first.
+- *Libraries divided 80 to 20 by sex.* With 30 fish of each sex,
+  =signif -d 1= had a false hit in 18 of 20 tables. For =triage= the mean
+  false share was 51%. Stratifying by library in =cmh= gave a mean below
+  1%. The exposure fit in =carriage= found 93% of the shared markers
+  with no false hits. Adding tags on fragments of two lengths gave
+  false hits in 14 tables, and a cut site used in one kind of library
+  alone gave them in six.
+- *A separate library for each sex.* No within-library comparison exists.
+  All 20 tables at 30 fish gave false hits with =carriage=. Adding 40
+  fish of unknown sex to the libraries reduced that count to two.
+- *Shallow males.* In one library, 30 males and 30 females at depths
+  4 and 20 gave false hits in 19 tables with =signif -d 1= and none
+  with =carriage=. At depths 1 and 5, =carriage= had a false hit in
+  eight tables. A library label cannot correct a depth difference
+  within a library.
+- *Relatives.* With three families of each sex and no family shared,
+  all 20 tables at 30 fish gave false hits with both Bonferroni tests.
+  Sampling both sexes in each of three families gave none. Hits called
+  =near= are counted apart throughout.
+- *Two populations divided 80 to 20 by sex.* With 30 fish of each sex,
+  =signif -d 1= had a false hit in three tables and =carriage= in 16.
+  The mean false share for =cmh= stratified by population was below 1%.
+- *Labels that disagree with the genotype.* One such fish in 15 reduced
+  recovery by =signif -d 5= from 16% to zero with 15 fish of each sex.
+  With 30 fish the corresponding figures were 79% and 62%. When one in
+  five differed, =signif= found none, =triage= found 71% and =cmh= 90%.
 
 ** Markers carried by one type of Y chromosome
 
@@ -342,14 +359,21 @@ false hits across all 20 seeds.
 | Males at a fifth of the reads          |               20 |    10 |                      2 of 20 |                                    0 |                       1 |                     1 |
 # end lost
 
-With one library, 50 fish of each sex and 40 reads, =carriage= found none of the markers in
-any of the 20 tables. The other commands found all of them. With 20 reads this happened in 5
-of 20 tables.
+A marker can have fewer reads in one group because it lies on the X,
+or because a library loses fragments of its length. The exposure fit
+uses shared tags to estimate the latter effect. A check on the support
+for each axis limits how much a small set of tags can influence the fit.
 
-Males have one X, so the tags of the X have half the reads in every male. With many fish and
-reads the command learns this as an axis, as if a library caused it, and then explains the
-markers of the sex with it. In one such table it found 0 of 150 markers. It found all 150
-when the 150 tags of the X were taken out of the table, and also with =--max-axes 0=:
+In one library with 50 fish of each sex at depth 40, =carriage= found
+all 150 shared markers in all 20 tables. One table also had a false hit.
+The table above lists the designs in which a loss remained. With
+balanced libraries, ten fish of each sex and depth 20, one fit found
+74 markers. The warning at =axes_explain= above 0.8 did not fire.
+In the 80 to 20 design with 20 fish and depth 5, three tables lost
+markers without this warning. Turning off the axes gave false hits
+in all 20 tables of that design.
+
+To compare both fits on the same reads, use one seed and one table.
 
 #+begin_src bash
 python benchmarks/simulate_ground_truth.py table --outdir t --fish 50 --depth 40 --seed 4
@@ -357,12 +381,12 @@ rsx carriage -t t/markers.tsv -p t/popmap.tsv -G M,F -o learned.tsv
 rsx carriage -t t/markers.tsv -p t/popmap.tsv -G M,F --max-axes 0 -o size_only.tsv
 #+end_src
 
-The sign is an =axes_explain= above 0.8 in the first line of the result, for which the
-command warns. A library that goes with the sex gives the same sign. When all fish were in
-one library, repeat the run with =--max-axes 0=.
-
-The other warning, =excess= above 6, came in all tables with one library and 15 fish of each
-sex, where nothing was wrong. Markers of the sex that just miss the threshold cause it.
+Inspect both =axes_explain= and =excess=. The first asks how well the
+fitted axes separate the groups. The second compares the count of
+small p-values with its expectation. Real markers and a library effect
+can both increase that count. A run with =--max-axes 0= is a sensitivity
+check. Choosing the longer list after running both invalidates a test
+at the stated level.
 
 * How far to trust the posterior
 :PROPERTIES:
@@ -384,10 +408,11 @@ is the mean number of markers per table, rounded to a whole marker.
 | 50               |             572 |               0 |                650 |                 88 |
 # end triage
 
-=triage= states for each marker a probability that it is linked to the sex. Of the markers
-with a stated 0.9, nine in ten should be. Each cell has two numbers: the mean of what was
-stated, and the share of the markers that are linked, for 30 fish of each sex, all four
-depths, and =-d 1=. /Linked/ means that X and Y of the species differ in the tag.
+Do markers with a posterior near 0.9 turn out to be linked nine times
+in ten? Each cell gives the mean reported probability and the observed
+fraction linked for 30 fish of each sex across all four depths at =-d 1=.
+A tag counts as linked when its frequency differs between X and Y in
+the simulated species. As above, the class =near= is left out.
 
 # table reliability
 | Stated posterior |  One library | Two kinds of library, 50 : 50 by sex | Two kinds of library, 80 : 20 by sex | Two kinds of library, one for each sex | Males at a fifth of the reads |
@@ -400,15 +425,15 @@ depths, and =-d 1=. /Linked/ means that X and Y of the species differ in the tag
 | 0.99 to 1        | 1.000, 1.000 |                         1.000, 1.000 |                         0.999, 0.724 |                           1.000, 0.089 |                  0.999, 0.557 |
 # end reliability
 
-The stated values are the same in all columns because the default model looks only at the
-difference between the numbers of males and females with the marker. Each further fish
-multiplies the odds by nine, so that one difference falls into each of the inner rows.
+With groups of equal size the default model uses the difference in
+the numbers of carriers. A step of one changes the directional odds
+by a factor of nine. In the two balanced designs nearly all markers
+in the bin with a mean posterior of 0.048 were linked. In the other
+three designs only 8% to 19% of markers with a mean posterior of
+0.974 were linked.
 
-With good libraries the posterior is too low: nearly all markers with a stated 0.05 are
-linked. It is far too high when the library or the number of reads goes with the sex: of the
-markers with a stated 0.97, more than eight in ten are not linked. The next table has the
-markers that =triage= calls, with a posterior of 0.9 or more, at 20 reads. The numbers of
-markers are sums over 20 tables.
+The next table includes just the markers above the posterior threshold
+of 0.9 at depth 20. Counts are totals over 20 tables.
 
 # table called
 | Design                                            | 15 fish: markers | 15 fish: stated | 15 fish: linked | 30 fish: markers | 30 fish: stated | 30 fish: linked |
@@ -434,40 +459,41 @@ markers are sums over 20 tables.
 | Males at a fifth of the reads                     |             4239 |            0.99 |            0.86 |             7107 |            0.99 |            0.86 |
 # end called
 
-The posterior is overconfident when
-
-- the library goes with the sex, also at 80 : 20,
-- one sex has fewer reads,
-- males and females come from different families, or one sex from a single one,
-- the groups are small and the species has no sex chromosomes: with 15 fish of each sex
-  =triage= called a marker in 6 of 20 such tables.
-
-It counts fish with and without the marker and knows nothing of these causes. Read it as a
-probability only when the design rules them out.
+In families sampled separately by sex, the model assigned mean
+probabilities near one. Only 62% of calls were linked with 30 fish
+of each sex. When all males were brothers the share was 38%. Even
+with one library and no sex chromosomes, 15 fish of each sex gave
+five calls in three of 20 tables. Interpret the posterior in the
+light of how the fish were sampled. The model observes group counts
+and has no information about pedigree.
 
 * What an empty result means
 
-1. Find your number of fish and of tested markers in the [[#smallest][first table]]. With
-   more markers than it allows, =signif= could not have reported anything.
-2. Find your group size and depth in the figures. =rsx depth= gives the median depth of each
-   fish. In these tables it is a little below the depth in the figures (17 for 20), because
-   it also counts tags with one copy.
-3. If one of ten markers or more would have been found in nearly every table, the species is
-   unlikely to have ten such markers among the tags of this enzyme. That does not mean that
-   it has no genetic sex. The part that differs can lie between the cut sites, or be a
-   single base.
-4. If =carriage= is empty and =axes_explain= is above 0.8, it has not answered.
-5. Wrong labels empty a result as well. With 15 fish of each sex, one in each group is
-   enough for =signif=.
+1. Check the number of tests against the [[#smallest][first table]]. If it exceeds
+   the ceiling for the chosen test, an empty Bonferroni result was certain.
+2. Find the nearest group size and depth. The figures use depth for two
+   copies. The median reported by =rsx depth= also includes single-copy
+   tags. In the design with one library and 15 fish of each sex, a nominal
+   depth of 20 gave a median of 16.
+3. Check where the enzyme cuts. The calculation for ten markers assumes
+   that ten such tags were available. A locus can lie between cut sites,
+   or its only distinguishing base can lie beyond the sequence read.
+4. Check the library and family labels. Read the [[#x-dosage][paired fits]] even
+   when the command gave no warning.
+5. Compare labels with independent records where possible. A disagreement
+   between genotype and phenotype can be biological. Removing fish on the
+   strength of the same markers changes the question.
 
 * The same commands on real fish
 
-Six species have public RAD reads (Feron et al., 2021, and Wilson et al., 2014). The program
-=RADSex= 1.2.0 and the commands of =rsx= read the same tables, with at least 5 reads for a
-marker to count. Each cell has the hits, and of those with a place in the genome how many
-lie on the known sex chromosome. For carp and ayu this is the scaffold with most hits of
-=signif -d 5=, which says nothing about =signif= itself. Marbled rockcod and tench have no
-known place.
+Six species have public RAD reads (Feron et al., 2021, and Wilson et al.,
+2014). RADSex 1.2.0 and rsx used the same tables, built with at least five
+reads in one fish. We tested presence at five reads and at one. Each entry
+gives the number of hits, followed where possible by the number on the
+comparison chromosome out of all placed hits. For medaka and cod the
+chromosome was known independently. For carp and ayu we chose the scaffold
+with the most =signif -d 5= hits. That choice favours this command.
+Marbled rockcod and tench have no comparison chromosome here.
 
 # table species
 | Species            | Tested by =rsx signif= | =-d= | =RADSex signif= |        =signif= |        =triage= |             =cmh= |      =carriage= | =carriage --max-axes 0= |
@@ -488,18 +514,30 @@ known place.
 |                    |                213,624 |    1 |     98, 9 of 83 |     98, 9 of 83 |  498, 18 of 434 | 8818, 199 of 7658 |  482, 49 of 417 |          478, 50 of 412 |
 # end species
 
-In medaka and cod the other commands find more than =signif=, and on the same chromosome. In
-medaka 95% of the placed hits of =signif= lie there, 94% of =triage=, 92% of =cmh= and 96%
-of =carriage=. The RADSex paper names two males in the medaka data that lack the markers of
-the males. Without them every method finds more. In carp and ayu most hits of =carriage= lie
-elsewhere, and so do those of =cmh= and =triage= in carp. The groups there differ in more
-than the sex, and =signif= gives the shorter and cleaner list.
+In medaka at five reads, 142 of 150 placed =signif= hits and 209 of
+217 placed =carriage= hits lay on the known chromosome. In cod all 15
+placed =carriage= hits lay on it. The second pair of rows for medaka
+excludes two XX males. It measures sensitivity to the distinction
+between genotype and phenotype. Their recorded sex need not be wrong.
 
-The number of hits does not say which method is right. For the next table the recorded sexes
-were put in random order, 20 times for each species, so that every hit is false. In the
-second design a library loses a third of the markers and holds 80% of one sex and 20% of the
-other. In the third, one sex keeps a fifth of its reads. The last three columns tell how
-many markers with known carriers were found that had been planted into the same tables.
+In carp only 4 of 57 placed =carriage= hits lay on the selected scaffold,
+and in ayu 49 of 417 did. In ayu lowering the =signif= cutoff from five
+reads to one increased the list from 47 to 98 but reduced the number
+on that scaffold from 37 to nine.
+
+For each species we randomly reordered the labels 20 times, using the
+same order for each method in a round. The first three columns count
+rounds with a hit among the 120. In the second design we assigned 20%
+of males and 80% of females to a library in which each read of a random
+third of the markers had just a 5% chance of retention. In the third,
+each read in males had a 20% chance of retention.
+
+In a separate design we planted 100 markers in each of three classes.
+The chance of carriage in males was 100%, 80% or 60%, and zero in
+females. We sampled source tags with reads in at least 90% of fish
+and kept each read with probability one half in carriers. The three
+right columns give the percentage recovered for these well-covered
+tags. Poorly covered tags are missing from this experiment.
 
 # table shuffled
 | Method                                       | Rounds | plain | library by sex | one sex shallow | planted, all males | 80%  | 60%  |
@@ -526,19 +564,26 @@ many markers with known carriers were found that had been planted into the same 
 | =rsx carriage --max-axes 0 -d 5=, fdr        |    120 |     4 |            119 |              10 | 99%                | 99%  | 92%  |
 # end shuffled
 
-With a level of 5%, 6 of 120 rounds may have a false hit. In the plain design =signif= and
-=cmh= have none and =carriage= has a few, but =triage= calls a marker in more than one round
-in five. A library that goes with the sex breaks =signif= and =triage= on real fish as in
-the simulation. =cmh= with the library as the stratum and =carriage= stay near their level.
-One shallow sex breaks all but =carriage=. The tables hold only tags that have 5 reads or
-more in some fish.
+At one read, =signif= with Bonferroni correction gave hits in none of
+the 120 plain rounds, in 69 with the library difference and in 101
+with shallow males. The corresponding counts for =carriage= were
+2, 5 and 5. Removing the exposure axes raised the library count to 116.
+The =triage= posterior rule gave hits in 34 plain rounds. The Bayes
+factor rule gave them in all 120. The two rules answer different
+questions, even though the command writes them to one file.
 
-=RADSex= and =rsx signif= reported the same number of markers with the recorded sexes, and
-in all rounds of the plain and the planted design. In 30 of the 480 rounds with fewer reads
-=RADSex= reported a few more, all of them in medaka. Its p-values are 2.3% too low at \(p =
-1.5 \times 10^{-7}\) with these group sizes, and those of =rsx= are the ones of the
-chi-squared distribution, so that a marker next to the threshold can pass in one program and
-not in the other.
+RADSex and =rsx signif= agreed on the hit count in 944 of 974 paired
+comparisons at the two depths. All 30 differences were in medaka, with
+RADSex reporting more hits. At one read there were nine differences
+in the library design and 20 with shallow males. At five reads there
+was one with shallow males.
+
+The file =radsex_p_values.csv= compares 5,144 nonconstant tables of carrier
+counts with the continuity-corrected chi-squared survival probability.
+At six significant digits rsx agreed in all 5,144 cases. For 21 of
+31 males and none of 30 females, the reference and rsx give
+\(1.17383 \times 10^{-7}\) and RADSex gives \(1.14577 \times 10^{-7}\).
+A small difference can move a tag across the corrected threshold.
 
 * How the tables are made
 
@@ -557,10 +602,10 @@ The simulation is not the model of any command.
   The size comparisons use zero or 460,000 private tags, or ten million errors.
 
 
-The simulation has no repeats. Reads of one fish under the name of another are rare, two
-stray reads in a thousand fish without the tag. With more of them a low =-d= costs more than
-it does here. The species has 600 markers to be found, so rules that control the share of
-false hits have it easier than in a species with few.
+The simulation has no repeats. We add Poisson noise with a mean of
+0.002 reads per tag and fish. More stray reads make a low presence
+cutoff more costly. The standard design has 600 markers to find, which
+helps methods that control the fraction of false hits.
 
 * The truth of a table
 
