@@ -225,7 +225,10 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
             }
 
             if seq_bytes.is_empty() || depths.len() != n_samples_this || pos != dlen + 1 {
-                return Err(format!("merge: expected a sequence and {n_samples_this} depths in {path}").into());
+                return Err(format!(
+                    "merge: expected a sequence and {n_samples_this} depths in {path}"
+                )
+                .into());
             }
 
             buffer.push(MergeEntry {
@@ -345,7 +348,12 @@ pub fn run(params: &MergeParams) -> Result<(), Box<dyn std::error::Error>> {
             current_seq = Some(entry.packed_seq);
         }
 
-        add_depths(&mut current_depths, &sample_columns, entry.sample_offset, &entry.depths)?;
+        add_depths(
+            &mut current_depths,
+            &sample_columns,
+            entry.sample_offset,
+            &entry.depths,
+        )?;
 
         if let Some(next) = chunk_readers[chunk_idx].next_entry()? {
             heap.push(HeapEntry {
@@ -433,9 +441,21 @@ fn write_merged_row(
 }
 
 /// The offset addresses the concatenated input headers, including repeated names.
-fn add_depths(output: &mut [u16], columns: &[usize], offset: u32, depths: &[u16]) -> std::io::Result<()> {
-    let mapping = columns.get(offset as usize..).and_then(|rest| rest.get(..depths.len()))
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid sample offset in merge chunk"))?;
+fn add_depths(
+    output: &mut [u16],
+    columns: &[usize],
+    offset: u32,
+    depths: &[u16],
+) -> std::io::Result<()> {
+    let mapping = columns
+        .get(offset as usize..)
+        .and_then(|rest| rest.get(..depths.len()))
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "invalid sample offset in merge chunk",
+            )
+        })?;
     for (&column, &depth) in mapping.iter().zip(depths) {
         output[column] = output[column].saturating_add(depth);
     }
@@ -507,7 +527,12 @@ impl Iterator for KWayMergeIter {
                         self.current_seq = Some(entry.packed_seq);
                     }
 
-                    if let Err(error) = add_depths(&mut self.current_depths, &self.sample_columns, entry.sample_offset, &entry.depths) {
+                    if let Err(error) = add_depths(
+                        &mut self.current_depths,
+                        &self.sample_columns,
+                        entry.sample_offset,
+                        &entry.depths,
+                    ) {
                         self.read_error = Some(error);
                         return None;
                     }
