@@ -63,9 +63,36 @@ one read in one fish counts at =-d 1=. The first table varies the number
 of rare tags in simulated data. The second gives counts for four species.
 
 # table sizes
+| Fish of each sex | Table                    | Tested at =-d 1= | Tested at =-d 5= | =signif -d 1=, all males | =signif -d 5=, all males | =cmh -d 1=, all males | =carriage -d 1=, all males | =signif -d 1=, 80% | =signif -d 5=, 80% |
+|------------------+--------------------------+------------------+------------------+--------------------------+--------------------------+-----------------------+----------------------------+--------------------+--------------------|
+| 15               | no tags of one fish      |           41,000 |           32,000 |                       77 |                       20 |                    99 |                         99 |                  3 |                  1 |
+|                  | like the median species  |          170,000 |          130,000 |                        0 |                       16 |                    99 |                         97 |                  0 |                  0 |
+|                  | like the largest species |          490,000 |          390,000 |                        0 |                        0 |                    97 |                         97 |                  0 |                  0 |
+|                  | every tag of the reads   |       10,000,000 |          130,000 |                        0 |                       20 |                    78 |                         85 |                  0 |                  1 |
+|------------------+--------------------------+------------------+------------------+--------------------------+--------------------------+-----------------------+----------------------------+--------------------+--------------------|
+| 20               | no tags of one fish      |           41,000 |           32,000 |                       98 |                       63 |                   100 |                        100 |                 36 |                 23 |
+|                  | like the median species  |          170,000 |          130,000 |                       95 |                       55 |                   100 |                         99 |                 16 |                 11 |
+|                  | like the largest species |          490,000 |          400,000 |                       95 |                       44 |                   100 |                         99 |                 16 |                  4 |
+|                  | every tag of the reads   |       10,000,000 |          130,000 |                       70 |                       53 |                    97 |                         98 |                  1 |                 10 |
+|------------------+--------------------------+------------------+------------------+--------------------------+--------------------------+-----------------------+----------------------------+--------------------+--------------------|
+| 30               | no tags of one fish      |           41,000 |           33,000 |                      100 |                       81 |                   100 |                        100 |                 97 |                 61 |
+|                  | like the median species  |          170,000 |          130,000 |                      100 |                       79 |                   100 |                        100 |                 93 |                 53 |
+|                  | like the largest species |          490,000 |          390,000 |                       99 |                       74 |                   100 |                        100 |                 87 |                 42 |
+|                  | every tag of the reads   |       10,000,000 |          130,000 |                       99 |                       79 |                   100 |                        100 |                 51 |                 51 |
+|------------------+--------------------------+------------------+------------------+--------------------------+--------------------------+-----------------------+----------------------------+--------------------+--------------------|
+| 50               | no tags of one fish      |           41,000 |           33,000 |                      100 |                       94 |                   100 |                        100 |                100 |                 91 |
+|                  | like the median species  |          170,000 |          130,000 |                      100 |                       92 |                   100 |                        100 |                100 |                 85 |
+|                  | like the largest species |          490,000 |          390,000 |                      100 |                       91 |                   100 |                        100 |                100 |                 83 |
+|                  | every tag of the reads   |       10,000,000 |          130,000 |                      100 |                       93 |                   100 |                        100 |                100 |                 86 |
 # end sizes
 
 # table real-sizes
+| Species         | Fish |          =-d 1= |          =-d 2= |         =-d 5= |       =-d 10= |
+|-----------------+------+-----------------+-----------------+----------------+---------------|
+| Ayu             |   65 | 16 of 7,338,124 | 43 of 1,041,174 |  47 of 213,624 | 47 of 171,173 |
+| Tench           |   43 |  5 of 6,932,387 |    7 of 699,088 |   6 of 123,714 |   6 of 73,592 |
+| Marbled rockcod |   42 | 0 of 11,337,736 |  0 of 1,171,862 |   0 of 482,520 |  0 of 385,189 |
+| Pearl danio     |   58 | 0 of 29,357,812 |  0 of 9,879,579 | 0 of 1,135,230 |  0 of 128,109 |
 # end real-sizes
 
 * Group size and depth
@@ -118,30 +145,30 @@ with one library. All 150 markers still contribute to the tests.
 |                  |                  20 |                        0 |                        0 |                          0 |                           0 |                           0 |                             0 |
 |                  |                  40 |                        0 |                        0 |                          0 |                           0 |                           0 |                             0 |
 |------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
-| 10               |                   5 |                        0 |                        0 |                         85 |                           0 |                           0 |                             0 |
-|                  |                  10 |                        0 |                        0 |                        100 |                           0 |                           0 |                             3 |
-|                  |                  20 |                        0 |                        0 |                        100 |                           0 |                           0 |                             7 |
-|                  |                  40 |                        0 |                        0 |                        100 |                           0 |                           0 |                             6 |
+| 10               |                   5 |                        0 |                        0 |                         59 |                           0 |                           0 |                             0 |
+|                  |                  10 |                        0 |                        0 |                         99 |                           0 |                           0 |                             2 |
+|                  |                  20 |                        0 |                        0 |                        100 |                           0 |                           0 |                             5 |
+|                  |                  40 |                        0 |                        0 |                        100 |                           0 |                           0 |                             5 |
 |------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
-| 15               |                   5 |                       75 |                        0 |                        100 |                           0 |                           0 |                            24 |
-|                  |                  10 |                       99 |                       10 |                        100 |                           0 |                           0 |                            40 |
-|                  |                  20 |                      100 |                       84 |                        100 |                           0 |                           0 |                            51 |
-|                  |                  40 |                      100 |                      100 |                        100 |                           0 |                           0 |                            61 |
+| 15               |                   5 |                       77 |                        0 |                        100 |                           0 |                           0 |                             5 |
+|                  |                  10 |                        0 |                       16 |                        100 |                           0 |                           0 |                            14 |
+|                  |                  20 |                        0 |                       81 |                        100 |                           0 |                           0 |                            17 |
+|                  |                  40 |                        0 |                      100 |                        100 |                           0 |                           1 |                            22 |
 |------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
-| 20               |                   5 |                      100 |                       10 |                        100 |                           2 |                           0 |                            70 |
-|                  |                  10 |                      100 |                       88 |                        100 |                           9 |                           2 |                            95 |
-|                  |                  20 |                      100 |                      100 |                         95 |                          13 |                          12 |                            93 |
-|                  |                  40 |                      100 |                      100 |                        100 |                          14 |                          26 |                            99 |
+| 20               |                   5 |                      100 |                        5 |                        100 |                           1 |                           0 |                            45 |
+|                  |                  10 |                      100 |                       69 |                        100 |                           6 |                           0 |                            78 |
+|                  |                  20 |                      100 |                      100 |                        100 |                           2 |                           4 |                            91 |
+|                  |                  40 |                      100 |                      100 |                        100 |                           3 |                           8 |                            94 |
 |------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
-| 30               |                   5 |                      100 |                       34 |                        100 |                          70 |                           0 |                           100 |
-|                  |                  10 |                      100 |                       99 |                        100 |                          94 |                          19 |                           100 |
-|                  |                  20 |                      100 |                      100 |                        100 |                          99 |                          78 |                           100 |
-|                  |                  40 |                      100 |                      100 |                        100 |                          99 |                          98 |                           100 |
+| 30               |                   5 |                      100 |                       37 |                        100 |                          50 |                           2 |                            99 |
+|                  |                  10 |                      100 |                       98 |                        100 |                          85 |                          11 |                           100 |
+|                  |                  20 |                      100 |                      100 |                        100 |                          91 |                          53 |                           100 |
+|                  |                  40 |                      100 |                      100 |                        100 |                          96 |                          89 |                           100 |
 |------------------+---------------------+--------------------------+--------------------------+----------------------------+-----------------------------+-----------------------------+-------------------------------|
-| 50               |                   5 |                      100 |                       90 |                        100 |                         100 |                          25 |                           100 |
-|                  |                  10 |                      100 |                      100 |                        100 |                         100 |                          95 |                           100 |
-|                  |                  20 |                      100 |                      100 |                         75 |                         100 |                         100 |                            75 |
-|                  |                  40 |                      100 |                      100 |                          0 |                         100 |                         100 |                             0 |
+| 50               |                   5 |                      100 |                       88 |                        100 |                         100 |                          18 |                           100 |
+|                  |                  10 |                      100 |                      100 |                        100 |                         100 |                          94 |                           100 |
+|                  |                  20 |                      100 |                      100 |                        100 |                         100 |                         100 |                           100 |
+|                  |                  40 |                      100 |                      100 |                        100 |                         100 |                         100 |                           100 |
 # end any-one
 
 A low count for =carriage= warrants checking whether
@@ -189,51 +216,53 @@ that the p-values are calibrated.
 30 fish of each sex:
 
 # table scenarios-30
-| Design                                          | =signif -d 1= | =signif -d 5= | =triage -d 1= | =cmh -d 1= | =carriage -d 1= |
-|-------------------------------------------------+---------------+---------------+---------------+------------+-----------------|
-| One library, no effect                          | 100 / 0       | 82 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
-| The same in a ZW species                        | 100 / 0       | 84 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
-| Three types of the Y                            | 100 / 0       | 82 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
-| One label in 15 is wrong                        | 99 / 0        | 65 / 0        | 99 / 0        | 100 / 0    | 90 / 0          |
-| One label in 5 is wrong                         | 0 / 0         | 1 / 0         | 72 / 0        | 98 / 0     | 10 / 5          |
-| Three families, both sexes from each            | 100 / 0       | 82 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
-| Three families of males, three other of females | 100 / *100*   | 82 / *100*    | 100 / *37*    | 100 / *77* | 3 / *100*       |
-| All males are brothers                          | 100 / *100*   | 82 / *100*    | 100 / *60*    | 100 / *88* | 0 / *100*       |
-| Two populations, both sexes alike               | 100 / 0       | 82 / 0        | 100 / 0       | 100 / 0    | 100 / 0         |
-| Two populations, 80 : 20 by sex                 | 100 / *65*    | 81 / *40*     | 100 / 1       | 100 / 0    | 0 / *100*       |
-| No sex chromosomes                              | - / 0         | - / 0         | - / 0         | - / 0      | - / 0           |
-| No sex chromosomes, libraries 80 : 20 by sex    | - / *100*     | - / *100*     | - / *100*     | - / 0      | - / 10          |
-| Libraries 80 : 20 by sex                        | 76 / *100*    | 51 / *100*    | 76 / *57*     | 99 / 0     | 96 / 10         |
-| - and tags on fragments of two lengths          | 75 / *100*    | 51 / *100*    | 76 / *55*     | 99 / 0     | 96 / *95*       |
-| - and tags that only one kind of library cuts   | 75 / *100*    | 50 / *100*    | 76 / *61*     | 99 / 0     | 96 / 5          |
-| A library for each sex                          | 74 / *100*    | 51 / *100*    | 75 / *90*     | no test    | 0 / *100*       |
-| - and 40 fish of unknown sex                    | 72 / *100*    | 50 / *100*    | 73 / *90*     | no test    | 79 / *25*       |
-| Males at a fifth of the reads                   | 76 / *100*    | 1 / *100*     | 80 / *13*     | 98 / *65*  | 96 / 10         |
+| Design                                            | =signif -d 1= | =signif -d 5= | =triage -d 1= | =cmh -d 1= | =carriage -d 1= | =carriage -d 1 --max-axes 0= |
+|---------------------------------------------------+---------------+---------------+---------------+------------+-----------------+------------------------------|
+| One library                                       | 100 / 0       | 79 / 0        | 100 / 0       | 100 / 0    | 100 / 0         | 100 / 0                      |
+| - in a ZW species                                 | 100 / 0       | 80 / 0        | 100 / 0       | 100 / 0    | 100 / 0         | 100 / 0                      |
+| - three types of the Y                            | 100 / 0       | 78 / 0        | 100 / 0       | 100 / 0    | 100 / 0         | 100 / 0                      |
+| - one label in 15 differs from the genotype       | 98 / 0        | 62 / 0        | 100 / 0       | 100 / 0    | 100 / 0         | 100 / 0                      |
+| - one label in 5 differs from the genotype        | 0 / 0         | 0 / 0         | 71 / 0        | 90 / 0     | 1 / 0           | 1 / 0                        |
+| - three families, both sexes from each            | 100 / 0       | 77 / 0        | 100 / 0       | 100 / 0    | 100 / 0         | 100 / 0                      |
+| - three families of males, three other of females | 100 / *100*   | 80 / *100*    | 100 / *38*    | 100 / *69* | 100 / *100*     | 100 / *100*                  |
+| - all males are brothers                          | 100 / *100*   | 79 / *100*    | 100 / *62*    | 100 / *85* | 100 / *100*     | 100 / *100*                  |
+| - two populations, both sexes alike               | 99 / 0        | 79 / 0        | 100 / 0       | 100 / 0    | 100 / 0         | 100 / 0                      |
+| - two populations, 80 : 20 by sex                 | 100 / 15      | 79 / 10       | 100 / 2       | 100 / 0    | 100 / *80*      | 100 / *80*                   |
+| - no sex chromosomes                              | - / 0         | - / 0         | - / 5         | - / 0      | - / 0           | - / 0                        |
+| Two kinds of library, 50 : 50 by sex              | 79 / 0        | 52 / 0        | 83 / 0        | 100 / 0    | 99 / 0          | 90 / 0                       |
+| Two kinds of library, 80 : 20 by sex              | 73 / *90*     | 49 / *85*     | 75 / *51*     | 97 / 0     | 93 / 0          | 76 / *100*                   |
+| - and tags on fragments of two lengths            | 74 / *100*    | 46 / *95*     | 76 / *58*     | 95 / 0     | 93 / *70*       | 77 / *100*                   |
+| - and tags that only one kind of library cuts     | 74 / *100*    | 50 / *95*     | 76 / *63*     | 98 / 0     | 93 / *30*       | 76 / *100*                   |
+| - and no sex chromosomes                          | - / *80*      | - / *100*     | - / *100*     | - / 0      | - / 10          | - / *100*                    |
+| Two kinds of library, one for each sex            | 72 / *100*    | 47 / *100*    | 73 / *90*     | no test    | 18 / *100*      | 75 / *100*                   |
+| - and 40 fish of unknown sex                      | 73 / *100*    | 47 / *100*    | 75 / *90*     | no test    | 80 / 10         | 76 / *100*                   |
+| Males at a fifth of the reads                     | 68 / *95*     | 1 / *100*     | 79 / *14*     | 94 / *43*  | 94 / 0          | 94 / 0                       |
 # end scenarios-30
 
 15 fish of each sex:
 
 # table scenarios-15
-| Design                                          | =signif -d 1= | =signif -d 5= | =triage -d 1= | =cmh -d 1= | =carriage -d 1= |
-|-------------------------------------------------+---------------+---------------+---------------+------------+-----------------|
-| One library, no effect                          | 76 / 0        | 18 / 0        | 100 / 0       | 100 / 0    | 99 / 10         |
-| The same in a ZW species                        | 76 / 0        | 19 / 0        | 99 / 0        | 100 / 0    | 98 / 0          |
-| Three types of the Y                            | 74 / 0        | 16 / 0        | 99 / 0        | 99 / 0     | 99 / 5          |
-| One label in 15 is wrong                        | 0 / 0         | 0 / 0         | 98 / 0        | 98 / 0     | 81 / 5          |
-| One label in 5 is wrong                         | 0 / 0         | 0 / 0         | 0 / 8         | 0 / 0      | 0 / 0           |
-| Three families, both sexes from each            | 77 / 0        | 20 / 0        | 99 / 0        | 100 / 0    | 99 / 0          |
-| Three families of males, three other of females | 75 / *80*     | 17 / *60*     | 99 / *27*     | 100 / *35* | 69 / *100*      |
-| All males are brothers                          | 76 / *100*    | 19 / *95*     | 99 / *46*     | 100 / *66* | 0 / *100*       |
-| Two populations, both sexes alike               | 77 / 0        | 19 / 0        | 100 / 0       | 100 / 0    | 99 / 0          |
-| Two populations, 80 : 20 by sex                 | 77 / 0        | 20 / 0        | 99 / 1        | 98 / 0     | 99 / *40*       |
-| No sex chromosomes                              | - / 0         | - / 0         | - / 30        | - / 0      | - / 5           |
-| No sex chromosomes, libraries 80 : 20 by sex    | - / 0         | - / 0         | - / *100*     | - / 0      | - / 0           |
-| Libraries 80 : 20 by sex                        | 48 / 0        | 10 / 0        | 72 / 13       | 46 / 0     | 72 / 5          |
-| - and tags on fragments of two lengths          | 50 / 0        | 11 / 0        | 74 / 10       | 58 / 0     | 74 / 0          |
-| - and tags that only one kind of library cuts   | 48 / 0        | 11 / 0        | 73 / *16*     | 54 / 0     | 72 / 10         |
-| A library for each sex                          | 48 / *100*    | 10 / *100*    | 70 / *90*     | no test    | 8 / *90*        |
-| - and 40 fish of unknown sex                    | 50 / *100*    | 11 / *100*    | 72 / *90*     | no test    | 72 / 0          |
-| Males at a fifth of the reads                   | 7 / 10        | 0 / *100*     | 61 / *13*     | 60 / *9*   | 61 / 5          |
+| Design                                            | =signif -d 1= | =signif -d 5= | =triage -d 1= | =cmh -d 1= | =carriage -d 1= | =carriage -d 1 --max-axes 0= |
+|---------------------------------------------------+---------------+---------------+---------------+------------+-----------------+------------------------------|
+| One library                                       | 0 / 0         | 16 / 0        | 99 / 0        | 99 / 0     | 97 / 0          | 97 / 0                       |
+| - in a ZW species                                 | 0 / 0         | 17 / 0        | 99 / 0        | 98 / 0     | 97 / 0          | 97 / 0                       |
+| - three types of the Y                            | 0 / 0         | 16 / 0        | 99 / 0        | 97 / 0     | 97 / 0          | 97 / 0                       |
+| - one label in 15 differs from the genotype       | 0 / 0         | 0 / 0         | 98 / 0        | 77 / 0     | 63 / 0          | 63 / 0                       |
+| - one label in 5 differs from the genotype        | 0 / 0         | 0 / 0         | 0 / 6         | 0 / 0      | 0 / 0           | 0 / 0                        |
+| - three families, both sexes from each            | 0 / 0         | 18 / 0        | 100 / 0       | 99 / 0     | 98 / 0          | 98 / 0                       |
+| - three families of males, three other of females | 0 / 0         | 19 / 20       | 100 / *26*    | 99 / *14*  | 98 / *100*      | 98 / *100*                   |
+| - all males are brothers                          | 0 / 0         | 17 / *100*    | 99 / *47*     | 99 / *46*  | 97 / *100*      | 97 / *100*                   |
+| - two populations, both sexes alike               | 0 / 0         | 20 / 0        | 99 / 0        | 98 / 0     | 97 / 0          | 97 / 0                       |
+| - two populations, 80 : 20 by sex                 | 0 / 0         | 17 / 0        | 99 / 2        | 92 / 0     | 97 / 0          | 97 / 0                       |
+| - no sex chromosomes                              | - / 0         | - / 0         | - / 15        | - / 0      | - / 0           | - / 0                        |
+| Two kinds of library, 50 : 50 by sex              | 50 / 0        | 11 / 0        | 77 / 0        | 67 / 0     | 73 / 0          | 70 / 0                       |
+| Two kinds of library, 80 : 20 by sex              | 49 / 0        | 11 / 0        | 72 / 8        | 31 / 0     | 70 / 0          | 67 / *25*                    |
+| - and tags on fragments of two lengths            | 26 / 0        | 12 / 0        | 71 / 11       | 28 / 0     | 69 / 0          | 67 / *30*                    |
+| - and tags that only one kind of library cuts     | 26 / 0        | 9 / 0         | 72 / *16*     | 20 / 0     | 69 / 0          | 67 / *30*                    |
+| - and no sex chromosomes                          | - / 0         | - / 0         | - / *100*     | - / 0      | - / 0           | - / 15                       |
+| Two kinds of library, one for each sex            | 45 / *100*    | 8 / *100*     | 70 / *90*     | no test    | 54 / *85*       | 66 / *100*                   |
+| - and 40 fish of unknown sex                      | 48 / *100*    | 9 / *100*     | 72 / *90*     | no test    | 70 / 0          | 67 / *100*                   |
+| Males at a fifth of the reads                     | 7 / 0         | 0 / *100*     | 61 / *14*     | 34 / 2     | 52 / 0          | 53 / 0                       |
 # end scenarios-15
 
 - *The library goes with the sex.* =signif= and =triage= report tags that one kind of
@@ -266,6 +295,16 @@ These percentages give the share found of each class of markers in the same
 tables. The first class occurs on every Y.
 
 # table types
+| Markers of               | Fish of each sex | =signif -d 1= | =signif -d 5= | =triage -d 1= | =cmh -d 1= | =carriage -d 1= | =carriage -d 1 --max-axes 0= |
+|--------------------------+------------------+---------------+---------------+---------------+------------+-----------------+------------------------------|
+| every Y                  |               15 |             0 |            16 |            99 |         97 |              97 |                           97 |
+|                          |               30 |           100 |            78 |           100 |        100 |             100 |                          100 |
+| the type of 50% of the Y |               15 |             0 |             0 |             0 |          0 |               0 |                            0 |
+|                          |               30 |             4 |             1 |            16 |         66 |              45 |                           45 |
+| the type of 30%          |               15 |             0 |             0 |             0 |          0 |               0 |                            0 |
+|                          |               30 |             0 |             0 |             0 |          3 |               0 |                            0 |
+| the type of 20%          |               15 |             0 |             0 |             0 |          0 |               0 |                            0 |
+|                          |               30 |             0 |             0 |             0 |          0 |               0 |                            0 |
 # end types
 
 ** When the exposure axes explain the markers
@@ -280,6 +319,27 @@ design with a loss, the last two columns give the number of tables with
 false hits across all 20 seeds.
 
 # table lost
+| Design                                 | Fish of each sex | Reads | Tables that lost the markers | - of these, =axes_explain= above 0.8 | Tables with a false hit | - with =--max-axes 0= |
+|----------------------------------------+------------------+-------+------------------------------+--------------------------------------+-------------------------+-----------------------|
+| Two kinds of library, 50 : 50 by sex   |               10 |    20 |                      1 of 20 |                                    0 |                       0 |                     0 |
+| Two kinds of library, 80 : 20 by sex   |               20 |     5 |                      3 of 20 |                                    0 |                       0 |                    20 |
+| Two kinds of library, one for each sex |               20 |     5 |                     11 of 20 |                                   11 |                      19 |                    20 |
+| Two kinds of library, one for each sex |               30 |     5 |                     18 of 20 |                                   18 |                      20 |                    20 |
+| Two kinds of library, one for each sex |               15 |    10 |                     17 of 20 |                                   17 |                      13 |                    20 |
+| Two kinds of library, one for each sex |               20 |    10 |                     13 of 20 |                                   13 |                      20 |                    20 |
+| Two kinds of library, one for each sex |               30 |    10 |                      1 of 20 |                                    1 |                      20 |                    20 |
+| Two kinds of library, one for each sex |               50 |    10 |                     18 of 20 |                                   18 |                      20 |                    20 |
+| Two kinds of library, one for each sex |               10 |    20 |                      3 of 20 |                                    3 |                       0 |                    20 |
+| Two kinds of library, one for each sex |               15 |    20 |                      2 of 20 |                                    2 |                      17 |                    20 |
+| Two kinds of library, one for each sex |               20 |    20 |                      3 of 20 |                                    3 |                      18 |                    20 |
+| Two kinds of library, one for each sex |               30 |    20 |                     16 of 20 |                                   16 |                      20 |                    20 |
+| Two kinds of library, one for each sex |               50 |    20 |                     20 of 20 |                                   20 |                      20 |                    20 |
+| Two kinds of library, one for each sex |               10 |    40 |                     12 of 20 |                                   12 |                       0 |                    20 |
+| Two kinds of library, one for each sex |               15 |    40 |                      3 of 20 |                                    3 |                      14 |                    20 |
+| Two kinds of library, one for each sex |               20 |    40 |                     13 of 20 |                                   13 |                      15 |                    20 |
+| Two kinds of library, one for each sex |               30 |    40 |                     20 of 20 |                                   20 |                      19 |                    20 |
+| Two kinds of library, one for each sex |               50 |    40 |                     20 of 20 |                                   20 |                      20 |                    20 |
+| Males at a fifth of the reads          |               20 |    10 |                      2 of 20 |                                    0 |                       1 |                     1 |
 # end lost
 
 With one library, 50 fish of each sex and 40 reads, =carriage= found none of the markers in
@@ -314,6 +374,14 @@ separately at =-d 1= in one library with 20 reads for two copies. Each entry
 is the mean number of markers per table, rounded to a whole marker.
 
 # table triage
+| Fish of each sex | Posterior right | Posterior false | Bayes factor right | Bayes factor false |
+|------------------+-----------------+-----------------+--------------------+--------------------|
+| 5                |               0 |               0 |                411 |                168 |
+| 10               |             252 |               0 |                573 |                144 |
+| 15               |             413 |               0 |                611 |                139 |
+| 20               |             491 |               0 |                620 |                107 |
+| 30               |             524 |               0 |                634 |                101 |
+| 50               |             572 |               0 |                650 |                 88 |
 # end triage
 
 =triage= states for each marker a probability that it is linked to the sex. Of the markers
@@ -322,14 +390,14 @@ stated, and the share of the markers that are linked, for 30 fish of each sex, a
 depths, and =-d 1=. /Linked/ means that X and Y of the species differ in the tag.
 
 # table reliability
-| Stated posterior |  one library | short and long, both sexes in each | short and long, 80 : 20 by sex | short for males, long for females | males at a fifth of the reads |
-|------------------+--------------+------------------------------------+--------------------------------+-----------------------------------+-------------------------------|
-| 0 to 0.01        | 0.000, 0.009 |                       0.000, 0.012 |                   0.000, 0.013 |                      0.000, 0.012 |                  0.000, 0.014 |
-| 0.01 to 0.1      | 0.048, 0.983 |                       0.048, 0.986 |                   0.048, 0.048 |                      0.048, 0.065 |                  0.048, 0.070 |
-| 0.1 to 0.5       | 0.314, 0.995 |                       0.314, 0.993 |                   0.314, 0.052 |                      0.314, 0.076 |                  0.314, 0.089 |
-| 0.5 to 0.9       | 0.805, 0.996 |                       0.805, 0.997 |                   0.805, 0.063 |                      0.805, 0.081 |                  0.805, 0.123 |
-| 0.9 to 0.99      | 0.974, 0.999 |                       0.974, 1.000 |                   0.974, 0.089 |                      0.974, 0.083 |                  0.974, 0.170 |
-| 0.99 to 1        | 1.000, 1.000 |                       1.000, 1.000 |                   0.999, 0.707 |                      1.000, 0.090 |                  0.999, 0.514 |
+| Stated posterior |  One library | Two kinds of library, 50 : 50 by sex | Two kinds of library, 80 : 20 by sex | Two kinds of library, one for each sex | Males at a fifth of the reads |
+|------------------+--------------+--------------------------------------+--------------------------------------+----------------------------------------+-------------------------------|
+| 0 to 0.01        | 0.000, 0.002 |                         0.000, 0.003 |                         0.000, 0.003 |                           0.000, 0.003 |                  0.000, 0.004 |
+| 0.01 to 0.1      | 0.048, 0.978 |                         0.048, 0.988 |                         0.048, 0.049 |                           0.048, 0.066 |                  0.048, 0.070 |
+| 0.1 to 0.5       | 0.314, 0.993 |                         0.314, 0.995 |                         0.314, 0.055 |                           0.314, 0.071 |                  0.314, 0.095 |
+| 0.5 to 0.9       | 0.805, 0.998 |                         0.805, 0.999 |                         0.805, 0.064 |                           0.805, 0.080 |                  0.805, 0.135 |
+| 0.9 to 0.99      | 0.974, 1.000 |                         0.974, 1.000 |                         0.974, 0.096 |                           0.974, 0.084 |                  0.974, 0.189 |
+| 0.99 to 1        | 1.000, 1.000 |                         1.000, 1.000 |                         0.999, 0.724 |                           1.000, 0.089 |                  0.999, 0.557 |
 # end reliability
 
 The stated values are the same in all columns because the default model looks only at the
@@ -343,26 +411,27 @@ markers that =triage= calls, with a posterior of 0.9 or more, at 20 reads. The n
 markers are sums over 20 tables.
 
 # table called
-| Design                                          | 15 fish: markers | 15 fish: stated | 15 fish: linked | 30 fish: markers | 30 fish: stated | 30 fish: linked |
-|-------------------------------------------------+------------------+-----------------+-----------------+------------------+-----------------+-----------------|
-| One library, no effect                          |             8237 |            0.99 |            1.00 |            10564 |            1.00 |            1.00 |
-| The same in a ZW species                        |             8333 |            0.99 |            1.00 |            10551 |            1.00 |            1.00 |
-| Three types of the Y                            |             3262 |            1.00 |            1.00 |             3650 |            1.00 |            1.00 |
-| One label in 15 is wrong                        |             5853 |            0.99 |            1.00 |             8907 |            1.00 |            1.00 |
-| One label in 5 is wrong                         |               77 |            0.97 |            0.94 |             2604 |            0.98 |            1.00 |
-| Three families, both sexes from each            |             7070 |            1.00 |            1.00 |            10391 |            1.00 |            0.99 |
-| Three families of males, three other of females |             9921 |            0.99 |            0.72 |            17157 |            1.00 |            0.60 |
-| All males are brothers                          |            19054 |            0.99 |            0.52 |            27512 |            1.00 |            0.37 |
-| Two populations, both sexes alike               |             8308 |            0.99 |            1.00 |            10585 |            1.00 |            1.00 |
-| Two populations, 80 : 20 by sex                 |             8505 |            0.99 |            0.99 |            10726 |            1.00 |            0.99 |
-| No sex chromosomes                              |                7 |            0.98 |            0.00 |                0 |                 |                 |
-| No sex chromosomes, libraries 80 : 20 by sex    |              646 |            0.97 |            0.00 |             9271 |            0.98 |            0.00 |
-| Libraries 80 : 20 by sex                        |             6665 |            0.99 |            0.86 |            18754 |            0.99 |            0.42 |
-| - and tags on fragments of two lengths          |             6617 |            0.99 |            0.90 |            18210 |            0.99 |            0.44 |
-| - and tags that only one kind of library cuts   |             7032 |            0.99 |            0.84 |            20047 |            0.99 |            0.39 |
-| A library for each sex                          |            63340 |            0.99 |            0.10 |            84334 |            1.00 |            0.10 |
-| - and 40 fish of unknown sex                    |            63608 |            0.99 |            0.10 |            84701 |            1.00 |            0.10 |
-| Males at a fifth of the reads                   |             4152 |            0.99 |            0.87 |             7048 |            0.99 |            0.87 |
+| Design                                            | 15 fish: markers | 15 fish: stated | 15 fish: linked | 30 fish: markers | 30 fish: stated | 30 fish: linked |
+|---------------------------------------------------+------------------+-----------------+-----------------+------------------+-----------------+-----------------|
+| One library                                       |             8273 |            0.99 |            1.00 |            10477 |            1.00 |            1.00 |
+| - in a ZW species                                 |             8269 |            0.99 |            1.00 |            10528 |            1.00 |            1.00 |
+| - three types of the Y                            |             2992 |            1.00 |            1.00 |             3499 |            1.00 |            1.00 |
+| - one label in 15 differs from the genotype       |             5928 |            0.99 |            1.00 |             8916 |            1.00 |            1.00 |
+| - one label in 5 differs from the genotype        |              109 |            0.97 |            0.93 |             2560 |            0.98 |            1.00 |
+| - three families, both sexes from each            |             7107 |            1.00 |            1.00 |            10294 |            1.00 |            1.00 |
+| - three families of males, three other of females |             9635 |            1.00 |            0.74 |            16673 |            1.00 |            0.62 |
+| - all males are brothers                          |            18726 |            0.99 |            0.53 |            26778 |            1.00 |            0.38 |
+| - two populations, both sexes alike               |             8388 |            0.99 |            1.00 |            10620 |            1.00 |            1.00 |
+| - two populations, 80 : 20 by sex                 |             8316 |            0.99 |            0.98 |            10754 |            1.00 |            0.98 |
+| - no sex chromosomes                              |                5 |            0.97 |            0.00 |                1 |            0.97 |            0.00 |
+| Two kinds of library, 50 : 50 by sex              |             6060 |            0.99 |            1.00 |             8144 |            1.00 |            1.00 |
+| Two kinds of library, 80 : 20 by sex              |             6399 |            0.99 |            0.92 |            16258 |            0.99 |            0.49 |
+| - and tags on fragments of two lengths            |             6514 |            0.99 |            0.88 |            18889 |            0.99 |            0.42 |
+| - and tags that only one kind of library cuts     |             6982 |            0.99 |            0.84 |            21251 |            0.99 |            0.37 |
+| - and no sex chromosomes                          |              850 |            0.97 |            0.00 |             9477 |            0.98 |            0.00 |
+| Two kinds of library, one for each sex            |            64716 |            0.99 |            0.10 |            85052 |            1.00 |            0.10 |
+| - and 40 fish of unknown sex                      |            62936 |            0.99 |            0.10 |            83529 |            1.00 |            0.10 |
+| Males at a fifth of the reads                     |             4239 |            0.99 |            0.86 |             7107 |            0.99 |            0.86 |
 # end called
 
 The posterior is overconfident when
@@ -401,15 +470,22 @@ lie on the known sex chromosome. For carp and ayu this is the scaffold with most
 known place.
 
 # table species
-| Species                             | =RADSex signif= |        =signif= |        =triage= |            =cmh= |      =carriage= |
-|-------------------------------------+-----------------+-----------------+-----------------+------------------+-----------------|
-| Medaka                              | 207, 142 of 150 | 207, 142 of 150 | 288, 213 of 226 |  342, 243 of 265 | 278, 207 of 215 |
-| - without its wrongly labelled fish | 237, 171 of 179 | 237, 171 of 179 | 318, 238 of 251 |  363, 269 of 285 | 311, 236 of 244 |
-| Atlantic cod                        |       3, 3 of 3 |       3, 3 of 3 |    18, 16 of 16 |     17, 16 of 16 |    19, 16 of 16 |
-| Tench                               |               6 |               6 |              13 |                6 |               8 |
-| Marbled rockcod                     |               0 |               0 |               1 |                0 |               0 |
-| Common carp                         |      11, 4 of 6 |      11, 4 of 6 |     60, 4 of 47 | 2365, 31 of 1760 |     52, 5 of 39 |
-| Ayu                                 |    47, 37 of 39 |    47, 37 of 39 |    62, 40 of 54 |     90, 45 of 77 |  516, 42 of 449 |
+| Species            | Tested by =rsx signif= | =-d= | =RADSex signif= |        =signif= |        =triage= |             =cmh= |      =carriage= | =carriage --max-axes 0= |
+|--------------------+------------------------+------+-----------------+-----------------+-----------------+-------------------+-----------------+-------------------------|
+| Medaka             |                345,711 |    5 | 207, 142 of 150 | 207, 142 of 150 | 288, 213 of 226 |   332, 241 of 256 | 281, 209 of 217 |         286, 211 of 221 |
+|                    |                345,711 |    1 | 224, 161 of 169 | 224, 161 of 169 | 294, 218 of 229 |   353, 247 of 279 | 281, 209 of 217 |         286, 211 of 221 |
+| - without XX males |                345,711 |    5 | 237, 171 of 179 | 237, 171 of 179 | 318, 238 of 251 |   361, 268 of 283 | 310, 236 of 244 |         313, 237 of 245 |
+|                    |                345,711 |    1 | 248, 182 of 190 | 248, 182 of 190 | 335, 251 of 267 |   383, 273 of 305 | 310, 236 of 244 |         313, 237 of 245 |
+| Atlantic cod       |                124,995 |    5 |       3, 3 of 3 |       3, 3 of 3 |    18, 16 of 16 |      15, 14 of 14 |    18, 15 of 15 |            19, 16 of 16 |
+|                    |                124,995 |    1 |       3, 3 of 3 |       3, 3 of 3 |    18, 16 of 16 |      18, 15 of 15 |    18, 15 of 15 |            19, 16 of 16 |
+| Tench              |                123,714 |    5 |               6 |               6 |              13 |                 6 |               8 |                       8 |
+|                    |                123,714 |    1 |               7 |               7 |              16 |                 7 |               8 |                       8 |
+| Marbled rockcod    |                482,520 |    5 |               0 |               0 |               1 |                 0 |               0 |                       0 |
+|                    |                482,520 |    1 |               0 |               0 |               1 |                 0 |               0 |                       0 |
+| Common carp        |                115,088 |    5 |      11, 4 of 6 |      11, 4 of 6 |     60, 4 of 47 |  2219, 31 of 1650 |     79, 4 of 57 |           224, 5 of 169 |
+|                    |                115,088 |    1 |      13, 4 of 8 |      13, 4 of 8 |     72, 4 of 55 |  2464, 33 of 1825 |     79, 4 of 57 |           224, 5 of 169 |
+| Ayu                |                213,624 |    5 |    47, 37 of 39 |    47, 37 of 39 |    62, 40 of 54 |      90, 45 of 77 |  482, 49 of 417 |          478, 50 of 412 |
+|                    |                213,624 |    1 |     98, 9 of 83 |     98, 9 of 83 |  498, 18 of 434 | 8818, 199 of 7658 |  482, 49 of 417 |          478, 50 of 412 |
 # end species
 
 In medaka and cod the other commands find more than =signif=, and on the same chromosome. In
@@ -426,22 +502,28 @@ other. In the third, one sex keeps a fifth of its reads. The last three columns 
 many markers with known carriers were found that had been planted into the same tables.
 
 # table shuffled
-| Method                           | Rounds | plain | library by sex | one sex shallow | planted, all males | 80%  | 60%  |
-|----------------------------------+--------+-------+----------------+-----------------+--------------------+------+------|
-| =RADSex signif -d 1=, bonferroni |    120 |     0 |             69 |             101 | 99%                | 71%  | 20%  |
-| =rsx signif -d 1=, bonferroni    |    120 |     0 |             69 |             101 | 99%                | 71%  | 20%  |
-| =rsx signif -d 1=, fdr           |    120 |     0 |             80 |             111 | 100%               | 97%  | 70%  |
-| =rsx triage -d 1=, posterior     |    120 |    34 |            120 |             120 | 100%               | 95%  | 44%  |
-| =rsx triage -d 1=, bayes factor  |    120 |   120 |            120 |             120 | 100%               | 100% | 100% |
-| =rsx cmh -d 1=, fdr              |    120 |     0 |              2 |             108 | 100%               | 97%  | 70%  |
-| =RADSex signif -d 5=, bonferroni |    120 |     0 |             81 |             120 | 88%                | 60%  | 16%  |
-| =rsx signif -d 5=, bonferroni    |    120 |     0 |             81 |             120 | 88%                | 60%  | 16%  |
-| =rsx signif -d 5=, fdr           |    120 |     0 |            109 |             120 | 93%                | 87%  | 59%  |
-| =rsx triage -d 5=, posterior     |    120 |    29 |            120 |             120 | 91%                | 84%  | 36%  |
-| =rsx triage -d 5=, bayes factor  |    120 |   120 |            120 |             120 | 97%                | 96%  | 94%  |
-| =rsx cmh -d 5=, fdr              |    120 |     0 |              0 |             120 | 93%                | 86%  | 58%  |
-| =rsx carriage -d 5=, bonferroni  |    120 |     3 |              5 |               6 | 99%                | 93%  | 60%  |
-| =rsx carriage -d 5=, fdr         |    120 |     4 |              6 |               8 | 99%                | 99%  | 92%  |
+| Method                                       | Rounds | plain | library by sex | one sex shallow | planted, all males | 80%  | 60%  |
+|----------------------------------------------+--------+-------+----------------+-----------------+--------------------+------+------|
+| =RADSex signif -d 1=, bonferroni             |    120 |     0 |             69 |             101 | 99%                | 71%  | 20%  |
+| =rsx signif -d 1=, bonferroni                |    120 |     0 |             69 |             101 | 99%                | 71%  | 20%  |
+| =rsx signif -d 1=, fdr                       |    120 |     0 |             80 |             111 | 100%               | 97%  | 70%  |
+| =rsx triage -d 1=, posterior                 |    120 |    34 |            120 |             120 | 100%               | 95%  | 44%  |
+| =rsx triage -d 1=, bayes factor              |    120 |   120 |            120 |             120 | 100%               | 100% | 100% |
+| =rsx cmh -d 1=, fdr                          |    120 |     0 |              1 |             108 | 100%               | 96%  | 68%  |
+| =rsx carriage -d 1=, bonferroni              |    120 |     2 |              5 |               5 | 100%               | 94%  | 60%  |
+| =rsx carriage -d 1=, fdr                     |    120 |     3 |              6 |               5 | 100%               | 100% | 92%  |
+| =rsx carriage --max-axes 0 -d 1=, bonferroni |    120 |     3 |            116 |               7 | 100%               | 94%  | 60%  |
+| =rsx carriage --max-axes 0 -d 1=, fdr        |    120 |     4 |            119 |               9 | 100%               | 100% | 93%  |
+| =RADSex signif -d 5=, bonferroni             |    120 |     0 |             81 |             120 | 88%                | 60%  | 16%  |
+| =rsx signif -d 5=, bonferroni                |    120 |     0 |             81 |             120 | 88%                | 60%  | 16%  |
+| =rsx signif -d 5=, fdr                       |    120 |     0 |            109 |             120 | 93%                | 87%  | 59%  |
+| =rsx triage -d 5=, posterior                 |    120 |    29 |            120 |             120 | 91%                | 84%  | 36%  |
+| =rsx triage -d 5=, bayes factor              |    120 |   120 |            120 |             120 | 97%                | 96%  | 94%  |
+| =rsx cmh -d 5=, fdr                          |    120 |     0 |              0 |             120 | 93%                | 86%  | 58%  |
+| =rsx carriage -d 5=, bonferroni              |    120 |     2 |              6 |               5 | 99%                | 93%  | 60%  |
+| =rsx carriage -d 5=, fdr                     |    120 |     3 |              7 |               8 | 99%                | 99%  | 92%  |
+| =rsx carriage --max-axes 0 -d 5=, bonferroni |    120 |     3 |            117 |               8 | 99%                | 93%  | 60%  |
+| =rsx carriage --max-axes 0 -d 5=, fdr        |    120 |     4 |            119 |              10 | 99%                | 99%  | 92%  |
 # end shuffled
 
 With a level of 5%, 6 of 120 rounds may have a false hit. In the plain design =signif= and
