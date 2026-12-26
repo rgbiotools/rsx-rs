@@ -785,10 +785,22 @@ rsx windows -i <map.tsv> -o <windows.tsv> [-w 500000] [-s 100000] \
 | =--kadane-baseline= | 2.0 | Baseline subtracted from \(-\log_{10}(p)\) for Kadane SDR peaks |
 | =-q=, =--q-threshold= | 0.05 | BH FDR cutoff on the ACAT p-values of the windows |
 
-Scans each contig in \(O(M)\) with a two-pointer window, computing the
-Cauchy Combination Test (ACAT, robust to arbitrary LD correlation), Fisher's
-combined /p/-value, summed \(\log_{10}(\text{BF})\), mean \(|\text{Bias}|\),
-and exact Kadane maximum-subarray SDR peak boundaries.
+The command groups mapped markers by contig and position. It combines
+the supplied p-values in each window with ACAT and Fisher's method.
+It reports the sum of \(\log_{10}(\text{BF})\), the mean absolute bias
+and the interval with the highest sum of scores above the baseline.
+
+Use the full mapping table. The correction applies to windows that meet
+the minimum marker count. Choosing markers for their p-values before
+mapping them changes the distribution of the window scores. A count in
+a comment line cannot recover the missing positions.
+
+Fisher's reference distribution assumes independent tests. Nearby tags
+often travel together. ACAT allows dependence, but a large number of
+p-values equal to one can hide a small p-value. In a window of \(k\)
+markers with at least one smaller value, the program uses \(1-1/k\)
+in place of each one to avoid the pole. A window of ones returns one.
+For logarithms the smallest input is \(10^{-300}\).
 
 * alleles
 
