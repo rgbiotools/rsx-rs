@@ -153,6 +153,35 @@ def test_signif_arrow_matches_path(fixture_frames):
     pd.testing.assert_frame_equal(arrow, file, check_dtype=False)
 
 
+@pytest.mark.parametrize("source", ["path", "arrow"])
+def test_table_options_cannot_silently_change_the_analysis(fixture_frames, source):
+    from pyrsx.api.params import TriageParams
+
+    if source == "arrow":
+        table = MarkerTable.from_dataframe(fixture_frames["markers_df"])
+        popmap = fixture_frames["popmap_df"]
+    else:
+        table = MarkerTable.from_path(fixture_frames["table"])
+        popmap = fixture_frames["popmap"]
+    with pytest.raises(TypeError, match="typo"):
+        table.triage(popmap=popmap, typo=0.2)
+    with pytest.raises(TypeError, match="either params"):
+        table.triage(popmap=popmap, params=TriageParams(), min_depth=2)
+    with pytest.raises(ValueError, match="chisq"):
+        table.triage(popmap=popmap, test="fisher")
+    with pytest.raises(ValueError, match="bonferroni"):
+        table.triage(popmap=popmap, params=TriageParams(correction="none"))
+    with pytest.raises(ValueError, match="FASTA"):
+        table.triage(popmap=popmap, output_fasta=True)
+    with pytest.raises(ValueError, match="FASTA"):
+        table.signif(popmap=popmap, output_fasta=True)
+
+
+def test_arrow_rejects_fasta_before_reading_the_tables():
+    with pytest.raises(pyrsx.PyrsxError, match="FASTA"):
+        pyrsx.signif_from_arrow(b"", b"", output_fasta=True)
+
+
 def test_triage_arrow_matches_path(fixture_frames):
     arrow_res = MarkerTable.from_dataframe(fixture_frames["markers_df"]).triage(
         popmap=fixture_frames["popmap_df"],

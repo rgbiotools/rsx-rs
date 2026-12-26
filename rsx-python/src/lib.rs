@@ -1132,6 +1132,11 @@ fn signif_from_arrow(
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
 ) -> PyResult<Py<PyAny>> {
+    if output_fasta {
+        return Err(PyrsxError::new_err(
+            "Use pyrsx.signif with an output file to write FASTA",
+        ));
+    }
     let popmap = py.detach(|| popmap_from_ipc(popmap_ipc))?;
     let source = markers_from_ipc(
         py,
