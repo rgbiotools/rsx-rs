@@ -415,8 +415,11 @@ fn orthonormalise(basis: &mut [f64], n: usize, k: usize) {
     }
 }
 
-/// Axes of a residual matrix that are stronger than those of the same rows shuffled, scaled to
-/// a mean square of one.
+/// Test an axis against the strongest sign-flipped residuals. A local difference
+/// in copy number can give a few markers very large projections on the same
+/// direction. Require the axis to clear the same threshold with the largest
+/// five percent of squared projections capped at the panel's 95th percentile.
+/// The fit uses the full depths and the original unit vector.
 fn axes_above_chance(residuals: &[f64], n: usize, most: usize) -> (usize, Vec<f64>) {
     if most == 0 || residuals.is_empty() {
         return (0, Vec::new());
@@ -432,14 +435,29 @@ fn axes_above_chance(residuals: &[f64], n: usize, most: usize) -> (usize, Vec<f6
     }
     let (values, vectors) = leading_eigen(&gram(residuals, n), n, most);
     let limit = ABOVE_CHANCE * ABOVE_CHANCE * chance;
-    let r = values.iter().filter(|&&value| value > limit).count();
     let k = values.len();
     let scale = (n as f64).sqrt();
-    let mut axes = Vec::with_capacity(n * r);
-    for i in 0..n {
-        axes.extend(vectors[i * k..i * k + r].iter().map(|value| value * scale));
+    let mut selected = Vec::new();
+    for (j, &value) in values.iter().enumerate() {
+        if value <= limit {
+            continue;
+        }
+        let direction: Vec<_> = (0..n).map(|i| vectors[i * k + j]).collect();
+        let mut energy: Vec<_> = residuals
+            .chunks_exact(n)
+            .map(|row| dot2(row, &direction).powi(2))
+            .collect();
+        let last = energy.len() - 1 - energy.len() / 20;
+        let cap = *energy.select_nth_unstable_by(last, f64::total_cmp).1;
+        if sum_of(energy.iter().map(|x| x.min(cap))) > limit {
+            selected.push(direction);
+        }
     }
-    (r, axes)
+    let mut axes = Vec::with_capacity(n * selected.len());
+    for i in 0..n {
+        axes.extend(selected.iter().map(|direction| direction[i] * scale));
+    }
+    (selected.len(), axes)
 }
 
 fn median(values: &mut [f64]) -> f64 {
@@ -1098,6 +1116,31 @@ mod tests {
             assert!((left - right).abs() < 1e-12);
         }
         assert!(cholesky(&mut [1.0, 2.0, 2.0, 1.0], 2).is_none());
+    }
+
+    #[test]
+    fn an_exposure_axis_needs_support_across_the_panel() {
+        let n = 48;
+        let panel = |affected| {
+            let rows: Vec<_> = (0..400 * n)
+                .map(|index| {
+                    let noise = if mix(index as u64 + 7) & 1 == 0 { -1.0 } else { 1.0 };
+                    let direction = if index % n < n / 2 { -1.0 } else { 1.0 };
+                    if index / n < affected {
+                        noise + 1.8 * direction
+                    } else {
+                        noise
+                    }
+                })
+                .collect();
+            axes_above_chance(&rows, n, 3)
+        };
+        // Ten copy-number tags and a library effect on a third of the panel
+        // share a direction. Only the second should inform exposure.
+        assert_eq!(panel(10).0, 0);
+        let (k, axes) = panel(134);
+        assert_eq!(k, 1);
+        assert!(sum2(&axes[..n / 2]).abs() > 0.95 * (n / 2) as f64);
     }
 
     #[test]
