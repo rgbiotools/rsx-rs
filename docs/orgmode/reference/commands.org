@@ -797,7 +797,7 @@ rsx classify -t <table.tsv> -p <popmap.tsv> -o <kinds.tsv> [-d 1] [-G M,F] \
 | =--sexcheck= | | Output of =rsx sexcheck=, whose posterior replaces the reported group. An individual without a result keeps the reported one |
 | =--markers= | | Classify the markers of this file (column =id=, =Marker_id= or the first one) instead of those that pass the test |
 | =-d=, =--min-depth= | 1 | Depth at which an individual counts as a carrier in the association test. The classification uses every read |
-| =--heterogametic= | most markers | Group with two different sex chromosomes: the males for XY, the females for ZW |
+| =--heterogametic= | most markers | Group with two different sex chromosomes, males for XY or females for ZW. Required when equal numbers of selected markers favour the two groups. |
 | =-S=, =--signif-threshold= | 0.05 | P-value cutoff before correction |
 | =--correction= | =bonferroni= | =bonferroni= or =none=. For FDR, pass the table of =signif --correction fdr= with =--markers= |
 | =--test= | =chisq= | Association test (=chisq=, =fisher=, =gtest=) |

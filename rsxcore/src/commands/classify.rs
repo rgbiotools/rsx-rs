@@ -278,7 +278,11 @@ pub fn run_with_source<S: MarkerStream>(
         );
     }
     let mut summary = ClassifySummary {
-        heterogametic: heterogametic.to_string(),
+        heterogametic: if chosen.is_empty() && params.heterogametic.is_empty() {
+            "undetermined".to_string()
+        } else {
+            heterogametic.to_string()
+        },
         n_individuals: people.members.len(),
         n_markers,
         kinds: [0; 6],
@@ -302,6 +306,9 @@ pub fn run_with_source<S: MarkerStream>(
 
 /// Reject values that no run can use before the table is read.
 fn check(params: &ClassifyParams) -> Result<(), String> {
+    if !(params.signif_threshold > 0.0 && params.signif_threshold <= 1.0) {
+        return Err("classify: --signif-threshold must be in (0, 1]".to_string());
+    }
     if matches!(params.correction, CorrectionMethod::Fdr) {
         return Err(
             "classify: --correction fdr is not supported; run signif with --correction fdr \
@@ -355,6 +362,12 @@ fn heterogametic_group<'a>(
     }
     let in_first = chosen.iter().filter(|marker| marker.bias > 0.0).count();
     let in_second = chosen.iter().filter(|marker| marker.bias < 0.0).count();
+    if !chosen.is_empty() && in_first == in_second {
+        return Err(format!(
+            "classify: {in_first} markers favour each group. Specify --heterogametic {} or --heterogametic {}",
+            both[0], both[1]
+        ));
+    }
     Ok(both[usize::from(in_second > in_first)])
 }
 
@@ -1618,6 +1631,29 @@ mod tests {
     }
 
     #[test]
+    fn a_tie_cannot_identify_the_heterogametic_group() {
+        let marker = |bias| Chosen {
+            id: String::new(),
+            sequence: String::new(),
+            depths: Vec::new(),
+            present: [0, 0],
+            p: 1.0,
+            bias,
+        };
+        let mut groups = GroupConfig {
+            group1: "F".into(),
+            group2: "M".into(),
+        };
+        let tied = [marker(-0.8), marker(0.8)];
+        for _ in 0..2 {
+            let err = heterogametic_group(&tied, &groups, "").unwrap_err();
+            assert!(err.contains("--heterogametic"));
+            assert_eq!(heterogametic_group(&tied, &groups, "M").unwrap(), "M");
+            std::mem::swap(&mut groups.group1, &mut groups.group2);
+        }
+    }
+
+    #[test]
     fn classifies_the_markers_of_a_list() {
         let folder = tempfile::tempdir().unwrap();
         let mut params = params(folder.path(), &Table::with_sex_chromosomes(13));
@@ -1753,6 +1789,9 @@ mod tests {
                 "--markers",
             ),
             (error(&|p| p.label_error = 0.5), "--label-error"),
+            (error(&|p| p.signif_threshold = 0.0), "--signif-threshold"),
+            (error(&|p| p.signif_threshold = f32::NAN), "--signif-threshold"),
+            (error(&|p| p.signif_threshold = 1.1), "--signif-threshold"),
             (error(&|p| p.sexcheck_error = 0.0), "--sexcheck-error"),
             (error(&|p| p.min_posterior = 1.5), "--min-posterior"),
             (error(&|p| p.limits.max_gap = 101), "at most 100 bases"),
