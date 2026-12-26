@@ -374,12 +374,22 @@ fn selected_rows_match_the_full_fit_with_or_without_individuals() {
     carriage::run(&all).unwrap();
     let (header, rows) = read(&path.join("all.tsv"));
     let carriers = std::fs::read_to_string(path.join("carriers.tsv")).unwrap();
-    let saved: Vec<_> = carriers.lines().filter(|line| {
-        let id = line.split('\t').next().unwrap();
-        id == "id" || rows[&id.parse::<usize>().unwrap()]["Q"].parse::<f64>().unwrap() < all.threshold
-    }).collect();
+    let saved: Vec<_> = carriers
+        .lines()
+        .filter(|line| {
+            let id = line.split('\t').next().unwrap();
+            id == "id"
+                || rows[&id.parse::<usize>().unwrap()]["Q"]
+                    .parse::<f64>()
+                    .unwrap()
+                    < all.threshold
+        })
+        .collect();
     assert!(saved.len() > 1 && saved.len() <= rows.len());
-    assert!(rows.values().any(|row| row["P"].parse::<f64>().unwrap() > all.threshold));
+    assert!(
+        rows.values()
+            .any(|row| row["P"].parse::<f64>().unwrap() > all.threshold)
+    );
 
     let mut filtered = all.clone();
     filtered.emit_all = false;

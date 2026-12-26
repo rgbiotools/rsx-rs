@@ -96,12 +96,7 @@ const TOLERANCE: f64 = 1e-6;
 /// non-carrier. At ordinary depths spillover is a rare read in a Poisson
 /// background. When even one read is expected, allow a library to be free
 /// of spillover. Give both states equal weight and preserve the mean.
-fn stray_terms(
-    y: f64,
-    log_factorial: f64,
-    mean: f64,
-    bulk: bool,
-) -> (f64, f64, f64, f64) {
+fn stray_terms(y: f64, log_factorial: f64, mean: f64, bulk: bool) -> (f64, f64, f64, f64) {
     if !bulk {
         let extra = STRAY_SHARE * mean;
         let rate = extra + STRAY_FLOOR;
@@ -1245,10 +1240,7 @@ pub fn run_with_source<S: MarkerStream>(
     let tested = source.n_tests(visible);
 
     // Markers that were not fitted count as tested, with a p-value of one.
-    let mut p_values: Vec<(f64, u64)> = rows
-        .iter()
-        .map(|row| (row.p, 1))
-        .collect();
+    let mut p_values: Vec<(f64, u64)> = rows.iter().map(|row| (row.p, 1)).collect();
     p_values.push((1.0, tested - rows.len() as u64));
     let q_values = stats::benjamini_hochberg_weighted(&p_values);
 
@@ -1304,7 +1296,10 @@ pub fn run_with_source<S: MarkerStream>(
         if !params.emit_all && q >= params.threshold {
             continue;
         }
-        let row = row.row.as_ref().ok_or("carriage: adjusted p-value below its raw bound")?;
+        let row = row
+            .row
+            .as_ref()
+            .ok_or("carriage: adjusted p-value below its raw bound")?;
         let fit = &row.fit;
         let carry = row.carry;
         let unsure = row.unsure;
@@ -1428,7 +1423,10 @@ mod tests {
             assert!(fit.carriage[..4].iter().all(|&p| p > 0.999));
             assert!(fit.carriage[4..].iter().all(|&p| p < 0.001));
             assert!((fit.depth / y - 1.0).abs() < 0.01, "{fit:?}");
-            assert!((fit.statistic - 16.0 * std::f64::consts::LN_2).abs() < 0.1, "{fit:?}");
+            assert!(
+                (fit.statistic - 16.0 * std::f64::consts::LN_2).abs() < 0.1,
+                "{fit:?}"
+            );
         }
     }
 
