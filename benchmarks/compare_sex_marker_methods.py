@@ -93,8 +93,15 @@ def read_table(folder: Path) -> Table:
             sequences.append(sequence)
             reads.append(np.fromstring(rest, dtype=np.int64, sep="\t"))
     lines = (folder / "popmap.tsv").read_text().splitlines()
-    sex = dict(line.split("\t")[:2] for line in lines if line)
-    groups = sorted({sex[name] for name in fish}, key=lambda g: g[:1].lower() != "m")
+    labelled = [line.split("\t")[:2] for line in lines if line]
+    sex = dict(labelled)
+    if len(sex) != len(labelled) or len(set(fish)) != len(fish) or set(sex) != set(fish):
+        raise ValueError(f"{folder}: expected exactly one sex per sample")
+    if len(set(ids)) != len(ids) or any(len(row) != len(fish) for row in reads):
+        raise ValueError(f"{folder}: duplicate marker or incorrect number of depths")
+    groups = sorted(set(sex.values()), key=lambda g: g[:1].lower() != "m")
+    if [g[:1].lower() for g in groups] != ["m", "f"]:
+        raise ValueError(f"{folder}: expected male and female labels")
     male = np.array([sex[name] == groups[0] for name in fish])
     return Table(np.array(ids), sequences, fish, np.array(reads), male, tuple(groups))
 
@@ -145,9 +152,9 @@ def every_method(
         path = radsex(args.radsex, work, "radsex.tsv", d, groups)
         own = read_result(path, id=int)[1]["id"]
         out["RADSex", "signif", "bonferroni", d] = ({}, own)
-        # The model of carriage takes the reads themselves, so one least depth is enough
-        commands = COMMANDS if d == MIN_DEPTHS[-1] else COMMANDS[:-1]
-        found, _ = calls(args.rsx, args.threads, work, d, groups, commands)
+        # Carriage uses the reads themselves, but its screen and the number
+        # of tests depend on the least depth.
+        found, _ = calls(args.rsx, args.threads, work, d, groups, COMMANDS)
         for (command, rule), (settings, hits, _) in found.items():
             out["rsx", command, rule, d] = (settings, hits)
     return out
@@ -299,6 +306,10 @@ def recorded(
 def run(args: argparse.Namespace, known: dict) -> None:
     folder = args.workdir / known["dataset"]
     table = read_table(folder)
+    if (int(table.male.sum()), int((~table.male).sum())) != (
+        int(known["males"]), int(known["females"])
+    ):
+        raise ValueError(f"{args.species}: sample counts do not match the study")
     print(
         args.species,
         len(table.ids),
@@ -324,23 +335,28 @@ def run(args: argparse.Namespace, known: dict) -> None:
 
 SUMMARY = ["species", "males", "females", "tool", "command", "rule", "min_depth"]
 SUMMARY += ["tested", "hits", "placed", "on_place", "top_contig", "on_top"]
-SUMMARY += ["agreeing_hits", "agreeing_placed", "agreeing_on_place"]
+SUMMARY += ["agreeing_tested", "agreeing_hits", "agreeing_placed", "agreeing_on_place"]
 SUMMARY += ["rounds", *(f"{design}_with_false" for design in DESIGNS[1:4])]
 SUMMARY += [f"{design}_false" for design in DESIGNS[1:4]]
 SUMMARY += [f"power_{name}" for name in SHARES] + ["axes_explain", "excess"]
 
 
 def summary(args: argparse.Namespace, every: dict[str, dict]) -> None:
-    """One row for each species and method, from the parts that are there."""
-    runs = [
-        row
-        for species in every
-        for design in DESIGNS
-        if (args.parts / f"{species}.{design}.csv").exists()
-        for row in read_csv(args.parts / f"{species}.{design}.csv")
-    ]
-    if not runs:
-        sys.exit(f"no runs in {args.parts}")
+    """One row per method, with the same rounds of all four controls."""
+    runs = []
+    for species in every:
+        for design in DESIGNS:
+            path = args.parts / f"{species}.{design}.csv"
+            if not path.is_file():
+                sys.exit(f"missing comparison: {path}")
+            part = read_csv(path)
+            if not part or any(
+                row["species"] != species
+                or not (row["design"] == design or (design == "recorded" and row["design"] == "agreeing"))
+                for row in part
+            ):
+                sys.exit(f"empty or misplaced comparison: {path}")
+            runs.extend(part)
     groups = defaultdict(lambda: defaultdict(list))
     for row in runs:
         key = tuple(
@@ -349,13 +365,21 @@ def summary(args: argparse.Namespace, every: dict[str, dict]) -> None:
         groups[key][row["design"]].append(row)
     lines = []
     for (species, *method), designs in groups.items():
+        for design in DESIGNS:
+            rounds = sorted(int(row["round"]) for row in designs[design])
+            expected = [0] if design == "recorded" else list(range(args.rounds))
+            if rounds != expected:
+                sys.exit(f"incomplete rounds for {species}, {design}, {method}")
+        agrees = int(every[species]["sex_reversed"] != ".")
+        if len(designs["agreeing"]) != agrees:
+            sys.exit(f"incomplete sex comparison for {species}, {method}")
         line = {"species": species, **dict(zip(SUMMARY[3:7], method))}
         line |= {name: every[species][name] for name in ("males", "females")}
         for row in designs["recorded"]:
             line |= {name: row[name] for name in COUNTS[:6]}
             line |= {name: row[name] for name in ("axes_explain", "excess")}
         for row in designs["agreeing"]:
-            line |= {f"agreeing_{k}": row[k] for k in ("hits", "placed", "on_place")}
+            line |= {f"agreeing_{k}": row[k] for k in ("tested", "hits", "placed", "on_place")}
         for design in DESIGNS[1:4]:
             false = [int(row["false"]) for row in designs[design]]
             if false:
