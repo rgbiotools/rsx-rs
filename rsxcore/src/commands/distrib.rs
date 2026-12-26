@@ -182,7 +182,7 @@ pub fn run_with_source<S: MarkerStream>(
         },
     };
     comparison.warn("distrib");
-    if params.correction == CorrectionMethod::Fdr && n_fdr_tests != n_tests {
+    if matches!(params.correction, CorrectionMethod::Fdr) && n_fdr_tests != n_tests {
         eprintln!(
             "distrib: FDR uses {n_fdr_tests} tests. {} rows appear only outside the compared groups. Use signif for FDR over all {n_tests} tests",
             n_tests - n_fdr_tests
