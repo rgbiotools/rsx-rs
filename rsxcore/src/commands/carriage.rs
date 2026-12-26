@@ -44,14 +44,14 @@
 use crate::commands::cmh::load_popmap_and_strata;
 use crate::eft::{Sum2, dot2, sum_of};
 use crate::exposure::{
-    Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve, exp_of,
+    Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve,
 };
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
 use crate::stats::{self, Cg};
 use rgsafemath_core::{
-    SpdFactor, StorageOrder, exp_certified, ln_certified, ln_gamma_certified, ln1p_certified,
+    SpdFactor, StorageOrder, exp_certified, exp_certified_slice, ln_certified, ln_gamma_certified, ln1p_certified,
     log_sum_exp_certified,
 };
 use std::collections::HashMap;
@@ -286,6 +286,29 @@ fn ridge(state: &State) -> f64 {
     0.5 * (WEAK * state.theta[0] * state.theta[0] + RIDGE * (shares + state.beta * state.beta))
 }
 
+/// A trial step changes the predictor and means, but keeps the same cells and
+/// distribution of stray reads. Reuse the storage across line searches.
+struct Trial {
+    log_size: f64,
+    bulk: bool,
+    shares: Vec<(f64, f64, f64)>,
+    log_means: Vec<f64>,
+    means: Vec<f64>,
+}
+
+impl Trial {
+    fn new(design: &Design, reads: &Reads) -> Self {
+        Self {
+            log_size: ln_certified(reads.size),
+            // Choose the regime from observed depths under both hypotheses.
+            bulk: reads.depth.iter().any(|&y| y * STRAY_SHARE >= 1.0),
+            shares: vec![(0.0, 0.0, 0.0); 2 * design.n_strata],
+            log_means: vec![0.0; design.len()],
+            means: vec![0.0; design.len()],
+        }
+    }
+}
+
 /// Terms of the likelihood that do not change during the fit.
 struct Reads<'a> {
     depth: &'a [f64],
@@ -512,29 +535,26 @@ impl Design {
     }
 
     /// Logarithm of the likelihood with its penalties, and its derivatives for each individual.
-    fn terms(
+    fn evaluate(
         &self,
         reads: &Reads,
         prior: &LoadPrior,
         model: Model,
         state: &mut State,
         terms: &mut [Term],
+        trial: &mut Trial,
     ) -> f64 {
-        let ln_size = ln_certified(reads.size);
-        // Use the same regime at all trial parameters and under both hypotheses.
-        // No group labels enter the choice. In a shallow marker a trial with an
-        // implausibly large carrier depth must not switch on a second peak.
-        let bulk = reads.depth.iter().any(|&y| y * STRAY_SHARE >= 1.0);
-        // Probability of carriage and the logarithms of it and of its complement in each cell
-        let shares: Vec<(f64, f64, f64)> = (0..2 * self.n_strata)
-            .map(|cell| {
-                let logit = self.logit(cell, state, model);
-                let (up, down) = (exp_certified(-logit), exp_certified(logit));
-                (1.0 / (1.0 + up), -ln1p_certified(up), -ln1p_certified(down))
-            })
-            .collect();
-        let log_means: Vec<f64> = (0..self.len()).map(|i| self.log_mean(i, state)).collect();
-        let means = exp_of(&log_means);
+        let Trial { log_size, bulk, shares, log_means, means } = trial;
+        let (ln_size, bulk) = (*log_size, *bulk);
+        for (cell, share) in shares.iter_mut().enumerate() {
+            let logit = self.logit(cell, state, model);
+            let (up, down) = (exp_certified(-logit), exp_certified(logit));
+            *share = (1.0 / (1.0 + up), -ln1p_certified(up), -ln1p_certified(down));
+        }
+        for (i, log_mean) in log_means.iter_mut().enumerate() {
+            *log_mean = self.log_mean(i, state);
+        }
+        exp_certified_slice(log_means, means);
         let mut total = Sum2::new();
         for (i, term) in terms.iter_mut().enumerate() {
             let y = reads.depth[i];
@@ -714,6 +734,11 @@ impl Design {
     /// The state after a step. A long step is shortened as a whole, so it still leads upwards.
     fn moved(&self, reads: &Reads, state: &State, step: &[f64], part: f64) -> State {
         let mut next = state.clone();
+        self.advance(reads, &mut next, step, part);
+        next
+    }
+
+    fn advance(&self, reads: &Reads, next: &mut State, step: &[f64], part: f64) {
         let (depth, shares) = step.split_at(self.q);
         for (value, step) in next.theta.iter_mut().zip(depth) {
             *value += part * step;
@@ -727,7 +752,6 @@ impl Design {
         {
             *value += part * step;
         }
-        next
     }
 
     /// Climb to the next peak of the likelihood, by Newton's method. Returns the logarithm of
@@ -735,7 +759,9 @@ impl Design {
     fn fit(&self, reads: &Reads, prior: &LoadPrior, model: Model, state: &mut State) -> f64 {
         let mut terms = vec![Term::default(); self.len()];
         let mut tried = terms.clone();
-        let mut like = self.terms(reads, prior, model, state, &mut terms);
+        let mut next = state.clone();
+        let mut trial = Trial::new(self, reads);
+        let mut like = self.evaluate(reads, prior, model, state, &mut terms, &mut trial);
         'climb: for _ in 0..MAX_ROUNDS {
             let Some(step) = self.step(reads, prior, model, state, &terms) else {
                 break;
@@ -744,12 +770,17 @@ impl Design {
             let longest = |part: &[f64]| part.iter().fold(0.0f64, |top, s| top.max(s.abs()));
             let mut part = 1.0 / (longest(depth)).max(longest(shares) / 3.0).max(1.0);
             loop {
-                let mut next = self.moved(reads, state, &step, part);
-                let value = self.terms(reads, prior, model, &mut next, &mut tried);
+                // The likelihood overwrites every carriage probability. Only the
+                // fitted parameters have to be restored for the next trial.
+                next.theta.copy_from_slice(&state.theta);
+                next.alpha.copy_from_slice(&state.alpha);
+                next.beta = state.beta;
+                self.advance(reads, &mut next, &step, part);
+                let value = self.evaluate(reads, prior, model, &mut next, &mut tried, &mut trial);
                 if value >= like {
                     let gain = value - like;
                     like = value;
-                    *state = next;
+                    std::mem::swap(state, &mut next);
                     std::mem::swap(&mut terms, &mut tried);
                     if gain < TOLERANCE {
                         break 'climb;
@@ -941,8 +972,24 @@ impl Design {
     /// strata together and within strata. None of them has a correction for continuity.
     fn screen(&self, depths: &[u16], min_depth: u16) -> f64 {
         let mut lowest = 1.0f64;
-        for least in [1, min_depth] {
-            let all = self.n_compared_strata;
+        let all = self.n_compared_strata;
+        let cutoffs = std::iter::once(1).chain((min_depth != 1).then_some(min_depth));
+        for least in cutoffs {
+            if all == 1 {
+                // The pooled and stratified tables coincide.
+                let mut counts = [[0u32; 2]; 2];
+                for (i, &column) in self.compared().enumerate() {
+                    let row = &mut counts[usize::from(self.contrast[i] < 0.0)];
+                    row[0] += u32::from(depths[column] >= least);
+                    row[1] += 1;
+                }
+                let [[a, n1], [b, n2]] = counts;
+                let result = stats::cochran_mantel_haenszel(&[(a, b, n1, n2)], false);
+                if result.n_informative_strata > 0 {
+                    lowest = lowest.min(result.p_value);
+                }
+                continue;
+            }
             let mut strata = vec![[0u32; 4]; all + 1];
             for (i, &column) in self.compared().enumerate() {
                 let group = usize::from(self.contrast[i] < 0.0);
@@ -1365,6 +1412,19 @@ fn write_exposure(path: &str, names: &[String], exposure: &Exposure) -> std::io:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Design {
+        fn terms(
+            &self,
+            reads: &Reads,
+            prior: &LoadPrior,
+            model: Model,
+            state: &mut State,
+            terms: &mut [Term],
+        ) -> f64 {
+            self.evaluate(reads, prior, model, state, terms, &mut Trial::new(self, reads))
+        }
+    }
 
     fn design(groups: &[f64], strata: &[usize]) -> Design {
         Design {
