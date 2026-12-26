@@ -238,6 +238,7 @@ enum rsx_status_t rsx_depth(const char *table_path,
  * Run the `merge` command.
  *
  * `input_files` is an array of `n_files` null-terminated C strings.
+ * Supply at least one table. Equal sample names share an output column.
  * `buffer_size` of 0 selects the default buffer.
  *
  * # Safety
@@ -290,7 +291,7 @@ uint16_t rsx_popmap_n_individuals(const struct rsx_popmap_t *popmap);
 /**
  * Retrieve a pointer to the last error message for the current thread.
  *
- * The pointer is valid until the next call to any `radsex_*` function
+ * The pointer is valid until the next call to any `rsx_*` function
  * on the same thread.
  *
  * # Safety

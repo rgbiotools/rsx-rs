@@ -28,6 +28,24 @@ fn example(dir: &std::path::Path, size: usize, parquet: bool) -> MergeParams {
 }
 
 #[test]
+fn both_apis_reject_empty_merges_before_opening_the_output() {
+    use rsx_core::c_api::commands::rsx_merge;
+    use rsx_core::status::rsx_status_t;
+    use std::ffi::CString;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut params = example(dir.path(), 1, false);
+    params.input_files.clear();
+    assert!(run(&params).is_err());
+    let path = CString::new(params.output_file_path.as_str()).unwrap();
+    let names = [c"unused".as_ptr()];
+    // Both pointers remain valid for the duration of the call.
+    let result = unsafe { rsx_merge(names.as_ptr(), 0, path.as_ptr(), 0, false) };
+    assert_eq!(result, rsx_status_t::RSX_INVALID_PARAMETER);
+    assert!(!std::path::Path::new(&params.output_file_path).exists());
+}
+
+#[test]
 fn sample_order_follows_first_appearance_and_depths_saturate() {
     let dir = tempfile::tempdir().unwrap();
     for size in [1, 20] {
