@@ -699,40 +699,59 @@ Even after fitting the model, 33 of the 40,000 had \(p < 10^{-4}\) for the
 actual library contrast. Uniform p-values would give four on average. Mix
 the groups within each library when planning the sequencing.
 
-The trout served to build the method. These six species, from the reads of Feron et al.
-(2021) and Wilson et al. (2014), did not. The columns give the hits after Bonferroni
-correction and, of those with a place in a genome, how many lie on the known sex
-chromosome. For carp and ayu this is the scaffold with most of the hits of =signif -d 5=.
+We developed the model on trout. We ran it on six other species using
+reads from Feron et al. (2021) and Wilson et al. (2014). Both commands used
+five reads and Bonferroni correction. Each fraction counts hits on the
+specified chromosome among those with a unique best alignment at mapping
+quality 20 or higher. Only medaka and cod have an independent target here.
+For carp and ayu we chose the scaffold with the most hits of =signif -d 5=.
+That comparison describes clustering and favours the command that chose
+the scaffold.
 
-| Species | =signif -d 5= | on the known place | =carriage= | on the known place | =axes_explain= | =excess= |
-|---------+---------------+--------------------+------------+--------------------+----------------+----------|
-| Medaka | 207 | 142 of 150 | 282 | 210 of 218 | 0.92 | 4.15 |
-| Atlantic cod | 3 | 3 of 3 | 19 | 16 of 16 | 0.05 | 1.50 |
-| Tench | 6 | none placed | 8 | none placed | 0.19 | 0.88 |
-| Marbled rockcod, no known sex locus | 0 | | 0 | | 0.00 | 0.19 |
-| Common carp | 11 | 4 of 6 | 29 | 4 of 19 | 0.40 | 23.15 |
-| Ayu | 47 | 37 of 39 | 516 | 43 of 451 | 0.71 | 52.86 |
+| Species | =signif= | On target | =carriage= | On target | =axes_explain= | =excess= |
+|---------+----------+-----------+------------+-----------+----------------+----------|
+| Medaka | 207 | 142 of 150 | 281 | 209 of 217 | 0.87 | 5.53 |
+| Atlantic cod | 3 | 3 of 3 | 18 | 15 of 15 | 0.13 | 1.49 |
+| Tench | 6 | none placed | 8 | none placed | 0.00 | 0.91 |
+| Marbled rockcod | 0 |  | 0 |  | 0.00 | 0.23 |
+| Common carp | 11 | 4 of 6 | 79 | 4 of 57 | 0.28 | 26.38 |
+| Ayu | 47 | 37 of 39 | 482 | 49 of 417 | 0.11 | 50.65 |
 
-In carp and ayu most hits of =carriage= are probably wrong, and the command warns in both.
-By the reads, those in ayu follow a library with additional tags. Those in carp follow
-relatives: 15 of the 30 males and one female are much more alike than the other fish (the
-mean correlation of the markers they carry is 0.47, and 0.05 among the others), so what
-this family has looks linked to males, and what it lacks looks linked to females.
+The excess of small p-values in carp and ayu warrants checking the fish
+behind the hits. In carp one group contains males M16 to M30 and female
+F26. On 8,000 variable tags their mean pairwise similarity was 0.47,
+compared with 0.05 among the other fish. The reads suggest shared ancestry
+but do not give a pedigree. We used the two groups as strata to see how
+much this contrast mattered.
 
-Seven hits in carp have reads in 29 of the 30 males and in at most two females. Four of them
-have a place, all within 54 kb of the scaffold CM193338.1, which the table counts. Six other
-hits lie on CM193325.1, five of them between 20.99 and 23.23 Mb. This block is not taken
-for the sex chromosome. Its markers have reads in 23 to 28 of the 30 females, but also in
-4 to 8 males, and at most one of the 15 related males has any of them. Mostly the same fish
-carry all five, so they are one observation and not five. With the family in a stratum of
-its own (=--strata=), =carriage= finds exactly the seven markers, and =excess= is 2.04.
+Seven of the 79 hits survived. Each had at least one read in 29 of the
+30 males and in one or two females. Four mapped, all within 54 kb on
+CM193338.1. Five of the other hits lay between 20.99 and 23.23 Mb on
+CM193325.1. Each occurred in 26 to 28 females and seven or eight males.
+At most one of the 15 similar males had reads at any one of these tags.
+All five lost significance when we included the strata. The excess fell
+from 26.38 to 2.09. These are candidates for checking in independent fish.
 
-Take the hits for candidates until a genome puts them in one place or other individuals
-confirm them, and give a stratum to each family that you know.
+#+begin_src bash
+rsx carriage -t markers.tsv -p popmap.tsv -d 5 -G M,F -o pooled.tsv
+rsx carriage -t markers.tsv -p popmap.tsv -d 5 -G M,F \
+    --strata benchmarks/results/carp_groups.tsv -o stratified.tsv
+#+end_src
 
-With many fish and reads the command can also take the half reads of X-linked tags in males
-for a library. It then finds no marker of the sex, and =axes_explain= is near 1. When all
-individuals were in one library, compare with a run at =--max-axes 0=.
+=benchmarks/results/carp_hits.tsv= gives the start of each alignment
+(counting from zero), the numbers of fish with one and five reads or more
+and the corrected p-values of the hits in each fit. Group =a= contains
+the 16 similar fish. To repeat the similarity calculation, keep tags with
+reads in 12 to 48 fish and a mean of at least 15 reads among those fish.
+Sample 8,000 without replacement in table order with Python's
+=random.Random(1).sample=. For a tag in fraction \(p\) of the fish,
+subtract \(p\) from each presence indicator and divide by
+\(\sqrt{p(1-p)}\). Average the products of these scores over tags and
+then over pairs of fish.
+
+The exposure fit limits the influence of a few tags with strong differences
+between groups. Check =axes_explain= even in a single library. A repeat with
+=--max-axes 0= shows how much the learned axes changed the result.
 
 #+begin_export rst
 :doc:`../explanation/power` has the power and the error rate of ``signif``, ``triage``, ``cmh`` and
