@@ -1069,7 +1069,9 @@ def limits(program: str) -> list[dict]:
 def write_csv(path: Path, rows: list[dict], names: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     stream = io.StringIO(newline="")
-    writer = csv.DictWriter(stream, fieldnames=names, extrasaction="ignore", lineterminator="\n")
+    writer = csv.DictWriter(
+        stream, fieldnames=names, extrasaction="ignore", lineterminator="\n"
+    )
     writer.writeheader()
     writer.writerows(rows)
     data = stream.getvalue().encode()
@@ -1234,7 +1236,13 @@ def check_tables(rows: list[dict], seeds: int, *, bins: bool = False) -> None:
     labels = ("low", "high") if bins else ("command", "rule")
     comparisons = list(zip(BINS[:-1], BINS[1:])) if bins else RULES
     expected = {
-        (*[str(getattr(design, field)) for field in KEY], str(seed), str(depth), str(first), str(last))
+        (
+            *[str(getattr(design, field)) for field in KEY],
+            str(seed),
+            str(depth),
+            str(first),
+            str(last),
+        )
         for design in designs()
         for seed in range(1, seeds + 1)
         for depth in MIN_DEPTHS
@@ -1246,7 +1254,9 @@ def check_tables(rows: list[dict], seeds: int, *, bins: bool = False) -> None:
             raise ValueError(f"unexpected or duplicate comparison {key}")
         expected.remove(key)
     if expected:
-        raise ValueError(f"{len(expected)} missing comparisons, including {min(expected)}")
+        raise ValueError(
+            f"{len(expected)} missing comparisons, including {min(expected)}"
+        )
 
 
 def write_summary(
