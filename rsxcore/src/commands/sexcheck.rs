@@ -471,9 +471,10 @@ impl OtherDepths {
 
     fn count(&mut self, depths: &[u16], panel: &Panel, cols: usize) {
         for (cutoff, table) in &mut self.tables {
-            let [g1, g2] = panel.members.each_ref().map(|indices| {
-                indices.iter().filter(|&&i| depths[i] >= *cutoff).count()
-            });
+            let [g1, g2] = panel
+                .members
+                .each_ref()
+                .map(|indices| indices.iter().filter(|&&i| depths[i] >= *cutoff).count());
             if g1 + g2 > 0 {
                 *table.entry(g1 * cols + g2).or_default() += 1;
             }
@@ -1180,13 +1181,27 @@ mod tests {
         // Both groups have the same depth summed over shared tags. At two
         // reads the first row is confined to M. At five only F shows the
         // second row. The first row then has no carriers in either group.
-        for (i, (m, f)) in [(2, 0), (2, 10), (18, 10)].into_iter().cycle().take(45).enumerate() {
-            table += &format!("\n{i}\tACGT{}{}", format!("\t{m}").repeat(16), format!("\t{f}").repeat(16));
+        for (i, (m, f)) in [(2, 0), (2, 10), (18, 10)]
+            .into_iter()
+            .cycle()
+            .take(45)
+            .enumerate()
+        {
+            table += &format!(
+                "\n{i}\tACGT{}{}",
+                format!("\t{m}").repeat(16),
+                format!("\t{f}").repeat(16)
+            );
         }
         std::fs::write(&p.markers_table_path, &table).unwrap();
         std::fs::write(&p.popmap_file_path, pop).unwrap();
         for _ in 0..2 {
-            for (d, expected, other) in [(1, "XY", vec![5, 10]), (2, "XY", vec![5, 10]), (3, "ZW", vec![1, 2]), (10, "ZW", vec![1, 2])] {
+            for (d, expected, other) in [
+                (1, "XY", vec![5, 10]),
+                (2, "XY", vec![5, 10]),
+                (3, "ZW", vec![1, 2]),
+                (10, "ZW", vec![1, 2]),
+            ] {
                 p.min_depth = d;
                 let fit = run(&p).unwrap();
                 assert_eq!(fit.system, expected);
@@ -1204,7 +1219,9 @@ mod tests {
         p.min_depth = 2;
         // Keep equal shared depths but remove all tags specific to F at five reads.
         let shared = format!("ACGT{}{}", "\t2".repeat(16), "\t10".repeat(16));
-        let stable = table.replace(&shared, &format!("ACGT{}", "\t10".repeat(32))).replace("\t18", "\t10");
+        let stable = table
+            .replace(&shared, &format!("ACGT{}", "\t10".repeat(32)))
+            .replace("\t18", "\t10");
         std::fs::write(&p.markers_table_path, stable).unwrap();
         let fit = run(&p).unwrap();
         assert_eq!(fit.system, "XY");
