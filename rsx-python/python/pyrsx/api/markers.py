@@ -347,19 +347,24 @@ class MarkerTable:
         """
         Run the hybrid strict + Bayesian triage.
 
-        Supports both the ergonomic kwarg style and passing a TriageParams
-        dataclass (more idiomatic when you want to version/share configs).
+        Specify either TriageParams or individual keyword arguments. Triage
+        combines a chi-squared test with Bonferroni correction and Bayesian
+        evidence. Use signif for other tests and corrections.
         """
         from .results import TriageResult
         from .params import TriageParams
         import pyrsx as _pyrsx
 
-        if params is None:
-            p = TriageParams(
-                **{k: v for k, v in kwargs.items() if hasattr(TriageParams, k)}
+        if params is not None and kwargs:
+            raise TypeError("triage accepts either params or keyword options")
+        p = TriageParams(**kwargs) if params is None else params
+        if p.test != "chisq" or p.correction != "bonferroni":
+            raise ValueError(
+                "triage requires test='chisq' and correction='bonferroni'. "
+                "Use signif for other tests or corrections."
             )
-        else:
-            p = params
+        if p.output_fasta:
+            raise ValueError("triage returns a candidate table and cannot write FASTA")
 
         if self._df is not None:
             markers_bytes = _table_to_ipc_bytes(
@@ -637,9 +642,12 @@ class MarkerTable:
         bayes: bool = False,
         **kwargs: Any,
     ) -> "TableResult":
-        """Extract significantly associated markers (requires a popmap)."""
+        """Return significant markers as a table. Use pyrsx.signif for FASTA."""
         from .results import TableResult
         import pyrsx as _pyrsx
+
+        if output_fasta:
+            raise ValueError("Use pyrsx.signif with an output file to write FASTA")
 
         if self._df is not None:
             markers_bytes = _table_to_ipc_bytes(
