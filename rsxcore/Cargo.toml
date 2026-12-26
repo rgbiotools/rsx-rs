@@ -47,11 +47,9 @@ cuda = ["dep:cudarc"]
 [dependencies]
 needletail = { version = "0.6", default-features = false }
 flate2 = "1"
-# `log2` and `log10`; every other function of the numerics is in rgsafemath-core
-libm = "0.2"
 # elementary and special functions, compensated sums, Gram kernels; the same
 # bits on every platform
-rgsafemath-core = "0.12"
+rgsafemath-core = "0.13"
 cudarc = { version = "0.18", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12020"] }
 # crossbeam removed -- inline parsing is faster than channel-based
 indexmap = "2"

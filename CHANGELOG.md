@@ -151,20 +151,11 @@ All notable changes to rsx-rs are documented here.
   chromosome in both cases. The tables of the command reference have the new numbers.
 - On tables with 115,088 to 476,751 markers `carriage` takes 2 to 9 % longer than in 0.5.0
   and `map` 1 %. Every other command takes at most 0.02 seconds longer.
-- **The numerics come from `rgsafemath-core` 0.12 (`rsxcore/Cargo.toml`)**:
-  logarithm, exponential function, sine, cosine, `erfc`, log-gamma, incomplete
-  beta function, Student's t, compensated sums, and the kernels of the Gram
-  matrices. `rsxcore` had its own versions of some of them and took the others from
-  the crate `libm` and from the mathematical library of the platform, whose last bits
-  differ between systems. The functions of `rgsafemath-core` give the same bits
-  everywhere. The names in `rsxcore::eft` and `rsxcore::ozaki_ii` stay. `clippy.toml`
-  refuses the functions of the platform.
-- **What this changes in the output**: on three tables with 115,088 to 476,751
-  markers `signif`, `distrib`, `triage`, `cmh`, `assoc`, `dosage`, `alleles`,
-  `discover`, `map` and `windows` write the p-values of 0.5.0, digit for digit. The
-  exception is the Breslow-Day test of `cmh`, which has the correction of Tarone. A Bayes
-  factor or an eigenvalue of `pca` can differ in its last printed digits, and a score
-  that is zero but for rounding can take another value of that size.
+- The library uses `rgsafemath-core` 0.13 for compensated sums, Gram
+  matrices, elementary functions, the incomplete beta function and its
+  inverse, Student's t and the incomplete gamma function. The names in
+  `rsxcore::eft` and `rsxcore::ozaki_ii` stay available. The Rust tests
+  use `libm` as an independent reference.
 - **Fisher's exact test starts at the observed table (`rsxcore/src/stats.rs`)** and stops
   where the rest is below the rounding. In groups of 200 it takes about a third of the time,
   in groups of a million 25 microseconds in place of 80 milliseconds. In groups of 10 to 20 it
@@ -255,18 +246,14 @@ All notable changes to rsx-rs are documented here.
   (`rsxcore/src/commands/cmh.rs`)**: the separate file replaces the third column.
   Every line of the map was skipped before, and the command ended with "Found 0
   group(s)".
-- **P-values of the chi-squared distribution with many degrees of freedom (`chi2_sf`), and
-  with them `Fisher_P` of `windows`**: the calculation stopped after 400 steps. A window with
-  20,000 markers could have 0.501 in place of 0.499, and one with 100,000 markers 0.602 in
-  place of 0.500. Up to 2,000 markers in a window the values are the same as before. The
-  largest relative error found is now 2e-13 for any number of degrees, and the time does not
-  grow with it. An infinite statistic gives 0, not 1.
-- **Bayes factors and posteriors with strong priors or large counts
-  (`log_beta_binom_with_prior`)**: with Beta parameters of 1e12 a marginal likelihood was wrong
-  by 0.5 %, and from 1e16 on it had no correct digit. The CUDA kernel had the same error.
-- **Student's t with many degrees of freedom**: the p-value was wrong by 1e-4 of its value at
-  1e10 degrees and by more than its value at 1e15. An infinite statistic gives the smallest
-  p-value, not 1.
+- The upper tail of the chi-squared distribution in `windows` uses
+  the regularized upper incomplete gamma function for more than two
+  degrees of freedom. The tests cover large windows near the mean and
+  small, representable tails. An infinite statistic has tail probability zero.
+- The beta-binomial likelihood uses rising factorial ratios to retain
+  precision with large counts or concentrated priors.
+- The two-sided Student's t calculation uses the survival function
+  directly. An infinite absolute statistic gives the reporting floor.
 - **Fisher's exact test counts every table that is as likely as the observed one**: the test
   compares the two probabilities, and in groups of a million the rounding of the logarithms
   could take an equally likely table for a likelier one and leave it out, which was 0.6 % of
