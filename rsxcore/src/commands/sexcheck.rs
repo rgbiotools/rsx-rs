@@ -192,7 +192,10 @@ impl Counts {
         if 4 * seen[0] >= totals[0] && 4 * seen[1] >= totals[1] {
             for (i, &depth) in depths.iter().enumerate() {
                 self.library[i] += u64::from(depth);
-                self.visible[i] += chances.get(usize::from(depth)).copied().unwrap_or(WHOLE as u64);
+                self.visible[i] += chances
+                    .get(usize::from(depth))
+                    .copied()
+                    .unwrap_or(WHOLE as u64);
             }
         }
     }
@@ -299,7 +302,10 @@ impl Panel {
         // differ by at least one shared tag at the requested cutoff.
         let visible = members.iter().flatten().map(|&i| counts.visible[i]);
         if visible.clone().max().unwrap_or(0) - visible.min().unwrap_or(0) < WHOLE as u64 {
-            return Self { members, check: "balanced" };
+            return Self {
+                members,
+                check: "balanced",
+            };
         }
         let imbalanced = |members: &[Vec<usize>; 2]| {
             let [x, y] = members.each_ref().map(|indices| {
