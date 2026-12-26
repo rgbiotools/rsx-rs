@@ -143,7 +143,9 @@ def radsex(program: str, work: Path, out: str, d: int, groups: str, *more: str) 
     args += ["-d", str(d), "-G", groups, "-o", str(work / out), *more]
     done = subprocess.run([program, "signif", *args], capture_output=True, text=True)
     if done.returncode:
-        raise RuntimeError(f"radsex signif: {(done.stderr + done.stdout)[-800:]}")
+        raise RuntimeError(
+            f"radsex signif returned {done.returncode}: {(done.stderr + done.stdout)[-800:]}"
+        )
     return work / out
 
 
@@ -436,12 +438,31 @@ def yates_p(males: int, females: int, m: int, f: int) -> float:
     return math.erfc(math.sqrt(x / 2))
 
 
+def carrier_counts(males: int, females: int) -> list[tuple[int, int]]:
+    """Every pair of counts with at least one carrier and one noncarrier.
+
+    RADSex 1.2.0 divides by the number of markers in one percent of the
+    table in its progress display. A table of the male-only cases is too
+    short for that calculation. The full grid also checks the other tail
+    and markers in both groups. Both programs run without a correction.
+    """
+    pairs = [
+        (m, f)
+        for f in range(females + 1)
+        for m in range(males + 1)
+        if 0 < m + f < males + females
+    ]
+    if len(pairs) < 100:
+        raise ValueError("RADSex 1.2.0 needs at least 100 markers for progress reporting")
+    return pairs
+
+
 def compare_p_values(args: argparse.Namespace, every: dict[str, dict]) -> None:
-    """Markers of one sex alone, for the group sizes of each species, in both programs."""
+    """Compare uncorrected tails at the group sizes of each species."""
     rows = []
     sizes = dict.fromkeys((int(r["males"]), int(r["females"])) for r in every.values())
     for males, females in sizes:
-        shown = [(m, 0) for m in range(1, males + 1)]
+        shown = carrier_counts(males, females)
         exact = [yates_p(males, females, *pair) for pair in shown]
         own = signif_p(args.rsx, (males, females), shown, "chisq")
         with tempfile.TemporaryDirectory(prefix="rsx-methods-") as folder:
@@ -449,7 +470,14 @@ def compare_p_values(args: argparse.Namespace, every: dict[str, dict]) -> None:
             write_shown(work, (males, females), shown)
             radsex(args.radsex, work, "radsex.fa", 1, "M,F", "-a", "-C", "-S", "1")
             other = p_values(work, len(shown), "radsex.fa")
-        for pair, *p in zip(shown, exact, own, other):
+        for program, values in (("rsx", own), ("RADSex", other)):
+            if any(not 0 <= p <= 1 for p in values):
+                raise ValueError(f"{program} returned an invalid probability")
+            for pair in [(males, 0), (0, females)]:
+                i = shown.index(pair)
+                if exact[i] < 0.05 and values[i] == 1:
+                    raise ValueError(f"{program} omitted the positive control {pair}")
+        for pair, *p in zip(shown, exact, own, other, strict=True):
             values = (males, females, *pair, *(f"{value:.6g}" for value in p))
             rows.append(dict(zip(P_VALUES, values)))
     write_csv(args.results / "radsex_p_values.csv", rows, P_VALUES)
