@@ -84,6 +84,9 @@ pub struct SexSystemSummary {
     /// Zero when the table has too few of them, and every individual then counts
     /// alike.
     pub n_common_tags: u64,
+    /// Other read cutoffs where the same panel supports the opposite group.
+    /// None when the requested cutoff gives no directional call.
+    pub opposite_depths: Option<Vec<u16>>,
 }
 
 /// Cell of the presence count table.
@@ -448,6 +451,73 @@ impl Detection {
     }
 }
 
+/// Counts at the other cutoffs on the same individuals. Only occupied cells
+/// need a count in each worker. Reuse the dense table when fitting each depth.
+#[derive(Clone)]
+struct OtherDepths {
+    tables: Vec<(u16, ahash::AHashMap<usize, u64>)>,
+}
+
+impl OtherDepths {
+    fn new(requested: u16, directional: bool) -> Self {
+        Self {
+            tables: [1, 2, 5, 10]
+                .into_iter()
+                .filter(|&d| directional && d != requested)
+                .map(|d| (d, ahash::AHashMap::new()))
+                .collect(),
+        }
+    }
+
+    fn count(&mut self, depths: &[u16], panel: &Panel, cols: usize) {
+        for (cutoff, table) in &mut self.tables {
+            let [g1, g2] = panel.members.each_ref().map(|indices| {
+                indices.iter().filter(|&&i| depths[i] >= *cutoff).count()
+            });
+            if g1 + g2 > 0 {
+                *table.entry(g1 * cols + g2).or_default() += 1;
+            }
+        }
+    }
+
+    fn merge(&mut self, other: Self) {
+        for ((_, target), (_, source)) in self.tables.iter_mut().zip(other.tables) {
+            for (index, count) in source {
+                *target.entry(index).or_default() += count;
+            }
+        }
+    }
+
+    fn opposite(
+        self,
+        group: Option<usize>,
+        totals: [u32; 2],
+        params: &SexCheckParams,
+        dist: &mut [u64],
+    ) -> Option<Vec<u16>> {
+        let group = group?;
+        let mut result = Vec::new();
+        for (cutoff, counts) in self.tables {
+            dist.fill(0);
+            for (index, count) in counts {
+                dist[index] = count;
+            }
+            let (_, _, _, n1, n2) = fit_directional_em(
+                dist,
+                totals[0],
+                totals[1],
+                dist.iter().sum(),
+                params.linked_prevalence,
+                params.posterior_threshold,
+            );
+            if linked_group(n1, n2, params.min_informative_markers) == Some(1 - group) {
+                result.push(cutoff);
+            }
+        }
+        Some(result)
+    }
+}
+
 /// Run `sexcheck` from file paths in `params`.
 pub fn run(params: &SexCheckParams) -> Result<SexSystemSummary, Box<dyn std::error::Error>> {
     let table_path = Path::new(&params.markers_table_path);
@@ -551,7 +621,7 @@ pub fn run_with_source<S: MarkerStream>(
         .each_ref()
         .map(|members| GroupMask::from_indices(members, n_ind as u16));
     let detection = Detection::new(&counts, &panel);
-    let dist = if mask_g1.count() == total_g1 && mask_g2.count() == total_g2 {
+    let mut dist = if mask_g1.count() == total_g1 && mask_g2.count() == total_g2 {
         counts.cells
     } else {
         recount(source, &mask_g1, &mask_g2)?
@@ -588,19 +658,24 @@ pub fn run_with_source<S: MarkerStream>(
         params.min_informative_markers,
     );
 
+    let group = linked_group(n_g1_markers, n_g2_markers, params.min_informative_markers);
+
     // Score every sample, including those outside the discovery panel.
     // The histogram gives the sum for an individual lacking every marker.
     // Each marker changes only the scores of individuals with its bit set
     // (`O(nnz)` per marker).
     let least = [total_g1, total_g2].map(|total| 1.0 / (f64::from(total) + 2.0));
-    let (g1_hits, g2_hits, llr_delta) = fold_markers(
+    let (g1_hits, g2_hits, llr_delta, other_depths) = fold_markers(
         source,
         (
             vec![0u64; n_ind],
             vec![0u64; n_ind],
             vec![crate::eft::Sum2::new(); n_ind],
+            OtherDepths::new(params.min_depth, group.is_some()),
         ),
-        |(g1_hits, g2_hits, llr_delta), marker| {
+        |(g1_hits, g2_hits, llr_delta, other), marker| {
+            // An empty row at the requested depth can have carriers at another cutoff.
+            other.count(&marker.individual_depths, &panel, cols);
             if marker.n_individuals == 0 {
                 return;
             }
@@ -631,7 +706,7 @@ pub fn run_with_source<S: MarkerStream>(
                 }
             }
         },
-        |(mut h1a, mut h2a, mut la), (h1b, h2b, lb)| {
+        |(mut h1a, mut h2a, mut la, mut a), (h1b, h2b, lb, b)| {
             for (d, s) in h1a.iter_mut().zip(h1b) {
                 *d += s;
             }
@@ -641,13 +716,27 @@ pub fn run_with_source<S: MarkerStream>(
             for (d, s) in la.iter_mut().zip(lb) {
                 d.merge(s);
             }
-            (h1a, h2a, la)
+            a.merge(b);
+            (h1a, h2a, la, a)
         },
     )?;
     let informative: Vec<(&CellInfo, f64)> = (cell_table.iter().zip(&dist))
         .filter(|(info, count)| info.direction != 0 && **count > 0)
         .map(|(info, &count)| (info, count as f64))
         .collect();
+
+    let opposite_depths = other_depths.opposite(group, [total_g1, total_g2], params, &mut dist);
+    let warning = match &opposite_depths {
+        None => "NA".to_string(),
+        Some(ds) if ds.is_empty() => "none".to_string(),
+        Some(ds) => {
+            let depths = ds.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
+            eprintln!(
+                "warning: sexcheck: the same panel supports the opposite group at read depths {depths}. Treat the system and individual assignments as depth-sensitive."
+            );
+            depths
+        }
+    };
 
     let prior_log_odds = ln_certified((total_g1 as f64).max(1.0) / (total_g2 as f64).max(1.0));
     let header_cols = &source.header().columns;
@@ -658,7 +747,7 @@ pub fn run_with_source<S: MarkerStream>(
     );
     writeln!(
         output,
-        "#source:rsx-sexcheck;sex_system:{};group1:{};group2:{};pi_g1:{};pi_g2:{};n_g1_markers:{};n_g2_markers:{};n_markers:{};n_common_tags:{};depth_check:{};fit_g1:{};fit_g2:{}",
+        "#source:rsx-sexcheck;sex_system:{};group1:{};group2:{};pi_g1:{};pi_g2:{};n_g1_markers:{};n_g2_markers:{};n_markers:{};n_common_tags:{};depth_check:{};fit_g1:{};fit_g2:{};opposite_depths:{warning}",
         system,
         groups.group1,
         groups.group2,
@@ -750,6 +839,7 @@ pub fn run_with_source<S: MarkerStream>(
         n_g2_markers,
         n_markers,
         n_common_tags: detection.tags,
+        opposite_depths,
     })
 }
 
@@ -873,6 +963,20 @@ fn fit_directional_em(
     (pi_1, pi_2, cell_table, n_g1_markers, n_g2_markers)
 }
 
+/// Group with the excess of informative markers, given enough evidence for
+/// a directional call. Group indices agree with the two entries in the panel.
+fn linked_group(n1: u64, n2: u64, minimum: u64) -> Option<usize> {
+    if n1 + n2 < minimum {
+        None
+    } else if n1 >= 3 * n2.max(1) || (n1 >= minimum && n2 == 0) {
+        Some(0)
+    } else if n2 >= 3 * n1.max(1) || (n2 >= minimum && n1 == 0) {
+        Some(1)
+    } else {
+        None
+    }
+}
+
 fn infer_sex_system(
     group1: &str,
     group2: &str,
@@ -893,27 +997,17 @@ fn infer_sex_system(
         u == "F" || u == "FEMALE" || u == "FEMALES"
     };
 
-    if n_g1_markers >= 3 * n_g2_markers.max(1) || (n_g1_markers >= min_markers && n_g2_markers == 0)
-    {
-        if is_male(group1) {
-            "XY".to_string()
-        } else if is_female(group1) {
-            "ZW".to_string()
-        } else {
-            format!("{group1}-heterogametic")
-        }
-    } else if n_g2_markers >= 3 * n_g1_markers.max(1)
-        || (n_g2_markers >= min_markers && n_g1_markers == 0)
-    {
-        if is_male(group2) {
-            "XY".to_string()
-        } else if is_female(group2) {
-            "ZW".to_string()
-        } else {
-            format!("{group2}-heterogametic")
-        }
+    let group = match linked_group(n_g1_markers, n_g2_markers, min_markers) {
+        Some(0) => group1,
+        Some(_) => group2,
+        None => return "bidirectional_sex_linked".to_string(),
+    };
+    if is_male(group) {
+        "XY".to_string()
+    } else if is_female(group) {
+        "ZW".to_string()
     } else {
-        "bidirectional_sex_linked".to_string()
+        format!("{group}-heterogametic")
     }
 }
 
@@ -1070,6 +1164,51 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn opposite_depths_hold_the_panel_fixed_in_both_directions() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut p = params(folder.path(), 1);
+        let mut table = "id\tsequence".to_string();
+        let mut pop = String::new();
+        for i in 0..32 {
+            let group = if i < 16 { "M" } else { "F" };
+            pop += &format!("s{i}\t{group}\n");
+            table += &format!("\ts{i}");
+        }
+        // Both groups have the same depth summed over shared tags. At two
+        // reads the first row is confined to M. At five only F shows the
+        // second row. The first row then has no carriers in either group.
+        for (i, (m, f)) in [(2, 0), (2, 10), (18, 10)].into_iter().cycle().take(45).enumerate() {
+            table += &format!("\n{i}\tACGT{}{}", format!("\t{m}").repeat(16), format!("\t{f}").repeat(16));
+        }
+        std::fs::write(&p.markers_table_path, &table).unwrap();
+        std::fs::write(&p.popmap_file_path, pop).unwrap();
+        for _ in 0..2 {
+            for (d, expected, other) in [(1, "XY", vec![5, 10]), (2, "XY", vec![5, 10]), (3, "ZW", vec![1, 2]), (10, "ZW", vec![1, 2])] {
+                p.min_depth = d;
+                let fit = run(&p).unwrap();
+                assert_eq!(fit.system, expected);
+                let field = format!(";opposite_depths:{},{}", other[0], other[1]);
+                assert_eq!(fit.opposite_depths, Some(other));
+                let body = std::fs::read_to_string(&p.output_file_path).unwrap();
+                assert!(body.lines().next().unwrap().contains(&field));
+            }
+            std::mem::swap(&mut p.group1, &mut p.group2);
+        }
+
+        p.min_informative_markers = 16;
+        assert_eq!(run(&p).unwrap().opposite_depths, None);
+        p.min_informative_markers = 3;
+        p.min_depth = 2;
+        // Keep equal shared depths but remove all tags specific to F at five reads.
+        let shared = format!("ACGT{}{}", "\t2".repeat(16), "\t10".repeat(16));
+        let stable = table.replace(&shared, &format!("ACGT{}", "\t10".repeat(32))).replace("\t18", "\t10");
+        std::fs::write(&p.markers_table_path, stable).unwrap();
+        let fit = run(&p).unwrap();
+        assert_eq!(fit.system, "XY");
+        assert_eq!(fit.opposite_depths, Some(Vec::new()));
     }
 
     #[test]
