@@ -1253,7 +1253,9 @@ pub fn run_with_source<S: MarkerStream>(
         if !own.clone().any(|d| d >= params.min_depth) {
             return None;
         }
-        if params.screen < 1.0 && own.clone().filter(|&d| d > 0).take(LEAST_CARRIERS).count() < LEAST_CARRIERS {
+        if params.screen < 1.0
+            && own.clone().filter(|&d| d > 0).take(LEAST_CARRIERS).count() < LEAST_CARRIERS
+        {
             return None;
         }
         // Count before the contrast screen. The fit count depends on the
@@ -1268,7 +1270,10 @@ pub fn run_with_source<S: MarkerStream>(
         let (p, parts) = design.select(&depth, &exposure, limit);
         let done = fitted.fetch_add(1, Ordering::Relaxed) + 1;
         if done.is_multiple_of(50_000) {
-            eprintln!("carriage: {done} markers fitted, {} visible so far", visible.load(Ordering::Relaxed));
+            eprintln!(
+                "carriage: {done} markers fitted, {} visible so far",
+                visible.load(Ordering::Relaxed)
+            );
         }
         let row = parts.map(|parts| {
             let mut fit = design.combine(&parts);

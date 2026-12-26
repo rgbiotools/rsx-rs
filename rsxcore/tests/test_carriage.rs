@@ -164,23 +164,33 @@ fn count_the_markers_with_enough_reads_before_using_the_labels() {
     std::fs::write(
         path.join("popmap.tsv"),
         "m1\tM\nm2\tM\nm3\tM\nm4\tM\nf1\tF\nf2\tF\nf3\tF\nf4\tF\n",
-    ).unwrap();
-    std::fs::write(path.join("markers.tsv"), concat!(
-        "#Number of markers : 4\n",
-        "id\tsequence\tm1\tm2\tm3\tm4\tf1\tf2\tf3\tf4\n",
-        "0\tACAC\t8\t8\t8\t8\t8\t8\t8\t8\n",
-        "1\tGTTG\t8\t8\t8\t8\t0\t0\t0\t0\n",
-        "2\tAGTC\t9\t0\t0\t0\t0\t0\t0\t0\n",
-        "3\tTTGG\t1\t1\t1\t1\t1\t1\t1\t1\n",
-    )).unwrap();
+    )
+    .unwrap();
+    std::fs::write(
+        path.join("markers.tsv"),
+        concat!(
+            "#Number of markers : 4\n",
+            "id\tsequence\tm1\tm2\tm3\tm4\tf1\tf2\tf3\tf4\n",
+            "0\tACAC\t8\t8\t8\t8\t8\t8\t8\t8\n",
+            "1\tGTTG\t8\t8\t8\t8\t0\t0\t0\t0\n",
+            "2\tAGTC\t9\t0\t0\t0\t0\t0\t0\t0\n",
+            "3\tTTGG\t1\t1\t1\t1\t1\t1\t1\t1\n",
+        ),
+    )
+    .unwrap();
     for (screen, eligible, fitted) in [(0.1, 2, 1), (1.0, 3, 3)] {
         let mut p = params(path, "fit.tsv");
         p.screen = screen;
         carriage::run(&p).unwrap();
         let (comment, rows) = read(&path.join("fit.tsv"));
-        for field in ["n_visible:3".to_owned(), "n_tested:3".to_owned(),
-            format!("n_eligible:{eligible}"), format!("n_fitted:{fitted}"),
-            "n_rare:0".to_owned(), "excess_eligible:0.00".to_owned()] {
+        for field in [
+            "n_visible:3".to_owned(),
+            "n_tested:3".to_owned(),
+            format!("n_eligible:{eligible}"),
+            format!("n_fitted:{fitted}"),
+            "n_rare:0".to_owned(),
+            "excess_eligible:0.00".to_owned(),
+        ] {
             assert!(comment.split(';').any(|s| s == field), "{comment}");
         }
         assert_eq!(rows.len(), fitted);
