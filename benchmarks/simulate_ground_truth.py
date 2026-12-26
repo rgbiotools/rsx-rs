@@ -62,6 +62,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import io
 import json
 import math
 import os
@@ -837,6 +838,18 @@ def is_true(value: str) -> bool:
 COMMANDS = ("signif", "triage", "cmh", "carriage")
 # With the size of each fish alone, and no axes for the libraries
 NO_AXES = "carriage --max-axes 0"
+# The planned comparisons are independent of the rows a run happened to return.
+RULES = (
+    ("signif", "bonferroni"),
+    ("signif", "fdr"),
+    ("triage", "posterior"),
+    ("triage", "bayes_factor"),
+    ("cmh", "fdr"),
+    ("carriage", "bonferroni"),
+    ("carriage", "fdr"),
+    (NO_AXES, "bonferroni"),
+    (NO_AXES, "fdr"),
+)
 
 
 def calls(
@@ -1012,6 +1025,21 @@ def signif_p(
         return p_values(work, len(shown))
 
 
+def most_tests(raw: float) -> int:
+    """Largest count that passes the same strict inequality as rsx signif."""
+    if not 0.0 < raw <= 1.0:
+        raise ValueError(f"invalid p-value {raw}")
+    # The CLI reads the level as f32. Corrected tests have a compatibility
+    # floor, while the uncorrected FASTA reports the raw tail.
+    level = float(np.float32(LEVEL))
+    corrected = max(1e-16, raw)
+    near = int(level / corrected)
+    for tests in (near + 1, near):
+        if tests and corrected < level / tests:
+            return tests
+    return max(near - 1, 0)
+
+
 def limits(program: str) -> list[dict]:
     """The best p-value that a group size allows, for each test of `signif`.
 
@@ -1030,7 +1058,7 @@ def limits(program: str) -> list[dict]:
         for k, (share, n) in enumerate(shown.items()):
             for test, p in found.items():
                 row = {"fish": fish, "share": share, "shown": n, "test": test}
-                row |= {"p": f"{p[k]:.3g}", "most_markers": int(LEVEL / p[k])}
+                row |= {"p": f"{p[k]:.3g}", "most_markers": most_tests(p[k])}
                 rows.append(row)
     return rows
 
@@ -1040,16 +1068,18 @@ def limits(program: str) -> list[dict]:
 
 def write_csv(path: Path, rows: list[dict], names: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [",".join(names)]
-    lines += [",".join(str(row.get(name, "")) for name in names) for row in rows]
-    data = ("\n".join(lines) + "\n").encode()
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, fieldnames=names, extrasaction="ignore", lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    data = stream.getvalue().encode()
     path.write_bytes(gzip.compress(data, mtime=0) if path.suffix == ".gz" else data)
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
     data = path.read_bytes()
     text = (gzip.decompress(data) if path.suffix == ".gz" else data).decode()
-    return list(csv.DictReader(text.splitlines()))
+    return list(csv.DictReader(io.StringIO(text, newline="")))
 
 
 def one_of_few(found: int, of: int) -> float:
@@ -1189,15 +1219,38 @@ def parts_of(folder: Path, name: str, tasks: int | None = None) -> list[dict[str
     size = "*" if tasks is None else f"{tasks:04d}"
     paths = sorted(folder.glob(f"{name}.*-of-{size}.csv"))
     sets = {int(path.stem.rsplit("-of-", 1)[1]) for path in paths}
-    if len(sets) != 1 or len(paths) != max(sets):
-        sys.exit(
-            f"{folder} has {len(paths)} parts of {name}, of sets of {sorted(sets)}"
-        )
-    return [row for path in paths for row in read_csv(path)]
+    if len(sets) == 1:
+        count = sets.pop()
+        expected = [folder / f"{name}.{i:04d}-of-{count:04d}.csv" for i in range(count)]
+        if count and paths == expected:
+            return [row for path in paths for row in read_csv(path)]
+    sys.exit(f"{folder} has an incomplete or mixed set of {len(paths)} parts of {name}")
+
+
+def check_tables(rows: list[dict], seeds: int, *, bins: bool = False) -> None:
+    """Require one row for each planned comparison at each seed and depth."""
+    if seeds < 1:
+        raise ValueError("a simulation needs at least one seed")
+    labels = ("low", "high") if bins else ("command", "rule")
+    comparisons = list(zip(BINS[:-1], BINS[1:])) if bins else RULES
+    expected = {
+        (*[str(getattr(design, field)) for field in KEY], str(seed), str(depth), str(first), str(last))
+        for design in designs()
+        for seed in range(1, seeds + 1)
+        for depth in MIN_DEPTHS
+        for first, last in comparisons
+    }
+    for row in rows:
+        key = tuple(row[k] for k in (*KEY, "seed", "min_depth", *labels))
+        if key not in expected:
+            raise ValueError(f"unexpected or duplicate comparison {key}")
+        expected.remove(key)
+    if expected:
+        raise ValueError(f"{len(expected)} missing comparisons, including {min(expected)}")
 
 
 def write_summary(
-    program: str, parts: Path, results: Path, tasks: int | None = None
+    program: str, parts: Path, results: Path, tasks: int | None = None, seeds: int = 20
 ) -> None:
     order = {tuple(str(getattr(d, k)) for k in KEY): i for i, d in enumerate(designs())}
 
@@ -1206,8 +1259,12 @@ def write_summary(
         return place, int(row["seed"]), int(row["min_depth"])
 
     # The sort is stable, so the rules of one table stay in the order of the commands
-    runs = sorted(parts_of(parts, "runs", tasks), key=rank)
-    stated = sorted(parts_of(parts, "stated", tasks), key=rank)
+    runs = parts_of(parts, "runs", tasks)
+    stated = parts_of(parts, "stated", tasks)
+    check_tables(runs, seeds)
+    check_tables(stated, seeds, bins=True)
+    runs.sort(key=rank)
+    stated.sort(key=rank)
     write_csv(results / "ground_truth_runs.csv", runs, [*RUN, *COUNTS, *EXTRA])
     write_csv(results / "ground_truth_summary.csv", summarise(runs), SUMMARY)
     table = summarise_stated(stated)
@@ -1276,11 +1333,9 @@ def main() -> None:
         sub.add_argument("--rsx", default="rsx", help="the program to test")
         sub.add_argument("--parts", type=Path, default=HERE / "ground-truth-parts")
         sub.add_argument("--results", type=Path, default=RESULTS)
+        sub.add_argument("--seeds", type=int, default=20, help="tables of each design")
         if name != "summary":
             cores = os.cpu_count() or 2
-            sub.add_argument(
-                "--seeds", type=int, default=20, help="tables of each design"
-            )
             sub.add_argument(
                 "--threads", type=int, default=2, help="threads of each rsx"
             )
@@ -1308,11 +1363,11 @@ def main() -> None:
         write_one(args)
     if args.command == "all":
         run_part(args, 0, 1)
-        write_summary(args.rsx, args.parts, args.results, 1)
+        write_summary(args.rsx, args.parts, args.results, 1, args.seeds)
     if args.command == "run":
         run_part(args, args.task, args.tasks)
     if args.command == "summary":
-        write_summary(args.rsx, args.parts, args.results)
+        write_summary(args.rsx, args.parts, args.results, seeds=args.seeds)
 
 
 if __name__ == "__main__":

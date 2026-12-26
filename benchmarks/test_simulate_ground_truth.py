@@ -251,6 +251,51 @@ class Counting(unittest.TestCase):
         (line,) = truth.summarise(runs)
         self.assertEqual(line["false_share"], "0.2000")
 
+    def test_no_duplicate_can_replace_a_missing_comparison(self):
+        rows = [
+            {
+                **{key: str(getattr(d, key)) for key in truth.KEY},
+                "seed": "1",
+                "min_depth": str(depth),
+                "command": command,
+                "rule": rule,
+            }
+            for d in truth.designs()
+            for depth in truth.MIN_DEPTHS
+            for command, rule in truth.RULES
+        ]
+        truth.check_tables(rows, 1)
+        with self.assertRaisesRegex(ValueError, "missing"):
+            truth.check_tables(rows, 2)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            truth.check_tables(rows[:-1] + [rows[0]], 1)
+
+    def test_array_indices_must_start_at_zero(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for i in (1, 2):
+                path = Path(folder) / f"runs.{i:04d}-of-0002.csv"
+                truth.write_csv(path, [{"seed": i}], ["seed"])
+            with self.assertRaises(SystemExit):
+                truth.parts_of(Path(folder), "runs")
+
+    def test_bonferroni_limit_uses_the_strict_comparison_and_the_floor(self):
+        level = float(np.float32(truth.LEVEL))
+        self.assertEqual(truth.most_tests(level / 8), 7)
+        self.assertEqual(truth.most_tests(1.0), 0)
+        self.assertEqual(truth.most_tests(1e-17), truth.most_tests(1e-16))
+        for p in (1e-17, 1e-16, 0.007, 0.05):
+            n = truth.most_tests(p)
+            self.assertGreater(level / n, max(p, 1e-16))
+            self.assertLessEqual(level / (n + 1), max(p, 1e-16))
+
+    def test_notes_have_one_field_in_plain_and_compressed_csv(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rows = [{"note": 'no strata, "one group"\nsecond line'}]
+            for ext in ("csv", "csv.gz"):
+                path = Path(folder) / f"runs.{ext}"
+                truth.write_csv(path, rows, ["note"])
+                self.assertEqual(truth.read_csv(path), rows)
+
     def test_the_summary_reads_one_set_of_parts(self):
         with tempfile.TemporaryDirectory() as folder:
             rows = {"0000-of-0002": 1, "0001-of-0002": 2, "0000-of-0001": 3}
