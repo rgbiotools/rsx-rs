@@ -14,7 +14,9 @@
 //! doi:10.1145/131766.131776), and Gil, Segura and Temme (2012, doi:10.1137/120872553).
 
 use crate::eft::{Sum2, two_prod_fma};
-use rgsafemath_core::{fast_two_sum, gamma_inc_certified, ln_certified, ln_gamma_certified, ln1p_certified};
+use rgsafemath_core::{
+    fast_two_sum, gamma_inc_certified, ln_certified, ln_gamma_certified, ln1p_certified,
+};
 use std::f64::consts::TAU;
 
 /// Stirling's series for ln Γ(x) in powers of 1/x² (DLMF 5.11.1). The CUDA kernels take these
@@ -313,11 +315,7 @@ mod tests {
                 2_513_942_718,
                 7.144_841_621_498_424e-301,
             ),
-            (
-                2_190_199.840_196_003,
-                2_113_438,
-                2.851_169_282_651_368e-298,
-            ),
+            (2_190_199.840_196_003, 2_113_438, 2.851_169_282_651_368e-298),
             (
                 1_053_852.446_228_030_6,
                 1_000_000,
