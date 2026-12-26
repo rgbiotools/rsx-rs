@@ -5,7 +5,8 @@
 
 Reads the summaries that `simulate_ground_truth.py` and `compare_sex_marker_methods.py` leave
 in benchmarks/results, draws the figures in docs/figures, and writes the tables of
-docs/orgmode/explanation/power.org. A table stands between the lines `# table NAME` and
+docs/orgmode/explanation/power.org and the sentences there that hold results. A table stands
+between the lines `# table NAME` and `# end NAME`, and sentences between `# text NAME` and
 `# end NAME`, so the page shows the numbers of the files. `--check` compares them instead and
 fails when the page is out of date.
 """
@@ -15,6 +16,8 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import textwrap
+from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -25,17 +28,21 @@ from simulate_ground_truth import (  # noqa: E402
     GRID_DEPTH,
     GRID_FISH,
     LIBRARIES,
+    NO_AXES,
     SCENARIO_FISH,
     SCENARIOS,
+    SIZE_FISH,
+    is_lost,
     read_csv,
 )
 
+# The same names in the figures, in the tables and in the text
 LIBRARY_NAMES = {
-    "one": "one library",
-    "balanced": "short and long,\nboth sexes in each",
-    "skewed": "short and long,\n80 : 20 by sex",
-    "separate": "short for males,\nlong for females",
-    "shallow": "males at a fifth\nof the reads",
+    "one": "One library",
+    "balanced": "Two kinds of library, 50 : 50 by sex",
+    "skewed": "Two kinds of library, 80 : 20 by sex",
+    "separate": "Two kinds of library, one for each sex",
+    "shallow": "Males at a fifth of the reads",
 }
 # Command, rule and least depth of the rows of a figure
 METHODS = {
@@ -44,6 +51,7 @@ METHODS = {
     "triage -d 1": ("triage", "posterior", "1"),
     "cmh -d 1": ("cmh", "fdr", "1"),
     "carriage -d 1": ("carriage", "bonferroni", "1"),
+    "carriage -d 1 --max-axes 0": (NO_AXES, "bonferroni", "1"),
 }
 CLASS_NAMES = {
     "all": "all males",
@@ -60,33 +68,53 @@ SPECIES_NAMES = {
     "ayu": "Ayu",
 }
 SCENARIO_NAMES = {
-    "one": "One library, no effect",
-    "zw": "The same in a ZW species",
-    "y_types": "Three types of the Y",
-    "wrong_1_in_15": "One label in 15 is wrong",
-    "wrong_1_in_5": "One label in 5 is wrong",
-    "families_shared": "Three families, both sexes from each",
-    "families_apart": "Three families of males, three other of females",
-    "family_one": "All males are brothers",
-    "populations_balanced": "Two populations, both sexes alike",
-    "populations_skewed": "Two populations, 80 : 20 by sex",
-    "no_sex": "No sex chromosomes",
-    "no_sex_skewed": "No sex chromosomes, libraries 80 : 20 by sex",
-    "skewed": "Libraries 80 : 20 by sex",
+    "one": LIBRARY_NAMES["one"],
+    "zw": "- in a ZW species",
+    "y_types": "- three types of the Y",
+    "wrong_1_in_15": "- one label in 15 differs from the genotype",
+    "wrong_1_in_5": "- one label in 5 differs from the genotype",
+    "families_shared": "- three families, both sexes from each",
+    "families_apart": "- three families of males, three other of females",
+    "family_one": "- all males are brothers",
+    "populations_balanced": "- two populations, both sexes alike",
+    "populations_skewed": "- two populations, 80 : 20 by sex",
+    "no_sex": "- no sex chromosomes",
+    "balanced": LIBRARY_NAMES["balanced"],
+    "skewed": LIBRARY_NAMES["skewed"],
     "two_lengths": "- and tags on fragments of two lengths",
     "star": "- and tags that only one kind of library cuts",
-    "separate": "A library for each sex",
+    "no_sex_skewed": "- and no sex chromosomes",
+    "separate": LIBRARY_NAMES["separate"],
     "separate_others": "- and 40 fish of unknown sex",
-    "shallow": "Males at a fifth of the reads",
+    "shallow": LIBRARY_NAMES["shallow"],
+}
+SIZE_NAMES = {
+    "small_table": "no tags of one fish",
+    "grid": "like the median species",
+    "large_table": "like the largest species",
+    "every_read": "every tag of the reads",
+}
+TYPE_NAMES = {
+    "all": "every Y",
+    "type_a": "the type of 50% of the Y",
+    "type_b": "the type of 30%",
+    "type_c": "the type of 20%",
 }
 BLUES = ["#ffffff", "#cce3fd", "#84b9f3", "#338ced", "#1757ac", "#0e3d7e"]
 CRITICAL = "#dc3c3d"
 INK, MUTED = "#191919", "#666666"
 
 
-def number(value: str, digits: int = 0) -> str:
-    """A share as a percentage, or an empty cell."""
-    return "" if value == "" else f"{100 * float(value):.{digits}f}"
+def number(value: str | float) -> str:
+    """A share as a percentage, or an empty cell. A half goes up, on the page and in figures."""
+    return "" if value == "" else str(int(round(100 * float(value), 6) + 0.5))
+
+
+def rounded(count: float) -> str:
+    """A count with two digits."""
+    n = int(count)
+    unit = 10 ** max(0, len(str(n)) - 2)
+    return f"{(n + unit // 2) // unit * unit:,}"
 
 
 def org_table(header: list[str], rows: list[list[str]]) -> str:
@@ -200,8 +228,151 @@ def scenario_table(summary: Summary, fish: int) -> str:
                 continue
             found = number(own.get("power_all", "")) or "-"
             mark = {"no": "*"}.get(own["kept"], "")
-            row.append(f"{found} / {mark}{number(realised(own), 0)}{mark}")
+            row.append(f"{found} / {mark}{number(realised(own))}{mark}")
         body.append(row)
+    return org_table(header, body)
+
+
+def size_table(summary: Summary) -> str:
+    """Power for the markers of every Y, and of 80% of the males, by the size of the table."""
+    methods = ["signif -d 1", "signif -d 5", "cmh -d 1", "carriage -d 1"]
+    header = ["Fish of each sex", "Table", "Tested at =-d 1=", "Tested at =-d 5="]
+    header += [f"={method}=, all males" for method in methods]
+    header += [f"={method}=, 80%" for method in methods[:2]]
+    body: list = []
+    for fish in SIZE_FISH:
+        for name, text in SIZE_NAMES.items():
+            rows = {m: summary.at(name, "one", fish, 20, m) for m in methods}
+            line = [str(fish) if name == "small_table" else "", text]
+            line += [rounded(float(rows[m]["tested"])) for m in methods[:2]]
+            line += [number(rows[m]["power_all"]) for m in methods]
+            line += [number(rows[m]["power_p80"]) for m in methods[:2]]
+            body.append(line)
+        body.append(None)
+    return org_table(header, body[:-1])
+
+
+def real_size_table(results: Path) -> str:
+    """Species for which the table with every tag of the reads was made: tests and hits."""
+    names = {
+        "plecoglossus_altivelis": "Ayu",
+        "tinca_tinca": "Tench",
+        "notothenia_rossii": "Marbled rockcod",
+        "danio_albolineatus": "Pearl danio",
+    }
+    rows = {
+        (row["dataset"], row["command"], row["min_depth"]): row
+        for row in read_csv(results / "literature_benchmark_results.csv")
+    }
+    depths = ("1", "2", "5", "10")
+    header = ["Species", "Fish", *(f"=-d {d}=" for d in depths)]
+    body = []
+    for dataset, text in names.items():
+        line = [text, rows[dataset, "process", "1"]["samples"]]
+        for d in depths:
+            tested = int(rows[dataset, "distrib", d]["markers"])
+            hits = rows[dataset, "signif", d]["significant_markers"]
+            line.append(f"{hits} of {tested:,}")
+        body.append(line)
+    return org_table(header, body)
+
+
+def type_table(summary: Summary) -> str:
+    """Power for the markers that every Y has, and for those of one type of the Y."""
+    header = ["Markers of", "Fish of each sex", *(f"={method}=" for method in METHODS)]
+    body = []
+    for name, text in TYPE_NAMES.items():
+        for fish in SCENARIO_FISH:
+            line = [text if fish == SCENARIO_FISH[0] else "", str(fish)]
+            for method in METHODS:
+                own = summary.named("y_types", fish, method)
+                line.append(number(own[f"power_{name}"]))
+            body.append(line)
+    return org_table(header, body)
+
+
+class Runs:
+    """The rows of single tables at `-d 1` by command and rule, then by design."""
+
+    def __init__(self, results: Path) -> None:
+        self.rows: dict = defaultdict(lambda: defaultdict(list))
+        for row in read_csv(results / "ground_truth_runs.csv"):
+            if row["min_depth"] == "1":
+                design = (row["scenario"], row["library"], row["fish"], row["depth"])
+                self.rows[row["command"], row["rule"]][design].append(row)
+
+    def of(
+        self, command: str, rule: str, scenario: str, fish: int, depth: float
+    ) -> list:
+        grid = scenario in LIBRARIES
+        library = scenario if grid else SCENARIOS[scenario].library
+        design = ("grid" if grid else scenario, library, str(fish), str(float(depth)))
+        return self.rows[command, rule][design]
+
+
+def lost_rows(runs: Runs) -> list[dict]:
+    """Designs in which `carriage` lost the markers of every Y, and what it said.
+
+    A table counts when `carriage` reports fewer than half of these markers and the run
+    without axes half or more. So the markers were there to be found.
+    """
+    out = []
+    for name in SCENARIO_NAMES:
+        for depth in GRID_DEPTH if name in LIBRARIES else (20.0,):
+            for fish in GRID_FISH if name in LIBRARIES else SCENARIO_FISH:
+                own = runs.of("carriage", "bonferroni", name, fish, depth)
+                plain = runs.of(NO_AXES, "bonferroni", name, fish, depth)
+                if own[0]["found_all"] == "":
+                    continue
+                lost = [
+                    row
+                    for row, other in zip(own, plain)
+                    if is_lost(row) and not is_lost(other)
+                ]
+                entry = {"name": name, "fish": fish, "depth": depth, "tables": len(own)}
+                entry["lost"] = len(lost)
+                entry["warned"] = sum(float(row["axes_explain"]) > 0.8 for row in lost)
+                entry["empty"] = sum(
+                    all(int(row[k] or 0) == 0 for k in row if k.startswith("found_"))
+                    and row["region"] == row["near"] == row["false"] == "0"
+                    for row in lost
+                )
+                entry["false"] = sum(row["false"] != "0" for row in own)
+                entry["plain_false"] = sum(row["false"] != "0" for row in plain)
+                out.append(entry)
+    return out
+
+
+def lost_table(runs: Runs) -> str:
+    """The designs of `lost_rows` with one such table or more."""
+    header = ["Design", "Fish of each sex", "Reads", "Tables that lost the markers"]
+    header += ["- of these, =axes_explain= above 0.8", "Tables with a false hit"]
+    header += ["- with =--max-axes 0="]
+    body = []
+    for row in lost_rows(runs):
+        if row["lost"]:
+            line = [SCENARIO_NAMES[row["name"]], str(row["fish"]), f"{row['depth']:g}"]
+            line += [f"{row['lost']} of {row['tables']}", str(row["warned"])]
+            body.append([*line, str(row["false"]), str(row["plain_false"])])
+    return org_table(header, body)
+
+
+def triage_table(runs: Runs) -> str:
+    """Rows that `triage` writes, by what makes it write them: a call or the Bayes factor."""
+    header = ["Fish of each sex", "Called: right", "Called: false"]
+    header += ["Bayes factor alone: right", "Bayes factor alone: false"]
+    body = []
+
+    def mean(rows: list[dict]) -> list[float]:
+        names = [k for k in rows[0] if k.startswith("found_")] + ["region"]
+        right = sum(int(row[k] or 0) for row in rows for k in names)
+        return [right / len(rows), sum(int(row["false"]) for row in rows) / len(rows)]
+
+    for fish in GRID_FISH:
+        called = mean(runs.of("triage", "posterior", "one", fish, 20))
+        factor = mean(runs.of("triage", "bayes_factor", "one", fish, 20))
+        more = [b - a for a, b in zip(called, factor)]
+        body.append([str(fish), *(f"{value:.0f}" for value in (*called, *more))])
     return org_table(header, body)
 
 
@@ -215,7 +386,7 @@ def reliability_table(results: Path, fish: str, min_depth: str) -> str:
         and row["min_depth"] == min_depth
     ]
     header = ["Stated posterior"]
-    header += [LIBRARY_NAMES[name].replace("\n", " ") for name in LIBRARIES]
+    header += [LIBRARY_NAMES[name] for name in LIBRARIES]
     body = []
     for low, high in zip(BINS[:-1], BINS[1:]):
         line = [f"{low:g} to {high:g}"]
@@ -274,38 +445,43 @@ def species_table(results: Path) -> str:
     """The recorded sexes: hits, and how many of the placed ones lie on the known place."""
     rows = read_csv(results / "sex_marker_methods.csv")
     methods = [
-        ("RADSex", "signif", "bonferroni", "5"),
-        ("rsx", "signif", "bonferroni", "5"),
-        ("rsx", "triage", "posterior", "5"),
-        ("rsx", "cmh", "fdr", "5"),
-        ("rsx", "carriage", "bonferroni", "5"),
+        ("RADSex", "signif", "bonferroni"),
+        ("rsx", "signif", "bonferroni"),
+        ("rsx", "triage", "posterior"),
+        ("rsx", "cmh", "fdr"),
+        ("rsx", "carriage", "bonferroni"),
+        ("rsx", NO_AXES, "bonferroni"),
     ]
-    header = ["Species"]
+    header = ["Species", "Tested", "=-d="]
     header += [
         ("=RADSex signif=" if tool == "RADSex" else f"={command}=")
-        for tool, command, *_ in methods
+        for tool, command, _ in methods
     ]
     of = {
         (r["species"], r["tool"], r["command"], r["rule"], r["min_depth"]): r
         for r in rows
     }
-    body = []
+    body: list = []
     for species in dict.fromkeys(row["species"] for row in rows):
+        tested = int(of[(species, "rsx", "signif", "bonferroni", "5")]["tested"])
         for kind, text in (
             ("", SPECIES_NAMES[species]),
-            ("corrected_", "- without its wrongly labelled fish"),
+            ("agreeing_", "- without XX males"),
         ):
-            line = [text]
-            for method in methods:
-                row = of[species, *method]
-                if row[f"{kind}hits"] == "":
-                    break
-                cell = row[f"{kind}hits"]
-                if row[f"{kind}on_place"] != "":
-                    cell += f", {row[f'{kind}on_place']} of {row[f'{kind}placed']}"
-                line.append(cell)
-            if len(line) == len(header):
-                body.append(line)
+            for d in ("5", "1"):
+                first = d == "5"
+                line = [text if first else "", f"{tested:,}" if first else "", d]
+                for tool, command, rule in methods:
+                    row = of.get((species, tool, command, rule, d))
+                    if row is None:
+                        line.append("")
+                        continue
+                    cell = row[f"{kind}hits"]
+                    if row[f"{kind}on_place"] != "":
+                        cell += f", {row[f'{kind}on_place']} of {row[f'{kind}placed']}"
+                    line.append(cell)
+                if line[3] != "":
+                    body.append(line)
     return org_table(header, body)
 
 
@@ -341,26 +517,38 @@ def shuffled_table(results: Path) -> str:
 
 
 def tables(results: Path) -> dict[str, str]:
-    summary = Summary(results)
+    summary, runs = Summary(results), Runs(results)
     out = {
         "limits": limits_table(results),
+        "sizes": size_table(summary),
+        "real-sizes": real_size_table(results),
         "any-one": any_table(summary, "one"),
-        "any-skewed": any_table(summary, "skewed"),
+        "types": type_table(summary),
+        "lost": lost_table(runs),
+        "triage": triage_table(runs),
         "called": called_table(results),
         "reliability": reliability_table(results, "30", "1"),
+        "species": species_table(results),
+        "shuffled": shuffled_table(results),
     }
     for fish in SCENARIO_FISH:
         out[f"scenarios-{fish}"] = scenario_table(summary, fish)
-    if (results / "sex_marker_methods.csv").exists():
-        out["species"] = species_table(results)
-        out["shuffled"] = shuffled_table(results)
     return out
 
 
+def filled(text: str) -> str:
+    """Lines of the width of the page, without a break in =verbatim= words."""
+    text = re.sub(
+        r"=\S[^=]*=", lambda m: m.group(0).replace(" ", "\0"), " ".join(text.split())
+    )
+    lines = textwrap.fill(text, 95, break_long_words=False, break_on_hyphens=False)
+    return lines.replace("\0", " ")
+
+
 def with_tables(page: str, new: dict[str, str]) -> str:
-    for name in re.findall(r"^# table (\S+)$", page, flags=re.M):
+    for kind, name in re.findall(r"^# (table|text) (\S+)$", page, flags=re.M):
         block = re.compile(
-            rf"(^# table {re.escape(name)}\n).*?(^# end {re.escape(name)}$)",
+            rf"(^# {kind} {re.escape(name)}\n).*?(^# end {re.escape(name)}$)",
             re.M | re.S,
         )
         page = block.sub(lambda m: m.group(1) + new[name] + "\n" + m.group(2), page)
@@ -392,7 +580,7 @@ def grid_figure(summary: Summary, path: Path, what: str) -> None:
     plt.rcParams["font.family"] = "sans-serif"
     side = list(GRID_DEPTH) if what == "depth" else list(CLASS_NAMES)[::-1]
     figure, axes = plt.subplots(
-        len(METHODS), len(LIBRARIES), figsize=(12.5, 11.5), sharex=True, sharey=True
+        len(METHODS), len(LIBRARIES), figsize=(12.5, 13.5), sharex=True, sharey=True
     )
     for i, method in enumerate(METHODS):
         for k, library in enumerate(LIBRARIES):
@@ -424,7 +612,7 @@ def grid_figure(summary: Summary, path: Path, what: str) -> None:
                     axis.text(
                         x,
                         y,
-                        f"{100 * power:.0f}",
+                        number(power),
                         ha="center",
                         va="center",
                         fontsize=8,
@@ -443,11 +631,11 @@ def grid_figure(summary: Summary, path: Path, what: str) -> None:
             for spine in axis.spines.values():
                 spine.set_visible(False)
             if i == 0:
-                axis.set_title(LIBRARY_NAMES[library], fontsize=10, color=INK)
+                title = textwrap.fill(LIBRARY_NAMES[library], 21)
+                axis.set_title(title, fontsize=10, color=INK)
             if k == 0:
-                axis.set_ylabel(
-                    f"{method}\n", fontsize=11, color=INK, fontweight="bold"
-                )
+                name = method.replace(" --", "\n--")
+                axis.set_ylabel(f"{name}\n", fontsize=11, color=INK, fontweight="bold")
     down = (
         "reads of a tag with two copies"
         if what == "depth"
