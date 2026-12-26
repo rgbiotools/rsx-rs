@@ -474,7 +474,13 @@ mod tests {
 
     #[test]
     fn fixed_comparable_strata_leave_the_default_distance() {
-        let places = vec![(vec![30, 30, 30, 30, 30, 30, 0, 0, 0], vec![0, 0, 0, 0, 0, 0, 30, 30, 30]); MIN_ESTIMATES];
+        let places = vec![
+            (
+                vec![30, 30, 30, 30, 30, 30, 0, 0, 0],
+                vec![0, 0, 0, 0, 0, 0, 30, 30, 30]
+            );
+            MIN_ESTIMATES
+        ];
         let strata = [vec![0, 1, 2], vec![3, 4, 5], vec![6, 7], vec![8]];
         let mut estimates = Estimates::none();
         estimates.relation(&borrowed(&places), &strata);
