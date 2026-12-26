@@ -16,7 +16,8 @@
 
 use crate::eft::{Sum2, two_prod_fma};
 use rgsafemath_core::{
-    erfc_certified, erfcx_certified, exp_certified, fast_two_sum, ln_certified, ln_gamma_certified, ln1p_certified,
+    erfc_certified, erfcx_certified, exp_certified, fast_two_sum, ln_certified, ln_gamma_certified,
+    ln1p_certified,
 };
 use std::f64::consts::TAU;
 
@@ -324,7 +325,11 @@ fn gamma_q_steps(a: f64, x: f64) -> f64 {
     let (mut order, first, mut term) = if a.fract() == 0.0 {
         (1.0, 1.0, x)
     } else {
-        (0.5, erfcx_certified(x.sqrt()), 2.0 * (x / std::f64::consts::PI).sqrt())
+        (
+            0.5,
+            erfcx_certified(x.sqrt()),
+            2.0 * (x / std::f64::consts::PI).sqrt(),
+        )
     };
     let mut sum = Sum2::from_value(first);
     while order < a {
@@ -411,7 +416,10 @@ fn gamma_q_near_mean(a: f64, x: f64) -> f64 {
         let gap = x - a;
         let ratio = divide((gap, 0.0), fast_two_sum(x, a));
         let square = ratio.0 * ratio.0;
-        let series = ATANH.iter().rev().fold(0.0, |acc, term| acc * square + term);
+        let series = ATANH
+            .iter()
+            .rev()
+            .fold(0.0, |acc, term| acc * square + term);
         let leading = multiply((gap, 0.0), ratio);
         leading.0 + (leading.1 - (2.0 * a * ratio.0) * square * series)
     } else {
@@ -476,9 +484,21 @@ mod tests {
     #[test]
     fn chi_square_extreme_tails_keep_the_exponent() {
         for (x, df, reference) in [
-            (2_516_571_195.861_131, 2_513_942_718, 7.144_841_621_498_424e-301),
-            (2_190_199.840_196_003_2, 2_113_438, 2.851_169_282_651_368e-298),
-            (1_053_852.446_228_030_6, 1_000_000, 5.188_625_987_616_032e-302),
+            (
+                2_516_571_195.861_131,
+                2_513_942_718,
+                7.144_841_621_498_424e-301,
+            ),
+            (
+                2_190_199.840_196_003_2,
+                2_113_438,
+                2.851_169_282_651_368e-298,
+            ),
+            (
+                1_053_852.446_228_030_6,
+                1_000_000,
+                5.188_625_987_616_032e-302,
+            ),
         ] {
             let q = stats::chi2_sf(x, df);
             assert!((q / reference - 1.0).abs() <= 2e-13, "{x}, {df}, {q:e}");
