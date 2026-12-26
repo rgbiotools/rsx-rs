@@ -169,12 +169,7 @@ impl Sample {
 }
 
 /// Up to `most` markers that `accept` takes, in the order of their keys.
-fn sample<S, F>(
-    source: &S,
-    most: usize,
-    columns: &[usize],
-    accept: F,
-) -> io::Result<Vec<Vec<u16>>>
+fn sample<S, F>(source: &S, most: usize, columns: &[usize], accept: F) -> io::Result<Vec<Vec<u16>>>
 where
     S: MarkerStream,
     F: Fn(&[u16]) -> bool + Send + Sync + Clone,
@@ -759,7 +754,9 @@ impl Exposure {
         // A tag absent from a whole group can be the signal under test. An
         // extreme of a depth axis may consist entirely of the other group.
         let shared = |depths: &[u16]| {
-            groups.iter().all(|group| group.iter().any(|&i| depths[i] > 0))
+            groups
+                .iter()
+                .all(|group| group.iter().any(|&i| depths[i] > 0))
         };
         let common = {
             let deep: Vec<_> = deep.iter().map(|&i| columns[i]).collect();
@@ -1124,7 +1121,11 @@ mod tests {
         let panel = |affected| {
             let rows: Vec<_> = (0..400 * n)
                 .map(|index| {
-                    let noise = if mix(index as u64 + 7) & 1 == 0 { -1.0 } else { 1.0 };
+                    let noise = if mix(index as u64 + 7) & 1 == 0 {
+                        -1.0
+                    } else {
+                        1.0
+                    };
                     let direction = if index % n < n / 2 { -1.0 } else { 1.0 };
                     if index / n < affected {
                         noise + 1.8 * direction
