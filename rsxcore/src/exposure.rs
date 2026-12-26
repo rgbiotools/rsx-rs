@@ -416,6 +416,17 @@ fn orthonormalise(basis: &mut [f64], n: usize, k: usize) {
 /// five percent of squared projections capped at the panel's 95th percentile.
 /// The fit uses the full depths and the original unit vector.
 fn axes_above_chance(residuals: &[f64], n: usize, most: usize) -> (usize, Vec<f64>) {
+    panel_axes(residuals, n, most, true)
+}
+
+/// A provisional axis lets the panel admit fragments lost from one
+/// library. Those fragments cannot pass the initial common-marker test.
+fn panel_axes(
+    residuals: &[f64],
+    n: usize,
+    most: usize,
+    require_support: bool,
+) -> (usize, Vec<f64>) {
     if most == 0 || residuals.is_empty() {
         return (0, Vec::new());
     }
@@ -438,6 +449,10 @@ fn axes_above_chance(residuals: &[f64], n: usize, most: usize) -> (usize, Vec<f6
             continue;
         }
         let direction: Vec<_> = (0..n).map(|i| vectors[i * k + j]).collect();
+        if !require_support {
+            selected.push(direction);
+            continue;
+        }
         let mut energy: Vec<_> = residuals
             .chunks_exact(n)
             .map(|row| dot2(row, &direction).powi(2))
@@ -801,7 +816,7 @@ impl Exposure {
         if common.len() < LEAST_PANEL || options.max_axes == 0 {
             return Ok(size_only());
         }
-        (factors.r, factors.axes) = axes_above_chance(&logs, n, options.max_axes.min(6));
+        (factors.r, factors.axes) = panel_axes(&logs, n, options.max_axes.min(6), false);
 
         let (mut y, mut u) = (y, Vec::new());
         for round in 0..ROUNDS {
@@ -824,6 +839,22 @@ impl Exposure {
             }
             if y.is_empty() {
                 return Ok(size_only());
+            }
+            // Only a few affected markers can survive in every library. Check
+            // for broad support once the other ends of the axes have had a
+            // chance to contribute their markers. Retain the provisional
+            // directions when the expanded panel confirms their full rank.
+            if round == 0 && factors.r > 0 {
+                let (_, residuals) = size_factors(&y, n);
+                let (rank, axes) = axes_above_chance(&residuals, n, factors.r);
+                if rank == 0 {
+                    return Ok(size_only());
+                }
+                if rank < factors.r {
+                    factors.r = rank;
+                    factors.axes = axes;
+                    u = factors.fit_all(&y, 0.02);
+                }
             }
             factors.alternate(&y, &mut u, 0.05, 8);
             log::info!(
