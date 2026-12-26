@@ -28,7 +28,7 @@ rsx-rs/
       read_model.rs   Spread of depth, shares and strata, measured from a depth table
       copy_model.rs   Which versions of a sequence the two sex chromosomes carry
       marker.rs       Marker struct (sequence + depths + bitset presence)
-      markers_table.rs  Streaming mmap + memchr parser (parallel per-thread fold/reduce)
+      markers_table.rs  Streaming buffered memchr parser (parallel per-thread fold/reduce)
       io/
         seq_reader.rs   FASTQ/FASTA reader (needletail) + 2-bit packed DNA keys
         table_io.rs     TSV read/write, strict fast integer parsing
@@ -103,21 +103,21 @@ other commands consume the markers depth table (TSV).
 
 * Streaming parser
 
-The markers table parser memory-maps the TSV and walks it with =memchr=
-(no per-line channel handoff):
+The TSV parser reads whole rows into a reusable byte buffer. It keeps the
+file open from the header through the last pass.
 
-- =MarkersTableStream::open= maps the file, skips =#= / header lines, builds
-  optional group masks from the popmap.
+- =MarkersTableStream::open= reads the header, checks leading comments for
+  a test count and builds optional group masks from the popmap.
 - Two paths, with and without id and sequence, parse the depth fields in place and
   reuse a single =Marker= buffer (bitset presence).
 - One function visits the individuals above depth 0 for all paths. It compares runs of
   absent individuals (=0= and a tab) eight bytes at a time. Property tests compare it
   with a plain split and parse of random rows.
-- With the =parallel= feature, tables above 4 MiB split into line-aligned ~1 MiB
-  chunks and reduce via =par_fold_reduce= / =par_for_each=.
-
-An early crossbeam producer-consumer design was removed: inline mmap parsing
-won on cache locality and avoided queue overhead (see benchmarks notes).
+- A batch holds up to 32 MiB in parallel builds or 4 MiB in serial builds,
+  plus the rest of the last row. A row can be longer than the batch target.
+- A truncated file produces an I/O error. The reader also checks file size
+  and modification time between batches. A writer that preserves both can
+  escape detection, so keep the input unchanged throughout an analysis.
 
 * Parallelism
 
@@ -131,17 +131,15 @@ repeats a tag allocates nothing. For >= 8
 individuals, =merge_counts_sharded= merges per-file hash maps across disjoint
 hash shards deterministically (model-checked in =formal/tla/ShardMerge.tla=).
 
-Streaming table commands (=depth=, =distrib=, =freq=, =pca=, =signif=) partition
-the memory-mapped TSV into line-aligned ~1 MiB chunks and use per-thread Rayon
-=.fold().reduce()= so accumulators are allocated once per worker thread rather
-than per chunk:
+Streaming commands split batches above 4 MiB into chunks of about 1 MiB.
+Each chunk ends at a row boundary. Rayon can process the chunks in parallel.
+Commands that keep marker rows concatenate the results in input order.
 
 - =depth= accumulates a flat contiguous two-tier =u16= histogram (512 dense
   bins + =BTreeMap= overflow) per individual, delivering exact mathematical
   medians in =O(n_individuals)= RAM with zero temporary files.
-- =signif=, =subset=, =triage=, and =map= use =par_filter_map_presence= with
-  =MADV_SEQUENTIAL= mmap hints and depth parsing that skips absent individuals, materializing
-  sequences and depth arrays *only* for rows passing the association cutoff.
+- =par_filter_map_presence= skips absent individuals and reads sequences
+  and depth arrays only for rows that pass the filter.
 - =signif --correction fdr= accumulates a 2D =(g1, g2)= contingency histogram in
   a presence-only Pass 1 and runs =benjamini_hochberg_weighted= over at most
   =(n_g1 + 1)(n_g2 + 1)= cells (=O(n_individuals^2)= RAM, zero =O(M log M)= sort).
@@ -180,13 +178,12 @@ All commands operate in bounded memory regardless of input size.
 
 ** Two-pass streaming (signif, subset, map)
 
-Commands requiring Bonferroni correction use two passes over the
-mmap'd table:
+For a Bonferroni correction the two passes share the same file descriptor.
 
-1. *Pass 1*: count =n_markers= (fast path, no sequence parsing)
-2. Compute =corrected_threshold = threshold / n_markers=
-3. *Pass 2*: re-mmap same file (kernel page cache, zero I/O),
-   compute p-values, write qualifying markers directly to output
+1. Count visible rows. Retain a larger test count inherited from =subset= or
+   =signif= so that filtering cannot make the correction less stringent.
+2. Compute the cutoff from the chosen significance level and the test count.
+3. Read the rows again, compute p-values and write qualifying markers.
 
 Memory: O(n_individuals) for bitset masks + output buffer.
 No =Vec<Marker>= accumulation.

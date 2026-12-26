@@ -2,7 +2,7 @@
 """Benchmark the three MarkerTableSource code paths against each literature
 dataset:
 
-1. =MarkerTable.from_path= -- the legacy mmap'd TSV streamer used by the CLI.
+1. =MarkerTable.from_path= -- the buffered TSV streamer used by the CLI.
 2. =MarkerTable.from_dataframe= with =RSX_FORCE_SPILL=0= -- the in-memory
    Arrow path (RecordBatches stay in RAM, the Beissinger estimator agrees).
 3. =MarkerTable.from_dataframe= with =RSX_FORCE_SPILL=1= -- the spilled

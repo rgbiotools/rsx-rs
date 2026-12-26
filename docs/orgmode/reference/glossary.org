@@ -18,9 +18,8 @@ A short sequence anchored at a restriction site. ~rsx~ packs each tag into a
 2-bit-per-base key for compact, cache-friendly storage and hashing.
 
 ** Marker table
-The marker-by-individual matrix of read depths: one row per RAD tag, one column
-per individual. The central data structure of the RADSex workflow; ~rsx~
-memory-maps it and streams over it rather than loading it whole.
+Each row of the matrix gives the read depths of one RAD tag, with one column
+per individual. ~rsx~ reads the table in batches.
 
 ** popmap
 A two-column tab-separated file mapping each individual to a group label (for

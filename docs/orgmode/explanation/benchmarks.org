@@ -204,7 +204,7 @@ Three versions on the full tables of two panels: /P. altivelis/ with 7,338,124 m
 =depth= has no threshold. Each number is the median of five runs in seconds, on one
 socket of an AMD EPYC 7713 with nothing else on the node. "New" is commit 6e56bfc.
 =benchmarks/thread_sweep.py --pin --warm= made the runs, and =RAYON_NUM_THREADS= set the
-number of threads.
+number of threads. These measurements predate the buffered reader described below.
 
 | /P. altivelis/ | Version | 1 | 2 | 4 | 8 | 16 | 1 to 16 |
 |-+-+-+-+-+-+-+-|
@@ -631,7 +631,7 @@ The implementation has three variants:
 
 | Variant | Where the markers live | When it is chosen |
 |---------+------------------------+-------------------|
-| =MarkersTableStream= (file) | mmap'd TSV on disk | the CLI and any =MarkerTable.from_path(...)= call |
+| =MarkersTableStream= (file) | TSV in batches | the CLI and any =MarkerTable.from_path(...)= call |
 | =ArrowMarkerSource= (in-memory) | =Vec<RecordBatch>= held in RAM | =MarkerTable.from_dataframe(...)= when the Beissinger working-set estimator says the data comfortably fits |
 | =ParquetMarkerSource= (spilled) | a hidden temp file written in Parquet | =MarkerTable.from_dataframe(...)= when the estimate exceeds the spill threshold, or =RSX_FORCE_SPILL=1= |
 
@@ -700,8 +700,8 @@ x 3 sources x 3 commands, =min_depth=10=):
 
 The qualitative shape:
 
-- The path-based mmap streamer keeps its existing speed; nothing in the
-  refactor regressed the CLI path.
+- The measurements here used the memory-mapped reader. They compare the
+  sources in that build.
 - The in-memory Arrow path is 2-25x slower than the file path for the
   same command on the same data. The biggest gaps appear on the
   smallest-output commands (=freq=, =depth=) where the per-marker IPC
@@ -782,11 +782,12 @@ with a single =libm::erfc= call (108 ns). The CUDA kernels call the device
 exponential from =rgsafemath-core=, whose results have the same bits on every
 platform.
 
-** mmap I/O (zero-copy file access)
+** TSV input
 
-The markers table is memory-mapped via =memmap2=, eliminating buffered
-read syscalls. The kernel manages page faults transparently. Combined
-with the inline =for_each= parser, this achieves near-memcpy throughput.
+The parser reads complete rows in batches and reuses the same allocation.
+A callback sees rows in memory owned by the reader, even if another process
+shortens the file. A short read or a change in length fails the analysis.
+The parallel path splits a batch into chunks of about 1 MiB at row boundaries.
 
 ** Rayon for =process= command
 
