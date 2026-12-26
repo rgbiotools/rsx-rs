@@ -9,8 +9,16 @@ use std::fs;
 fn example(dir: &std::path::Path, size: usize, parquet: bool) -> MergeParams {
     let a = dir.join("a.tsv");
     let b = dir.join("b.tsv");
-    fs::write(&a, "id\tsequence\ts2\ts1\n0\tACGT\t7\t65534\n1\tGGGG\t0\t5\n").unwrap();
-    fs::write(&b, "id\tsequence\ts1\ts3\ts2\n4\tACGT\t9\t5\t6\n5\tACGT\t3\t1\t8\n").unwrap();
+    fs::write(
+        &a,
+        "id\tsequence\ts2\ts1\n0\tACGT\t7\t65534\n1\tGGGG\t0\t5\n",
+    )
+    .unwrap();
+    fs::write(
+        &b,
+        "id\tsequence\ts1\ts3\ts2\n4\tACGT\t9\t5\t6\n5\tACGT\t3\t1\t8\n",
+    )
+    .unwrap();
     MergeParams {
         input_files: vec![a.to_str().unwrap().into(), b.to_str().unwrap().into()],
         output_file_path: dir.join("output").to_str().unwrap().into(),
@@ -59,15 +67,29 @@ fn parquet_and_tsv_share_the_sample_map() {
     let params = example(dir.path(), 1, true);
     run(&params).unwrap();
     let file = fs::File::open(&params.output_file_path).unwrap();
-    let mut reader = ParquetRecordBatchReaderBuilder::try_new(file).unwrap().build().unwrap();
+    let mut reader = ParquetRecordBatchReaderBuilder::try_new(file)
+        .unwrap()
+        .build()
+        .unwrap();
     let batch = reader.next().unwrap().unwrap();
     assert_eq!(batch.num_columns(), 5);
     assert_eq!(batch.num_rows(), 2);
-    let sequences = batch.column(1).as_any().downcast_ref::<StringArray>().unwrap();
+    let sequences = batch
+        .column(1)
+        .as_any()
+        .downcast_ref::<StringArray>()
+        .unwrap();
     let i = (0..2).find(|&i| sequences.value(i) == "ACGT").unwrap();
-    for (column, (name, depth)) in [("s2", 21), ("s1", 65535), ("s3", 6)].into_iter().enumerate() {
+    for (column, (name, depth)) in [("s2", 21), ("s1", 65535), ("s3", 6)]
+        .into_iter()
+        .enumerate()
+    {
         assert_eq!(batch.schema().field(column + 2).name(), name);
-        let data = batch.column(column + 2).as_any().downcast_ref::<UInt16Array>().unwrap();
+        let data = batch
+            .column(column + 2)
+            .as_any()
+            .downcast_ref::<UInt16Array>()
+            .unwrap();
         assert_eq!(data.value(i), depth);
     }
 }
