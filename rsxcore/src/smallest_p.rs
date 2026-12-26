@@ -163,7 +163,9 @@ impl Comparison<'_> {
         };
         let remedy = match needed {
             Some(n) => format!("One perfect marker passes with at least {n} {g1} and {n} {g2}"),
-            None if matches!(self.correction, CorrectionMethod::None) => "Even 1024 animals per group cannot reach this level".into(),
+            None if matches!(self.correction, CorrectionMethod::None) => {
+                "Even 1024 animals per group cannot reach this level".into()
+            }
             None => "No number of animals is enough, because p-values stop at 1e-16".into(),
         };
         Some(format!(

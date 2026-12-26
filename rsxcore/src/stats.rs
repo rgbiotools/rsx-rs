@@ -278,7 +278,11 @@ pub fn fisher_exact(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
 /// The two-sided probability, stopping only when even an upper bound is
 /// below the reporting limit of the command.
 pub(crate) fn fisher_probability(
-    n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32, floor: f64,
+    n_g1: u32,
+    n_g2: u32,
+    total_g1: u32,
+    total_g2: u32,
+    floor: f64,
 ) -> f64 {
     let Some(b) = total_g1.checked_sub(n_g1) else {
         return 1.0;
@@ -297,7 +301,11 @@ pub(crate) fn fisher_probability(
 
     // The ratio at the mode can be as large as 1 / observed. A power
     // of two keeps even the opposite tail of a tiny table in range.
-    let unit = if observed < 1e-250 { f64::MIN_POSITIVE.sqrt() } else { 1.0 };
+    let unit = if observed < 1e-250 {
+        f64::MIN_POSITIVE.sqrt()
+    } else {
+        1.0
+    };
     let mut sum = crate::eft::Sum2::from_value(unit);
     for (grow, shrink) in [([a, d], [b, c]), ([b, c], [a, d])] {
         let [mut grow1, mut grow2] = grow.map(|cell| cell as f64);

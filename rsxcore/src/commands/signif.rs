@@ -159,7 +159,10 @@ pub fn run_with_source_and_backend<S: MarkerStream>(
     }
 
     let lattice = crate::test_method::AssociationLattice::for_correction(
-        params.test_method, total_g1, total_g2, params.correction,
+        params.test_method,
+        total_g1,
+        total_g2,
+        params.correction,
     );
 
     // FDR: when the contingency lattice fits in memory ((total_g1+1)*(total_g2+1) <= 250k),
@@ -390,7 +393,11 @@ fn run_cuda<S: MarkerStream>(
         // Only a clipped, uncorrected value needs an extended tail.
         if matches!(params.correction, CorrectionMethod::None) && p <= 1e-16 {
             p = params.correction.probability(
-                params.test_method, counts[index].group1, counts[index].group2, total_g1, total_g2,
+                params.test_method,
+                counts[index].group1,
+                counts[index].group2,
+                total_g1,
+                total_g2,
             );
         }
         let passes = match &corrected {
