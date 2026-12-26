@@ -42,9 +42,9 @@ pub struct TriageParams {
     pub min_depth: u16,
     /// P-value cutoff before multiple-testing correction.
     pub signif_threshold: f32,
-    /// Posterior probability at or above which a posterior call is true.
+    /// Posterior probability above which a posterior call is true.
     pub posterior_threshold: f64,
-    /// Bayes factor at or above which a Bayes-factor call is true.
+    /// Bayes factor above which a Bayes-factor call is true.
     pub bayes_factor_threshold: f64,
     /// Priors used for the Bayes factor and the posterior.
     pub bayes_model: stats::DirectionalModel,
