@@ -220,36 +220,10 @@ pub(crate) fn g_probability(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) 
     let Some(d_u) = total_g2.checked_sub(n_g2) else {
         return 1.0;
     };
-    let a = n_g1 as f64;
-    let b = b_u as f64;
-    let c = n_g2 as f64;
-    let d = d_u as f64;
-    let n = (u64::from(total_g1) + u64::from(total_g2)) as f64;
-
-    let mut g = crate::eft::Sum2::new();
-    let expected = |_obs: f64, col_total: f64, row_total: f64| -> f64 { row_total * col_total / n };
-
-    let row1 = a + c;
-    let row2 = b + d;
-    let col1 = a + b;
-    let col2 = c + d;
-
-    for &(obs, rt, ct) in &[
-        (a, row1, col1),
-        (b, row2, col1),
-        (c, row1, col2),
-        (d, row2, col2),
-    ] {
-        if obs > 0.0 {
-            let exp = expected(obs, ct, rt);
-            if exp > 0.0 {
-                g.add_prod(obs, ln_certified(obs / exp));
-            }
-        }
-    }
-    let g = 2.0 * g.value();
-
-    chi_squared_p(g)
+    // The four signed differences from expectation add to zero. Taking
+    // them out of the logarithms leaves four nonnegative contributions.
+    let [a, b, c, d] = [n_g1, b_u, n_g2, d_u].map(u64::from);
+    chi_squared_p(2.0 * special::table_deviance(a, b, c, d))
 }
 
 /// Fisher's exact test for a 2×2 table (**two-sided**, probability method).
@@ -291,6 +265,8 @@ pub(crate) fn fisher_probability(
         return 1.0;
     };
     let [a, b, c, d] = [n_g1, b, n_g2, d].map(u64::from);
+    // The two group orders must evaluate the same products in the same order.
+    let [a, b, c, d] = if (a, b) <= (c, d) { [a, b, c, d] } else { [c, d, a, b] };
 
     let observed = exp_certified(special::ln_hypergeometric(a, b, c, d));
     // No table of the sum is more likely than the observed one
@@ -307,18 +283,27 @@ pub(crate) fn fisher_probability(
         1.0
     };
     let mut sum = crate::eft::Sum2::from_value(unit);
+    // A long walk through the mode amplifies the rounding of the ratios.
+    let wide = tables > 4096;
     for (grow, shrink) in [([a, d], [b, c]), ([b, c], [a, d])] {
         let [mut grow1, mut grow2] = grow.map(|cell| cell as f64);
         let [mut shrink1, mut shrink2] = shrink.map(|cell| cell as f64);
         let mut relative = unit;
+        let mut residual = 0.0;
         let mut steps = 0.0;
         while shrink1 > 0.0 && shrink2 > 0.0 {
             grow1 += 1.0;
             grow2 += 1.0;
             let step = shrink1 * shrink2 / (grow1 * grow2);
+            if wide {
+                (relative, residual) = special::fisher_step(
+                    (relative, residual), [shrink1, shrink2], [grow1, grow2],
+                );
+            } else {
+                relative *= step;
+            }
             shrink1 -= 1.0;
             shrink2 -= 1.0;
-            relative *= step;
             steps += 1.0;
             let excess = relative - unit;
             let counts = if excess.abs() <= special::STEP_ERROR * steps * unit {
@@ -1926,6 +1911,34 @@ mod tests {
     }
 
     // === G-test ===
+
+    #[test]
+    fn nearly_equal_proportions_keep_their_g_statistic() {
+        // erfc(sqrt(sum(o ln(o/e)))) evaluated with 90 decimal digits.
+        for (n, extra, expected) in [
+            (4_000_000_000, 4, 0.999_928_635_035_449),
+            (4_000_000_000, 18, 0.999_678_857_667_763_3),
+            (1_000_000, 2, 0.997_743_244_674_811_2),
+        ] {
+            let p = g_test(n/2, n/2 + extra, n, n);
+            assert!((p - expected).abs() < 2e-15, "{n} {extra}: {p}");
+            assert_eq!(p, g_test(n/2 + extra, n/2, n, n));
+        }
+    }
+
+    #[test]
+    fn fisher_tails_keep_their_relative_accuracy_in_both_orders() {
+        // Sum the two tails from their first admissible tables at 90 digits.
+        for (a, c, n, m, expected) in [
+            (1_892_248_690, 789_836_782, 3_057_917_462, 1_276_145_584, 8.975_604_985_843_787e-14),
+            (1_037_373_975, 900_983_610, 3_773_055_587, 3_276_060_179, 2.954_971_596_936_830_3e-13),
+            (1, 38, 23, 40, 1.147_739_982_797_646_2e-13),
+        ] {
+            let p = fisher_exact(a, c, n, m);
+            assert!((p / expected - 1.0).abs() < 5e-14, "{a} {c}: {p}");
+            assert_eq!(p, fisher_exact(c, a, m, n));
+        }
+    }
     #[test]
     fn test_g_test_no_association() {
         let p = g_test(5, 5, 10, 10);
