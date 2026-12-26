@@ -23,7 +23,13 @@ fn invalid_bayesian_batches_fail_before_dispatch() {
     for backend in [PValueBackend::Cpu, PValueBackend::Cuda] {
         let mut model = DirectionalModel::directional_screening_v1();
         for n in [1, 40] {
-            let mut counts = vec![AssociationCounts { group1: 1, group2: 2 }; n];
+            let mut counts = vec![
+                AssociationCounts {
+                    group1: 1,
+                    group2: 2
+                };
+                n
+            ];
             counts[n - 1].group2 = 4;
             let error = compute_bayes_evidence_batch(backend, &counts, 3, 3, &model).unwrap_err();
             assert!(error.to_string().contains(&format!("marker {n}: counts")));
