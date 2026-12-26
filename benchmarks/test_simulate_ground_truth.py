@@ -223,6 +223,20 @@ class Files(unittest.TestCase):
 
 
 class PublishedTables(unittest.TestCase):
+    def test_tail_check_covers_both_directions_and_shared_markers(self):
+        for species in methods.read_known(HERE / "known_sex_chromosomes.tsv"):
+            m, f = int(species["males"]), int(species["females"])
+            pairs = methods.carrier_counts(m, f)
+            self.assertEqual(pairs[:m], [(i, 0) for i in range(1, m + 1)])
+            self.assertEqual(len(pairs), (m + 1) * (f + 1) - 2)
+            self.assertEqual(len(set(pairs)), len(pairs))
+            self.assertIn((0, f), pairs)
+            self.assertIn((1, 1), pairs)
+            self.assertNotIn((0, 0), pairs)
+            self.assertNotIn((m, f), pairs)
+        with self.assertRaisesRegex(ValueError, "100 markers"):
+            methods.carrier_counts(3, 4)
+
     def test_paired_exposures_follow_the_table_seed(self):
         own = [{"seed": "1"}, {"seed": "2"}]
         plain = [{"seed": "2", "hits": 3}, {"seed": "1", "hits": 7}]
