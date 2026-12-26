@@ -8,8 +8,8 @@ coefficients in rsxcore/src/special.rs.
 
 None of the values uses a method of the Rust code. The incomplete gamma and beta functions
 come from their convergent series (DLMF 8.7.1 and 8.17.8) and are compared with mpmath where
-mpmath can calculate them. The other values come from the definitions, with enough digits for
-the terms that cancel: every value has 80 correct digits or more before it is written with 20.
+mpmath can calculate them. The working precision starts at 80 decimal digits and increases
+for cancellation. The table prints 20 significant digits.
 Whether one 2x2 table is more likely than another is decided in whole numbers. Needs mpmath,
 and gmpy2 for a reasonable time.
 """

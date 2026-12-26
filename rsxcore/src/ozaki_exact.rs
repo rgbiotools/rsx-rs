@@ -688,8 +688,8 @@ pub fn fisher_probability(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) ->
     fisher_limbs(&table)
 }
 
-/// [`fisher_probability`] clamped to `[1e-16, 1]`, the range the association
-/// commands report.
+/// [`fisher_probability`] clamped to `[1e-16, 1]` for comparison with
+/// [`crate::stats::fisher_exact`].
 #[must_use]
 pub fn fisher_p_value(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     fisher_probability(n_g1, n_g2, total_g1, total_g2).clamp(1e-16, 1.0)
