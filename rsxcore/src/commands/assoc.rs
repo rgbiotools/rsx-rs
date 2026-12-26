@@ -22,7 +22,7 @@ use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
 use crate::stats::{self, Cg, RaoScoreNullModel};
 use crate::test_method::{AssociationLattice, TestMethod};
-use rgsafemath_core::{ln1p_certified, log10_certified};
+use rgsafemath_core::ln1p_certified;
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -419,7 +419,7 @@ pub fn run_with_covariates<S: MarkerStream>(
             continue;
         }
         let delta_log10p =
-            log10_certified(row.score_p.max(1e-16)) - log10_certified(row.unadjusted_p.max(1e-16));
+            libm::log10(row.score_p.max(1e-16)) - libm::log10(row.unadjusted_p.max(1e-16));
         writeln!(
             output,
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",

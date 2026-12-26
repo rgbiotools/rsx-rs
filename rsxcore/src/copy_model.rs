@@ -58,9 +58,8 @@
 
 use crate::eft::{Sum2, sum_of, sum2};
 use rgsafemath_core::{
-    atan_certified, beta_inc_certified, beta_quantile_certified, exp_certified,
-    exp_certified_slice, ln_beta_certified, ln_certified, ln_gamma_certified,
-    log_add_exp_certified, sinpi_certified,
+    atan_certified, beta_inc_certified, exp_certified, exp_certified_slice, ln_beta_certified,
+    ln_certified, ln_gamma_certified, log_add_exp_certified, sinpi_certified,
 };
 use std::f64::consts::{LN_2, PI};
 use std::ops::Range;
@@ -1515,15 +1514,20 @@ fn multiply(row: &mut [f64], on_y: &Grid, from_y: [f64; 3], from_two_x: f64) {
     }
 }
 
-/// Quantile of the beta distribution with a given mean and variance. A share without
-/// spread has its mean as every quantile.
+/// Quantile of the beta distribution with a given mean and variance.
 fn beta_quantile(mean: f64, variance: f64, p: f64) -> f64 {
-    let largest_variance = mean * (1.0 - mean);
-    if variance <= 0.0 || largest_variance <= 0.0 {
-        return mean;
+    let total = (mean * (1.0 - mean) / variance - 1.0).max(1e-3);
+    let (a, b) = (mean * total, (1.0 - mean) * total);
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..60 {
+        let middle = 0.5 * (low + high);
+        if beta_inc_certified(a, b, middle, 1.0 - middle).0 < p {
+            low = middle;
+        } else {
+            high = middle;
+        }
     }
-    let total = (largest_variance / variance - 1.0).max(1e-3);
-    beta_quantile_certified(mean * total, (1.0 - mean) * total, p, 1.0 - p).0
+    0.5 * (low + high)
 }
 
 /// Means of the share of X with the tag, its square, the share of X without

@@ -152,10 +152,10 @@ All notable changes to rsx-rs are documented here.
 - On tables with 115,088 to 476,751 markers `carriage` takes 2 to 9 % longer than in 0.5.0
   and `map` 1 %. Every other command takes at most 0.02 seconds longer.
 - The library uses `rgsafemath-core` 0.13 for compensated sums, Gram
-  matrices, elementary functions, the incomplete beta function and its
-  inverse, Student's t and the incomplete gamma function. The names in
-  `rsxcore::eft` and `rsxcore::ozaki_ii` stay available. The Rust tests
-  use `libm` as an independent reference.
+  matrices, elementary functions, the incomplete beta function and
+  Student's t. The names in `rsxcore::eft` and `rsxcore::ozaki_ii`
+  stay available. The base-2 and base-10 logarithms use `libm`.
+  `rsxcore` computes the upper incomplete gamma ratio and beta quantiles.
 - **Fisher's exact test starts at the observed table (`rsxcore/src/stats.rs`)** and stops
   where the rest is below the rounding. In groups of 200 it takes about a third of the time,
   in groups of a million 25 microseconds in place of 80 milliseconds. In groups of 10 to 20 it

@@ -18,7 +18,11 @@ pub use rgsafemath_core::{Sum2, dot2, sum2, two_prod_fma, two_sum, verify_no_fp_
 
 /// Compensated sum of values that no slice holds.
 pub(crate) fn sum_of(values: impl IntoIterator<Item = f64>) -> f64 {
-    values.into_iter().collect::<Sum2>().value()
+    let mut sum = Sum2::new();
+    for value in values {
+        sum.add(value);
+    }
+    sum.value()
 }
 
 #[cfg(test)]
