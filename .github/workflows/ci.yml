@@ -109,6 +109,9 @@ jobs:
           cache: false
           environments: benchmark
           locked: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Build the CLI for the simulation checks
+        run: cargo build --locked -p rsx-cli --bin rsx
       - name: Test the scripts, and the numbers of the manual against the raw results
         run: pixi run -e benchmark test-benchmarks
 
