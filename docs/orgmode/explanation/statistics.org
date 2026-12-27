@@ -601,6 +601,48 @@ and five males at Wundanyi, an empty result tells us little.
 and reconstructs the marker counts from the fitted shares. The rows are in
 =benchmarks/results/xenopus_calls.tsv= and =benchmarks/results/xenopus_locations.tsv=.
 
+None of the five ZW calls above, including the three from shuffled labels,
+gave an XY call when we refitted the same individuals at two, five or ten
+reads. The check can reveal a reversal. It cannot certify a direction.
+
+** When a change in read depth reverses the result
+
+We used the same 22 males and 29 females of black tetra
+(/Gymnocorymbus ternetzi/, PRJNA548074) at each cutoff.
+The median of the individual median depths was three reads in both groups.
+The groups passed the depth check each time. Yet the group that supplied most of
+the informative markers changed.
+
+| Minimum reads | Male markers | Female markers | System | =opposite_depths= |
+|---------------+--------------+----------------+--------+-------------------|
+|             1 |           22 |              0 | XY     | 5,10              |
+|             2 |            5 |              1 | XY     | 5,10              |
+|             5 |            0 |             69 | ZW     | 1,2               |
+|            10 |            0 |          1,446 | ZW     | 1,2               |
+
+At two reads, 20 free shuffles of the labels gave 20 undifferentiated
+results. We then ranked the fish by their score on a principal component
+of the depth table and shuffled labels within successive blocks of six
+fish, with three in the last block. On the first component all 20
+shuffles were undifferentiated. On the second all 20 gave XY, and 19
+had at least as many male markers as the recorded labels.
+
+We chose the second component after seeing its association with the
+labels. Preserving the counts in those blocks leaves only 3,240 possible
+assignments. In the 20 draws just four to ten fish changed labels each
+time. The calculation asks how much structure a free shuffle removes.
+It supplies no independent evidence for XY. We cannot infer which
+sex is heterogametic from this table.
+
+The input is the table from =process -d 5= and the population map with
+M and F labels for the archived reads. The 64 comparisons, including each label
+vector in table order, are in =benchmarks/results/black_tetra.tsv=.
+
+#+begin_src sh
+python benchmarks/black_tetra.py --rsx rsx --threads 16 \
+    --table ternetzi.tsv --popmap ternetzi.popmap --output black_tetra.tsv
+#+end_src
+
 * When libraries, families and populations differ
 
 *The question.* Fish of one family are alike, and libraries lose markers. What do these do to

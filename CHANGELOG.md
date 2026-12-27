@@ -13,6 +13,10 @@ All notable changes to rsx-rs are documented here.
 - The library-depth comparison includes a frog cross, wild samples and
   restricted label permutations. The nine fish screens report both
   selected markers and fitted markers, including runs with no hits.
+- For an XY or ZW call, or its equivalent under other group names,
+  `sexcheck` checks the same individuals at one, two, five and ten reads.
+  `opposite_depths` lists any cutoffs that support the opposite group.
+  Both `sexcheck` and `classify --sexcheck` warn about such a reversal.
 - `signif`, `distrib` and `triage` tell when a study could not have found anything. The new
   field `smallest_p` at the end of the `#source` line is the p-value of a perfect marker, in every
   individual of one group and in none of the other. When it does not pass the corrected limit,
