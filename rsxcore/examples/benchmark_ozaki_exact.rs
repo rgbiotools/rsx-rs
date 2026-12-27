@@ -1,7 +1,7 @@
 // GPL-3.0-or-later
 // Copyright 2024--present rsx-rs developers
 
-//! Time the exact association kernels against the lgamma and f64 paths.
+//! Time the exact association kernels against the ones in binary64.
 //!
 //! Usage:
 //!   cargo run -p rsxcore --release --example benchmark_ozaki_exact
@@ -14,11 +14,15 @@ use rsx_core::stats::{self, BayesFactorModel};
 
 fn time_us(iters: usize, mut body: impl FnMut()) -> f64 {
     body();
-    let start = Instant::now();
-    for _ in 0..iters {
-        body();
+    let mut best = f64::INFINITY;
+    for _ in 0..7 {
+        let start = Instant::now();
+        for _ in 0..iters {
+            body();
+        }
+        best = best.min(start.elapsed().as_secs_f64() * 1e6 / iters as f64);
     }
-    start.elapsed().as_secs_f64() * 1e6 / iters as f64
+    best
 }
 
 fn main() {
@@ -56,12 +60,12 @@ fn main() {
                 present1, present2, n, n,
             ));
         });
-        println!("fisher_lgamma\t{n}\t{fisher_old:.3}\t1");
+        println!("fisher_f64\t{n}\t{fisher_old:.3}\t1");
         println!(
             "fisher_integer\t{n}\t{fisher_new:.3}\t{:.3}",
             fisher_new / fisher_old
         );
-        println!("bayes_lgamma\t{n}\t{bayes_old:.3}\t1");
+        println!("bayes_f64\t{n}\t{bayes_old:.3}\t1");
         println!(
             "bayes_integer\t{n}\t{bayes_new:.3}\t{:.3}",
             bayes_new / bayes_old
@@ -70,28 +74,45 @@ fn main() {
         println!("chi_rational\t{n}\t{chi_new:.3}\t{:.3}", chi_new / chi_old);
     }
 
-    let mut worst_rel = 0.0f64;
-    let mut disagreed = 0u32;
-    let mut tables = 0u32;
-    for t in 1..41u32 {
-        for n1 in 0..=t {
-            for n2 in 0..=t {
-                tables += 1;
-                let old = stats::fisher_exact(n1, n2, t, t);
-                let new = ozaki_exact::fisher_p_value(n1, n2, t, t);
-                let rel = if old == 0.0 {
-                    0.0
-                } else {
-                    (old - new).abs() / old
-                };
-                worst_rel = worst_rel.max(rel);
-                if old.to_bits() != new.to_bits() {
-                    disagreed += 1;
+    let mut balanced = Comparison::default();
+    let mut all = Comparison::default();
+    for t1 in 1..=40u32 {
+        for t2 in 1..=40u32 {
+            for n1 in 0..=t1 {
+                for n2 in 0..=t2 {
+                    let measured = stats::fisher_exact(n1, n2, t1, t2);
+                    let reference = ozaki_exact::fisher_p_value(n1, n2, t1, t2);
+                    all.add(measured, reference);
+                    if t1 == t2 {
+                        balanced.add(measured, reference);
+                    }
                 }
             }
         }
     }
-    println!(
-        "fisher_compare\ttables\t{tables}\tdisagreed\t{disagreed}\tworst_rel\t{worst_rel:.3e}"
-    );
+    balanced.report("fisher_balanced");
+    all.report("fisher_compare");
+}
+
+#[derive(Default)]
+struct Comparison {
+    tables: usize,
+    disagreed: usize,
+    worst_rel: f64,
+}
+
+impl Comparison {
+    fn add(&mut self, measured: f64, reference: f64) {
+        assert!(measured.is_finite() && reference > 0.0);
+        self.tables += 1;
+        self.disagreed += usize::from(measured.to_bits() != reference.to_bits());
+        self.worst_rel = self.worst_rel.max((measured - reference).abs() / reference);
+    }
+
+    fn report(&self, name: &str) {
+        println!(
+            "{name}\ttables\t{}\tdisagreed\t{}\tworst_rel\t{:.3e}",
+            self.tables, self.disagreed, self.worst_rel
+        );
+    }
 }

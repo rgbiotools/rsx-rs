@@ -16,6 +16,31 @@ fn backend_names_are_explicit() {
 }
 
 #[test]
+fn invalid_bayesian_batches_fail_before_dispatch() {
+    use rsx_core::compute_backend::compute_bayes_evidence_batch;
+    use rsx_core::stats::DirectionalModel;
+
+    for backend in [PValueBackend::Cpu, PValueBackend::Cuda] {
+        let mut model = DirectionalModel::directional_screening_v1();
+        for n in [1, 40] {
+            let mut counts = vec![
+                AssociationCounts {
+                    group1: 1,
+                    group2: 2
+                };
+                n
+            ];
+            counts[n - 1].group2 = 4;
+            let error = compute_bayes_evidence_batch(backend, &counts, 3, 3, &model).unwrap_err();
+            assert!(error.to_string().contains(&format!("marker {n}: counts")));
+        }
+        model.linkage_prior = f64::NAN;
+        let error = compute_bayes_evidence_batch(backend, &[], 3, 3, &model).unwrap_err();
+        assert!(error.to_string().contains("linkage_prior"));
+    }
+}
+
+#[test]
 fn cpu_batch_matches_scalar_reference() {
     let total_group1 = 8;
     let total_group2 = 7;
@@ -334,5 +359,123 @@ fn cuda_matches_cpu_for_every_association_test() {
             );
         }
         println!("{test:?} worst absolute difference {worst:.3e}");
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_fisher_decides_near_ties_as_the_cpu_does() {
+    use rsx_core::compute_backend::compute_p_batch;
+    use rsx_core::test_method::TestMethod;
+
+    // Another table of the same margins is as likely as each of these, or differs from it by
+    // less than 1e-9. A wrong decision changes the p-value by the probability of that table.
+    for [group1, group2, total_group1, total_group2] in [
+        [0, 0, 0, 0],
+        [3, 1, 6, 6],
+        [4, 21, 14, 55],
+        [30, 20, 50, 50],
+        [50_001, 50_000, 99_999, 100_001],
+        [2_003_000, 2_000_000, 4_002_998, 4_003_000],
+        [4_010_000, 4_000_000, 8_009_998, 8_010_000],
+        [1_999_999_999, 1_999_999_999, 4_000_000_000, 3_999_999_998],
+        [2_000_000_000, 2_000_000_000, 4_000_000_000, 3_999_999_998],
+        [2_000_000_001, 1_999_999_999, 4_000_000_000, 4_000_000_000],
+        [2_147_483_649, 2_147_483_647, 4_294_967_295, 4_294_967_295],
+    ] {
+        let counts = [AssociationCounts { group1, group2 }];
+        let [cpu, cuda] = [PValueBackend::Cpu, PValueBackend::Cuda].map(|backend| {
+            compute_p_batch(
+                backend,
+                TestMethod::Fisher,
+                &counts,
+                total_group1,
+                total_group2,
+            )
+            .unwrap()[0]
+        });
+        let error = (cpu - cuda).abs() / cpu;
+        println!("Fisher {group1}/{total_group1} {group2}/{total_group2}: {cpu:e}, {error:.1e}");
+        assert!(
+            error <= 1.0e-12,
+            "Fisher {group1}/{total_group1} {group2}/{total_group2}: CPU={cpu:.17e} CUDA={cuda:.17e}"
+        );
+    }
+}
+
+#[test]
+fn balanced_groups_retain_the_bayes_factor_at_large_counts() {
+    use rsx_core::compute_backend::compute_bayes_evidence_batch;
+    use rsx_core::stats::{BetaPrior, DirectionalModel};
+
+    // Ratios of beta functions evaluated at 90 decimal digits.
+    for (n, difference, shape, expected) in [
+        (4_000_000_000, 50_000, 1.0, 5.235_751_088_636_109_6e-5),
+        (4_000_000_000, 0, 1.0, 2.802_495_607_410_762_5e-5),
+        (4_000_000_000, 0, 10.0, 9.875_829_252_153_063e-5),
+        (1_000_000, 0, 0.5, 1.128_378_743_953_404_3e-3),
+    ] {
+        let counts = [AssociationCounts {
+            group1: n / 2,
+            group2: n / 2 + difference,
+        }];
+        let prior = BetaPrior {
+            alpha: shape,
+            beta: shape,
+        };
+        let mut model = DirectionalModel::directional_screening_v1();
+        model.bayes_factor.alternative_group1 = prior;
+        model.bayes_factor.alternative_group2 = prior;
+        model.bayes_factor.null = prior;
+        let check = |backend| {
+            let observed = compute_bayes_evidence_batch(backend, &counts, n, n, &model)
+                .unwrap()
+                .0[0];
+            assert!(
+                (observed / expected - 1.0).abs() < 5e-13,
+                "{backend:?}, n={n}, shape={shape}, difference={difference}, BF={observed:e}"
+            );
+        };
+        check(PValueBackend::Cpu);
+        #[cfg(feature = "cuda")]
+        check(PValueBackend::Cuda);
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_bayes_factor_keeps_its_digits_for_large_counts_and_strong_priors() {
+    use rsx_core::compute_backend::compute_bayes_evidence_batch;
+    use rsx_core::stats::{BetaPrior, DirectionalModel};
+
+    let all = 4_000_000_000;
+    let counts = [AssociationCounts {
+        group1: all,
+        group2: all,
+    }];
+    for (alpha, beta) in [
+        (9.9, 0.2),
+        (1.0e9, 1.0),
+        (1.0e15, 100.0),
+        (1.0e16, 1.0),
+        (1.0e20, 1.0e9),
+        (0.2, 9.9),
+    ] {
+        let prior = BetaPrior { alpha, beta };
+        let mut model = DirectionalModel::directional_screening_v1();
+        model.bayes_factor.alternative_group1 = prior;
+        model.bayes_factor.alternative_group2 = prior;
+        model.bayes_factor.null = prior;
+        let [cpu, cuda] = [PValueBackend::Cpu, PValueBackend::Cuda].map(|backend| {
+            compute_bayes_evidence_batch(backend, &counts, all, all, &model)
+                .unwrap()
+                .0[0]
+        });
+        let error = (cpu - cuda).abs() / cpu;
+        println!("Bayes factor with Beta({alpha}, {beta}): {cpu:e}, {error:.1e}");
+        assert!(
+            error <= 1.0e-12,
+            "Beta({alpha}, {beta}): CPU={cpu:.17e} CUDA={cuda:.17e}"
+        );
     }
 }

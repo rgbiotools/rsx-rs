@@ -81,6 +81,7 @@ def read_manifest(path: Path) -> list[Dataset]:
                 genome=row["genome"],
             )
             for row in reader
+            if not row["dataset"].startswith("#")
         ]
 
 

@@ -4,7 +4,7 @@
 //! Population map: maps individual names to groups (e.g. M/F).
 
 use indexmap::IndexMap;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead};
 use std::path::Path;
 
@@ -95,7 +95,8 @@ impl Popmap {
         Ok(popmap)
     }
 
-    /// Resolve group1/group2 from the popmap when not specified by the user.
+    /// Resolve group1/group2 from the popmap when not specified by the user. The groups come in
+    /// the order of the popmap, and one name is completed by the other group.
     /// Returns an error message if validation fails.
     pub fn resolve_groups(&self, config: &mut GroupConfig) -> Result<(), String> {
         let n_groups = self.group_counts.len();
@@ -116,13 +117,16 @@ impl Popmap {
             ));
         }
 
-        // Without names there are exactly two groups here, and the popmap gives their order
-        let mut names = self.group_counts.keys();
-        if (config.group1.is_empty() || config.group2.is_empty())
-            && let (Some(group1), Some(group2)) = (names.next(), names.next())
-        {
-            config.group1.clone_from(group1);
-            config.group2.clone_from(group2);
+        // When a name is missing there are exactly two groups here
+        let other_than = |name: &str| {
+            let mut names = self.group_counts.keys();
+            names.find(|group| *group != name).cloned()
+        };
+        if config.group1.is_empty() {
+            config.group1 = other_than(&config.group2).unwrap_or_default();
+        }
+        if config.group2.is_empty() {
+            config.group2 = other_than(&config.group1).unwrap_or_default();
         }
 
         if !config.group1.is_empty()
@@ -148,7 +152,35 @@ impl Popmap {
         Ok(())
     }
 
-    /// Reject a comparison whose marker-table columns outnumber the popmap.
+    /// Each member of a compared group needs exactly one sample column.
+    /// Otherwise a missing column counts as absence in every marker, and
+    /// repeated columns can hide that loss even when group totals match.
+    pub fn check_compared_samples(
+        &self,
+        groups: &GroupConfig,
+        samples: &[String],
+    ) -> Result<(), String> {
+        let compared = |group: &str| group == groups.group1 || group == groups.group2;
+        let mut seen = HashSet::with_capacity(samples.len());
+        for name in samples {
+            if self.get_group(name).is_some_and(compared) && !seen.insert(name) {
+                return Err(format!("duplicate sample column {name:?} in marker table"));
+            }
+        }
+        let missing = self
+            .individual_groups
+            .iter()
+            .filter(|(name, group)| compared(group) && !seen.contains(name))
+            .min_by_key(|(name, _)| *name);
+        if let Some((name, group)) = missing {
+            return Err(format!(
+                "sample {name:?} in popmap group {group:?} has no marker-table column"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Require the presence masks to agree with the popmap margins.
     ///
     /// Duplicate sample names set more than one presence bit for one popmap
     /// row. The resulting presence count cannot be a cell of a table whose
@@ -163,6 +195,11 @@ impl Popmap {
     ) -> Result<(), String> {
         for (group, columns) in [(group1, columns1), (group2, columns2)] {
             let total = self.get_count(group);
+            if columns < total {
+                return Err(format!(
+                    "group {group:?} has {columns} marker-table columns but the popmap lists {total}"
+                ));
+            }
             if columns > total {
                 return Err(format!(
                     "group \"{group}\" is assigned to {columns} marker-table columns but the popmap lists {total}; duplicate sample names make presence counts exceed the group total"
@@ -222,6 +259,24 @@ mod tests {
     }
 
     #[test]
+    fn only_compared_samples_need_exactly_one_column() {
+        let f = write_temp_popmap("a\tM\nb\tM\nc\tF\nd\tother\n");
+        let popmap = Popmap::from_file(f.path()).unwrap();
+        let groups = GroupConfig {
+            group1: "M".into(),
+            group2: "F".into(),
+        };
+        let check = |cols: &[&str]| {
+            let names = cols.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            popmap.check_compared_samples(&groups, &names)
+        };
+        check(&["b", "unlabelled", "c", "a"]).unwrap();
+        assert!(check(&["a", "c"]).unwrap_err().contains("\"b\""));
+        assert!(check(&["a", "a", "c"]).unwrap_err().contains("duplicate"));
+        assert!(popmap.check_compared_columns("M", 1, "F", 1).is_err());
+    }
+
+    #[test]
     fn test_windows_line_endings() {
         let f = write_temp_popmap("ind1\tM\r\nind2\tF\r\n");
         let popmap = Popmap::from_file(f.path()).unwrap();
@@ -238,6 +293,27 @@ mod tests {
         assert!(!config.group1.is_empty());
         assert!(!config.group2.is_empty());
         assert_ne!(config.group1, config.group2);
+    }
+
+    #[test]
+    fn test_resolve_groups_completes_one_name() {
+        let f = write_temp_popmap("ind1\tM\nind2\tF\n");
+        let popmap = Popmap::from_file(f.path()).unwrap();
+        for (named, expected) in [
+            (["", ""], Some(["M", "F"])),
+            (["F", ""], Some(["F", "M"])),
+            (["M", ""], Some(["M", "F"])),
+            (["", "M"], Some(["F", "M"])),
+            (["X", ""], None),
+        ] {
+            let [group1, group2] = named.map(String::from);
+            let mut config = GroupConfig { group1, group2 };
+            let resolved = popmap.resolve_groups(&mut config);
+            assert_eq!(resolved.is_ok(), expected.is_some(), "{named:?}");
+            if let Some(expected) = expected {
+                assert_eq!([config.group1, config.group2], expected, "{named:?}");
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,346 @@
+commit,dataset,command,threads,function,samples,percent
+f91b7e1,plecoglossus_altivelis,depth,1,markers_table.rs: scan_depths_and_presence,1362,51.16
+f91b7e1,plecoglossus_altivelis,depth,1,commands/depth.rs: record_row,473,17.77
+f91b7e1,plecoglossus_altivelis,depth,1,markers_table.rs: for_each_line,257,9.65
+f91b7e1,plecoglossus_altivelis,depth,1,markers_table.rs: find_first_two_tabs,188,7.06
+f91b7e1,plecoglossus_altivelis,depth,1,markers_table.rs: for_each_skip_seq,172,6.46
+f91b7e1,plecoglossus_altivelis,depth,1,markers_table.rs: parse_depth_inline,76,2.85
+f91b7e1,plecoglossus_altivelis,depth,1,markers_table.rs: par_fold_reduce,38,1.43
+f91b7e1,plecoglossus_altivelis,depth,1,outside rsx,30,1.13
+f91b7e1,plecoglossus_altivelis,depth,1,commands/depth.rs: run_with_source,29,1.09
+f91b7e1,plecoglossus_altivelis,depth,1,bitset.rs: clear,17,0.64
+f91b7e1,plecoglossus_altivelis,depth,1,bitset.rs: set,15,0.56
+f91b7e1,plecoglossus_altivelis,depth,1,all others,5,0.19
+f91b7e1,plecoglossus_altivelis,distrib,1,markers_table.rs: scan_presence_min_depth,1250,57.00
+f91b7e1,plecoglossus_altivelis,distrib,1,markers_table.rs: for_each_line,275,12.54
+f91b7e1,plecoglossus_altivelis,distrib,1,markers_table.rs: parse_depth_inline,214,9.76
+f91b7e1,plecoglossus_altivelis,distrib,1,markers_table.rs: find_first_two_tabs,208,9.48
+f91b7e1,plecoglossus_altivelis,distrib,1,markers_table.rs: for_each_skip_seq,164,7.48
+f91b7e1,plecoglossus_altivelis,distrib,1,commands/distrib.rs: run_with_source,38,1.73
+f91b7e1,plecoglossus_altivelis,distrib,1,outside rsx,22,1.00
+f91b7e1,plecoglossus_altivelis,distrib,1,all others,22,1.00
+f91b7e1,plecoglossus_altivelis,freq,1,markers_table.rs: scan_presence_min_depth,1219,57.20
+f91b7e1,plecoglossus_altivelis,freq,1,markers_table.rs: for_each_line,283,13.28
+f91b7e1,plecoglossus_altivelis,freq,1,markers_table.rs: parse_depth_inline,214,10.04
+f91b7e1,plecoglossus_altivelis,freq,1,markers_table.rs: find_first_two_tabs,207,9.71
+f91b7e1,plecoglossus_altivelis,freq,1,markers_table.rs: for_each_skip_seq,111,5.21
+f91b7e1,plecoglossus_altivelis,freq,1,bitset.rs: clear,28,1.31
+f91b7e1,plecoglossus_altivelis,freq,1,commands/freq.rs: compute_frequency,26,1.22
+f91b7e1,plecoglossus_altivelis,freq,1,outside rsx,21,0.99
+f91b7e1,plecoglossus_altivelis,freq,1,markers_table.rs: par_fold_reduce,15,0.70
+f91b7e1,plecoglossus_altivelis,freq,1,all others,7,0.33
+f91b7e1,plecoglossus_altivelis,process,1,crate zlib-rs,11948,57.03
+f91b7e1,plecoglossus_altivelis,process,1,io/seq_reader.rs: accept_fastq_line,1525,7.28
+f91b7e1,plecoglossus_altivelis,process,1,commands/process.rs: build_sharded_maps,1353,6.46
+f91b7e1,plecoglossus_altivelis,process,1,io/seq_reader.rs: as_slice,1057,5.05
+f91b7e1,plecoglossus_altivelis,process,1,io/seq_reader.rs: pack_into,1055,5.04
+f91b7e1,plecoglossus_altivelis,process,1,commands/process.rs: run,1050,5.01
+f91b7e1,plecoglossus_altivelis,process,1,outside rsx,930,4.44
+f91b7e1,plecoglossus_altivelis,process,1,io/seq_reader.rs: scan_fastq_4line,636,3.04
+f91b7e1,plecoglossus_altivelis,process,1,io/seq_reader.rs: pack_2bit_key,337,1.61
+f91b7e1,plecoglossus_altivelis,process,1,commands/process.rs: push_u16,243,1.16
+f91b7e1,plecoglossus_altivelis,process,1,unlink_chunk.isra.2,218,1.04
+f91b7e1,plecoglossus_altivelis,process,1,_int_free,152,0.73
+f91b7e1,plecoglossus_altivelis,process,1,_int_malloc,110,0.53
+f91b7e1,plecoglossus_altivelis,process,1,all others,335,1.60
+f91b7e1,plecoglossus_altivelis,process,16,crate zlib-rs,19550,54.56
+f91b7e1,plecoglossus_altivelis,process,16,io/seq_reader.rs: as_slice,4303,12.01
+f91b7e1,plecoglossus_altivelis,process,16,io/seq_reader.rs: accept_fastq_line,2520,7.03
+f91b7e1,plecoglossus_altivelis,process,16,io/seq_reader.rs: pack_into,2055,5.74
+f91b7e1,plecoglossus_altivelis,process,16,commands/process.rs: build_sharded_maps,1347,3.76
+f91b7e1,plecoglossus_altivelis,process,16,io/seq_reader.rs: scan_fastq_4line,1264,3.53
+f91b7e1,plecoglossus_altivelis,process,16,commands/process.rs: run,950,2.65
+f91b7e1,plecoglossus_altivelis,process,16,__memmove_avx_unaligned_erms,891,2.49
+f91b7e1,plecoglossus_altivelis,process,16,outside rsx,798,2.23
+f91b7e1,plecoglossus_altivelis,process,16,commands/process.rs: push_u16,519,1.45
+f91b7e1,plecoglossus_altivelis,process,16,io/seq_reader.rs: pack_2bit_key,374,1.04
+f91b7e1,plecoglossus_altivelis,process,16,commands/process.rs: merge_counts_sharded_filtered,283,0.79
+f91b7e1,plecoglossus_altivelis,process,16,unlink_chunk.isra.2,220,0.61
+f91b7e1,plecoglossus_altivelis,process,16,_int_free,201,0.56
+f91b7e1,plecoglossus_altivelis,process,16,__memset_avx2_unaligned_erms,114,0.32
+f91b7e1,plecoglossus_altivelis,process,16,io/seq_reader.rs: unpack_2bit_into,110,0.31
+f91b7e1,plecoglossus_altivelis,process,16,io/seq_reader.rs: hash,79,0.22
+f91b7e1,plecoglossus_altivelis,process,16,cfree@GLIBC_2.2.5,60,0.17
+f91b7e1,plecoglossus_altivelis,process,16,_int_malloc,57,0.16
+f91b7e1,plecoglossus_altivelis,process,16,__libc_calloc,42,0.12
+f91b7e1,plecoglossus_altivelis,process,16,commands/process.rs: push_u64,30,0.08
+f91b7e1,plecoglossus_altivelis,process,16,io/seq_reader.rs: try_count_fastq_4line,26,0.07
+f91b7e1,plecoglossus_altivelis,process,16,io/seq_reader.rs: eq,20,0.06
+f91b7e1,plecoglossus_altivelis,process,16,all others,17,0.05
+f91b7e1,plecoglossus_altivelis,signif,1,markers_table.rs: any_depth_field_present,1148,31.51
+f91b7e1,plecoglossus_altivelis,signif,1,markers_table.rs: scan_presence_min_depth,897,24.62
+f91b7e1,plecoglossus_altivelis,signif,1,markers_table.rs: for_each_line,579,15.89
+f91b7e1,plecoglossus_altivelis,signif,1,markers_table.rs: find_first_two_tabs,362,9.94
+f91b7e1,plecoglossus_altivelis,signif,1,markers_table.rs: count_present_slice,219,6.01
+f91b7e1,plecoglossus_altivelis,signif,1,markers_table.rs: parse_depth_inline,168,4.61
+f91b7e1,plecoglossus_altivelis,signif,1,markers_table.rs: filter_map_presence_slice,129,3.54
+f91b7e1,plecoglossus_altivelis,signif,1,commands/signif.rs: run_with_source_and_backend,61,1.67
+f91b7e1,plecoglossus_altivelis,signif,1,outside rsx,21,0.58
+f91b7e1,plecoglossus_altivelis,signif,1,all others,59,1.62
+f91b7e1,danio_albolineatus,depth,1,markers_table.rs: scan_depths_and_presence,4526,51.96
+f91b7e1,danio_albolineatus,depth,1,commands/depth.rs: record_row,1389,15.95
+f91b7e1,danio_albolineatus,depth,1,markers_table.rs: for_each_line,864,9.92
+f91b7e1,danio_albolineatus,depth,1,markers_table.rs: find_first_two_tabs,635,7.29
+f91b7e1,danio_albolineatus,depth,1,markers_table.rs: for_each_skip_seq,591,6.79
+f91b7e1,danio_albolineatus,depth,1,markers_table.rs: parse_depth_inline,209,2.40
+f91b7e1,danio_albolineatus,depth,1,markers_table.rs: par_fold_reduce,166,1.91
+f91b7e1,danio_albolineatus,depth,1,commands/depth.rs: run_with_source,157,1.80
+f91b7e1,danio_albolineatus,depth,1,bitset.rs: clear,67,0.77
+f91b7e1,danio_albolineatus,depth,1,outside rsx,57,0.65
+f91b7e1,danio_albolineatus,depth,1,all others,49,0.56
+f91b7e1,danio_albolineatus,distrib,1,markers_table.rs: scan_presence_min_depth,3494,55.77
+f91b7e1,danio_albolineatus,distrib,1,markers_table.rs: for_each_line,909,14.51
+f91b7e1,danio_albolineatus,distrib,1,markers_table.rs: find_first_two_tabs,663,10.58
+f91b7e1,danio_albolineatus,distrib,1,markers_table.rs: for_each_skip_seq,485,7.74
+f91b7e1,danio_albolineatus,distrib,1,markers_table.rs: parse_depth_inline,467,7.45
+f91b7e1,danio_albolineatus,distrib,1,commands/distrib.rs: run_with_source,128,2.04
+f91b7e1,danio_albolineatus,distrib,1,outside rsx,44,0.70
+f91b7e1,danio_albolineatus,distrib,1,markers_table.rs: line_aligned_chunks,43,0.69
+f91b7e1,danio_albolineatus,distrib,1,all others,32,0.51
+f91b7e1,danio_albolineatus,freq,1,markers_table.rs: scan_presence_min_depth,3609,56.27
+f91b7e1,danio_albolineatus,freq,1,markers_table.rs: for_each_line,895,13.95
+f91b7e1,danio_albolineatus,freq,1,markers_table.rs: find_first_two_tabs,692,10.79
+f91b7e1,danio_albolineatus,freq,1,markers_table.rs: parse_depth_inline,514,8.01
+f91b7e1,danio_albolineatus,freq,1,markers_table.rs: for_each_skip_seq,381,5.94
+f91b7e1,danio_albolineatus,freq,1,commands/freq.rs: compute_frequency,92,1.43
+f91b7e1,danio_albolineatus,freq,1,bitset.rs: clear,85,1.33
+f91b7e1,danio_albolineatus,freq,1,markers_table.rs: par_fold_reduce,84,1.31
+f91b7e1,danio_albolineatus,freq,1,markers_table.rs: line_aligned_chunks,34,0.53
+f91b7e1,danio_albolineatus,freq,1,all others,28,0.44
+f91b7e1,danio_albolineatus,process,1,crate zlib-rs,10568,34.40
+f91b7e1,danio_albolineatus,process,1,commands/process.rs: build_sharded_maps,3965,12.91
+f91b7e1,danio_albolineatus,process,1,commands/process.rs: run,2663,8.67
+f91b7e1,danio_albolineatus,process,1,__memmove_avx_unaligned_erms,2521,8.21
+f91b7e1,danio_albolineatus,process,1,io/seq_reader.rs: accept_fastq_line,2419,7.87
+f91b7e1,danio_albolineatus,process,1,io/seq_reader.rs: as_slice,1820,5.92
+f91b7e1,danio_albolineatus,process,1,outside rsx,1678,5.46
+f91b7e1,danio_albolineatus,process,1,io/seq_reader.rs: pack_into,1085,3.53
+f91b7e1,danio_albolineatus,process,1,commands/process.rs: push_u16,953,3.10
+f91b7e1,danio_albolineatus,process,1,cfree@GLIBC_2.2.5,678,2.21
+f91b7e1,danio_albolineatus,process,1,io/seq_reader.rs: scan_fastq_4line,674,2.19
+f91b7e1,danio_albolineatus,process,1,io/seq_reader.rs: pack_2bit_key,431,1.40
+f91b7e1,danio_albolineatus,process,1,_int_malloc,386,1.26
+f91b7e1,danio_albolineatus,process,1,commands/process.rs: merge_counts_sharded_filtered,238,0.77
+f91b7e1,danio_albolineatus,process,1,_int_free,173,0.56
+f91b7e1,danio_albolineatus,process,1,io/seq_reader.rs: unpack_2bit_into,149,0.48
+f91b7e1,danio_albolineatus,process,1,commands/process.rs: push_u64,75,0.24
+f91b7e1,danio_albolineatus,process,1,io/seq_reader.rs: hash,70,0.23
+f91b7e1,danio_albolineatus,process,1,__libc_calloc,69,0.22
+f91b7e1,danio_albolineatus,process,1,__memset_avx2_unaligned_erms,65,0.21
+f91b7e1,danio_albolineatus,process,1,io/seq_reader.rs: eq,18,0.06
+f91b7e1,danio_albolineatus,process,1,all others,24,0.08
+f91b7e1,danio_albolineatus,process,16,crate zlib-rs,16929,32.89
+f91b7e1,danio_albolineatus,process,16,io/seq_reader.rs: as_slice,5344,10.38
+f91b7e1,danio_albolineatus,process,16,io/seq_reader.rs: accept_fastq_line,5187,10.08
+f91b7e1,danio_albolineatus,process,16,commands/process.rs: build_sharded_maps,4619,8.97
+f91b7e1,danio_albolineatus,process,16,commands/process.rs: run,4061,7.89
+f91b7e1,danio_albolineatus,process,16,__memmove_avx_unaligned_erms,3137,6.09
+f91b7e1,danio_albolineatus,process,16,outside rsx,2712,5.27
+f91b7e1,danio_albolineatus,process,16,io/seq_reader.rs: pack_into,2365,4.59
+f91b7e1,danio_albolineatus,process,16,commands/process.rs: push_u16,2062,4.01
+f91b7e1,danio_albolineatus,process,16,io/seq_reader.rs: scan_fastq_4line,1338,2.60
+f91b7e1,danio_albolineatus,process,16,commands/process.rs: merge_counts_sharded_filtered,876,1.70
+f91b7e1,danio_albolineatus,process,16,cfree@GLIBC_2.2.5,728,1.41
+f91b7e1,danio_albolineatus,process,16,io/seq_reader.rs: unpack_2bit_into,482,0.94
+f91b7e1,danio_albolineatus,process,16,io/seq_reader.rs: pack_2bit_key,279,0.54
+f91b7e1,danio_albolineatus,process,16,_int_malloc,240,0.47
+f91b7e1,danio_albolineatus,process,16,commands/process.rs: push_u64,195,0.38
+f91b7e1,danio_albolineatus,process,16,__libc_calloc,177,0.34
+f91b7e1,danio_albolineatus,process,16,io/seq_reader.rs: hash,176,0.34
+f91b7e1,danio_albolineatus,process,16,_int_free,173,0.34
+f91b7e1,danio_albolineatus,process,16,__memset_avx2_unaligned_erms,157,0.30
+f91b7e1,danio_albolineatus,process,16,malloc_consolidate,89,0.17
+f91b7e1,danio_albolineatus,process,16,unlink_chunk.isra.2,58,0.11
+f91b7e1,danio_albolineatus,process,16,io/seq_reader.rs: try_count_fastq_4line,36,0.07
+f91b7e1,danio_albolineatus,process,16,sysmalloc,28,0.05
+f91b7e1,danio_albolineatus,process,16,all others,29,0.06
+f91b7e1,danio_albolineatus,signif,1,markers_table.rs: any_depth_field_present,3920,37.43
+f91b7e1,danio_albolineatus,signif,1,markers_table.rs: scan_presence_min_depth,2102,20.07
+f91b7e1,danio_albolineatus,signif,1,markers_table.rs: for_each_line,1535,14.66
+f91b7e1,danio_albolineatus,signif,1,markers_table.rs: find_first_two_tabs,1111,10.61
+f91b7e1,danio_albolineatus,signif,1,markers_table.rs: count_present_slice,675,6.45
+f91b7e1,danio_albolineatus,signif,1,markers_table.rs: parse_depth_inline,403,3.85
+f91b7e1,danio_albolineatus,signif,1,markers_table.rs: filter_map_presence_slice,357,3.41
+f91b7e1,danio_albolineatus,signif,1,commands/signif.rs: run_with_source_and_backend,184,1.76
+f91b7e1,danio_albolineatus,signif,1,bitset.rs: clear,63,0.60
+f91b7e1,danio_albolineatus,signif,1,all others,123,1.17
+5887a06,plecoglossus_altivelis,depth,1,commands/depth.rs: record_row,785,29.76
+5887a06,plecoglossus_altivelis,depth,1,markers_table.rs: for_each_line,401,15.20
+5887a06,plecoglossus_altivelis,depth,1,markers_table.rs: skip_absent,326,12.36
+5887a06,plecoglossus_altivelis,depth,1,markers_table.rs: parse_depth_inline,288,10.92
+5887a06,plecoglossus_altivelis,depth,1,markers_table.rs: find_first_two_tabs,255,9.67
+5887a06,plecoglossus_altivelis,depth,1,markers_table.rs: scan_depths_and_presence,139,5.27
+5887a06,plecoglossus_altivelis,depth,1,markers_table.rs: for_each_skip_seq,136,5.16
+5887a06,plecoglossus_altivelis,depth,1,markers_table.rs: visit_carriers,108,4.09
+5887a06,plecoglossus_altivelis,depth,1,commands/depth.rs: run_with_source,69,2.62
+5887a06,plecoglossus_altivelis,depth,1,markers_table.rs: par_fold_reduce,68,2.58
+5887a06,plecoglossus_altivelis,depth,1,outside rsx,34,1.29
+5887a06,plecoglossus_altivelis,depth,1,bitset.rs: clear,14,0.53
+5887a06,plecoglossus_altivelis,depth,1,all others,15,0.57
+5887a06,plecoglossus_altivelis,distrib,1,markers_table.rs: for_each_line,306,22.90
+5887a06,plecoglossus_altivelis,distrib,1,markers_table.rs: skip_absent,239,17.89
+5887a06,plecoglossus_altivelis,distrib,1,markers_table.rs: parse_depth_inline,207,15.49
+5887a06,plecoglossus_altivelis,distrib,1,markers_table.rs: find_first_two_tabs,196,14.67
+5887a06,plecoglossus_altivelis,distrib,1,markers_table.rs: visit_carriers,172,12.87
+5887a06,plecoglossus_altivelis,distrib,1,markers_table.rs: for_each_skip_seq,98,7.34
+5887a06,plecoglossus_altivelis,distrib,1,markers_table.rs: scan_presence,56,4.19
+5887a06,plecoglossus_altivelis,distrib,1,outside rsx,24,1.80
+5887a06,plecoglossus_altivelis,distrib,1,commands/distrib.rs: run_with_source,19,1.42
+5887a06,plecoglossus_altivelis,distrib,1,stats.rs: fmt,7,0.52
+5887a06,plecoglossus_altivelis,distrib,1,all others,12,0.90
+5887a06,plecoglossus_altivelis,freq,1,markers_table.rs: for_each_line,259,19.80
+5887a06,plecoglossus_altivelis,freq,1,markers_table.rs: skip_absent,253,19.34
+5887a06,plecoglossus_altivelis,freq,1,markers_table.rs: parse_depth_inline,216,16.51
+5887a06,plecoglossus_altivelis,freq,1,markers_table.rs: find_first_two_tabs,206,15.75
+5887a06,plecoglossus_altivelis,freq,1,markers_table.rs: visit_carriers,186,14.22
+5887a06,plecoglossus_altivelis,freq,1,markers_table.rs: for_each_skip_seq,60,4.59
+5887a06,plecoglossus_altivelis,freq,1,markers_table.rs: scan_presence,35,2.68
+5887a06,plecoglossus_altivelis,freq,1,commands/freq.rs: compute_frequency,29,2.22
+5887a06,plecoglossus_altivelis,freq,1,markers_table.rs: par_fold_reduce,22,1.68
+5887a06,plecoglossus_altivelis,freq,1,outside rsx,20,1.53
+5887a06,plecoglossus_altivelis,freq,1,bitset.rs: clear,16,1.22
+5887a06,plecoglossus_altivelis,freq,1,all others,6,0.46
+5887a06,plecoglossus_altivelis,process,1,crate zlib-rs,11663,55.26
+5887a06,plecoglossus_altivelis,process,1,io/seq_reader.rs: accept_fastq_line,1595,7.56
+5887a06,plecoglossus_altivelis,process,1,commands/process.rs: build_sharded_maps,1471,6.97
+5887a06,plecoglossus_altivelis,process,1,io/seq_reader.rs: as_slice,1341,6.35
+5887a06,plecoglossus_altivelis,process,1,io/seq_reader.rs: pack_into,1076,5.10
+5887a06,plecoglossus_altivelis,process,1,commands/process.rs: push_row,653,3.09
+5887a06,plecoglossus_altivelis,process,1,io/seq_reader.rs: scan_fastq_4line,631,2.99
+5887a06,plecoglossus_altivelis,process,1,outside rsx,581,2.75
+5887a06,plecoglossus_altivelis,process,1,io/seq_reader.rs: pack_2bit_key,356,1.69
+5887a06,plecoglossus_altivelis,process,1,unlink_chunk.isra.2,324,1.54
+5887a06,plecoglossus_altivelis,process,1,commands/process.rs: write_rows,323,1.53
+5887a06,plecoglossus_altivelis,process,1,commands/process.rs: push_u16,291,1.38
+5887a06,plecoglossus_altivelis,process,1,_int_free,231,1.09
+5887a06,plecoglossus_altivelis,process,1,_int_malloc,118,0.56
+5887a06,plecoglossus_altivelis,process,1,cfree@GLIBC_2.2.5,115,0.54
+5887a06,plecoglossus_altivelis,process,1,all others,337,1.60
+5887a06,plecoglossus_altivelis,process,16,crate zlib-rs,17020,54.11
+5887a06,plecoglossus_altivelis,process,16,io/seq_reader.rs: as_slice,3574,11.36
+5887a06,plecoglossus_altivelis,process,16,io/seq_reader.rs: accept_fastq_line,2391,7.60
+5887a06,plecoglossus_altivelis,process,16,io/seq_reader.rs: pack_into,1780,5.66
+5887a06,plecoglossus_altivelis,process,16,commands/process.rs: build_sharded_maps,1284,4.08
+5887a06,plecoglossus_altivelis,process,16,outside rsx,1228,3.90
+5887a06,plecoglossus_altivelis,process,16,io/seq_reader.rs: scan_fastq_4line,1050,3.34
+5887a06,plecoglossus_altivelis,process,16,commands/process.rs: push_row,752,2.39
+5887a06,plecoglossus_altivelis,process,16,commands/process.rs: push_u16,482,1.53
+5887a06,plecoglossus_altivelis,process,16,commands/process.rs: write_rows,412,1.31
+5887a06,plecoglossus_altivelis,process,16,io/seq_reader.rs: pack_2bit_key,356,1.13
+5887a06,plecoglossus_altivelis,process,16,unlink_chunk.isra.2,239,0.76
+5887a06,plecoglossus_altivelis,process,16,_int_free,228,0.72
+5887a06,plecoglossus_altivelis,process,16,commands/process.rs: merge_counts_sharded_filtered,162,0.52
+5887a06,plecoglossus_altivelis,process,16,all others,497,1.58
+5887a06,plecoglossus_altivelis,signif,1,markers_table.rs: for_each_line,549,23.77
+5887a06,plecoglossus_altivelis,signif,1,markers_table.rs: skip_absent,461,19.96
+5887a06,plecoglossus_altivelis,signif,1,markers_table.rs: find_first_two_tabs,388,16.80
+5887a06,plecoglossus_altivelis,signif,1,markers_table.rs: parse_depth_inline,385,16.67
+5887a06,plecoglossus_altivelis,signif,1,markers_table.rs: visit_carriers,226,9.78
+5887a06,plecoglossus_altivelis,signif,1,markers_table.rs: filter_map_presence_slice,59,2.55
+5887a06,plecoglossus_altivelis,signif,1,markers_table.rs: any_carrier,58,2.51
+5887a06,plecoglossus_altivelis,signif,1,markers_table.rs: scan_presence,53,2.29
+5887a06,plecoglossus_altivelis,signif,1,markers_table.rs: count_present_slice,40,1.73
+5887a06,plecoglossus_altivelis,signif,1,bitset.rs: clear,26,1.13
+5887a06,plecoglossus_altivelis,signif,1,outside rsx,19,0.82
+5887a06,plecoglossus_altivelis,signif,1,all others,46,1.99
+5887a06,danio_albolineatus,depth,1,commands/depth.rs: record_row,1560,25.85
+5887a06,danio_albolineatus,depth,1,markers_table.rs: for_each_line,1034,17.14
+5887a06,danio_albolineatus,depth,1,markers_table.rs: skip_absent,764,12.66
+5887a06,danio_albolineatus,depth,1,markers_table.rs: find_first_two_tabs,734,12.16
+5887a06,danio_albolineatus,depth,1,markers_table.rs: parse_depth_inline,594,9.84
+5887a06,danio_albolineatus,depth,1,markers_table.rs: for_each_skip_seq,327,5.42
+5887a06,danio_albolineatus,depth,1,commands/depth.rs: run_with_source,275,4.56
+5887a06,danio_albolineatus,depth,1,markers_table.rs: visit_carriers,251,4.16
+5887a06,danio_albolineatus,depth,1,markers_table.rs: scan_depths_and_presence,237,3.93
+5887a06,danio_albolineatus,depth,1,markers_table.rs: par_fold_reduce,147,2.44
+5887a06,danio_albolineatus,depth,1,outside rsx,41,0.68
+5887a06,danio_albolineatus,depth,1,markers_table.rs: line_aligned_chunks,40,0.66
+5887a06,danio_albolineatus,depth,1,all others,30,0.50
+5887a06,danio_albolineatus,distrib,1,markers_table.rs: for_each_line,1155,25.08
+5887a06,danio_albolineatus,distrib,1,markers_table.rs: find_first_two_tabs,804,17.46
+5887a06,danio_albolineatus,distrib,1,markers_table.rs: skip_absent,796,17.29
+5887a06,danio_albolineatus,distrib,1,markers_table.rs: parse_depth_inline,626,13.59
+5887a06,danio_albolineatus,distrib,1,markers_table.rs: visit_carriers,522,11.34
+5887a06,danio_albolineatus,distrib,1,markers_table.rs: for_each_skip_seq,344,7.47
+5887a06,danio_albolineatus,distrib,1,markers_table.rs: scan_presence,162,3.52
+5887a06,danio_albolineatus,distrib,1,commands/distrib.rs: run_with_source,69,1.50
+5887a06,danio_albolineatus,distrib,1,markers_table.rs: line_aligned_chunks,42,0.91
+5887a06,danio_albolineatus,distrib,1,outside rsx,40,0.87
+5887a06,danio_albolineatus,distrib,1,bitset.rs: clear,29,0.63
+5887a06,danio_albolineatus,distrib,1,all others,16,0.35
+5887a06,danio_albolineatus,freq,1,markers_table.rs: for_each_line,965,21.40
+5887a06,danio_albolineatus,freq,1,markers_table.rs: find_first_two_tabs,801,17.76
+5887a06,danio_albolineatus,freq,1,markers_table.rs: skip_absent,797,17.67
+5887a06,danio_albolineatus,freq,1,markers_table.rs: visit_carriers,663,14.70
+5887a06,danio_albolineatus,freq,1,markers_table.rs: parse_depth_inline,656,14.55
+5887a06,danio_albolineatus,freq,1,markers_table.rs: for_each_skip_seq,188,4.17
+5887a06,danio_albolineatus,freq,1,commands/freq.rs: compute_frequency,118,2.62
+5887a06,danio_albolineatus,freq,1,markers_table.rs: par_fold_reduce,101,2.24
+5887a06,danio_albolineatus,freq,1,bitset.rs: clear,89,1.97
+5887a06,danio_albolineatus,freq,1,markers_table.rs: scan_presence,63,1.40
+5887a06,danio_albolineatus,freq,1,markers_table.rs: line_aligned_chunks,39,0.86
+5887a06,danio_albolineatus,freq,1,outside rsx,30,0.67
+5887a06,danio_albolineatus,freq,1,all others,0,0.00
+5887a06,danio_albolineatus,process,1,crate zlib-rs,10748,34.41
+5887a06,danio_albolineatus,process,1,commands/process.rs: build_sharded_maps,4051,12.97
+5887a06,danio_albolineatus,process,1,io/seq_reader.rs: accept_fastq_line,2894,9.27
+5887a06,danio_albolineatus,process,1,commands/process.rs: push_row,2468,7.90
+5887a06,danio_albolineatus,process,1,io/seq_reader.rs: as_slice,2345,7.51
+5887a06,danio_albolineatus,process,1,outside rsx,1416,4.53
+5887a06,danio_albolineatus,process,1,__memmove_avx_unaligned_erms,1312,4.20
+5887a06,danio_albolineatus,process,1,io/seq_reader.rs: pack_into,1162,3.72
+5887a06,danio_albolineatus,process,1,commands/process.rs: push_u16,1118,3.58
+5887a06,danio_albolineatus,process,1,cfree@GLIBC_2.2.5,806,2.58
+5887a06,danio_albolineatus,process,1,io/seq_reader.rs: scan_fastq_4line,682,2.18
+5887a06,danio_albolineatus,process,1,io/seq_reader.rs: pack_2bit_key,485,1.55
+5887a06,danio_albolineatus,process,1,_int_malloc,377,1.21
+5887a06,danio_albolineatus,process,1,commands/process.rs: write_rows,253,0.81
+5887a06,danio_albolineatus,process,1,commands/process.rs: merge_counts_sharded_filtered,252,0.81
+5887a06,danio_albolineatus,process,1,_int_free,174,0.56
+5887a06,danio_albolineatus,process,1,commands/process.rs: run,164,0.53
+5887a06,danio_albolineatus,process,1,io/seq_reader.rs: unpack_2bit_into,156,0.50
+5887a06,danio_albolineatus,process,1,commands/process.rs: push_u64,105,0.34
+5887a06,danio_albolineatus,process,1,io/seq_reader.rs: hash,87,0.28
+5887a06,danio_albolineatus,process,1,__memset_avx2_unaligned_erms,78,0.25
+5887a06,danio_albolineatus,process,1,__libc_calloc,60,0.19
+5887a06,danio_albolineatus,process,1,io/seq_reader.rs: try_count_fastq_4line,17,0.05
+5887a06,danio_albolineatus,process,1,all others,21,0.07
+5887a06,danio_albolineatus,process,16,crate zlib-rs,16836,32.57
+5887a06,danio_albolineatus,process,16,io/seq_reader.rs: accept_fastq_line,5242,10.14
+5887a06,danio_albolineatus,process,16,io/seq_reader.rs: as_slice,4539,8.78
+5887a06,danio_albolineatus,process,16,commands/process.rs: push_row,3984,7.71
+5887a06,danio_albolineatus,process,16,commands/process.rs: build_sharded_maps,3971,7.68
+5887a06,danio_albolineatus,process,16,__memmove_avx_unaligned_erms,3372,6.52
+5887a06,danio_albolineatus,process,16,outside rsx,2955,5.72
+5887a06,danio_albolineatus,process,16,io/seq_reader.rs: pack_into,2458,4.76
+5887a06,danio_albolineatus,process,16,commands/process.rs: push_u16,2021,3.91
+5887a06,danio_albolineatus,process,16,io/seq_reader.rs: scan_fastq_4line,1481,2.87
+5887a06,danio_albolineatus,process,16,cfree@GLIBC_2.2.5,952,1.84
+5887a06,danio_albolineatus,process,16,commands/process.rs: merge_counts_sharded_filtered,753,1.46
+5887a06,danio_albolineatus,process,16,io/seq_reader.rs: unpack_2bit_into,444,0.86
+5887a06,danio_albolineatus,process,16,io/seq_reader.rs: pack_2bit_key,401,0.78
+5887a06,danio_albolineatus,process,16,__memset_avx2_unaligned_erms,333,0.64
+5887a06,danio_albolineatus,process,16,malloc_consolidate,326,0.63
+5887a06,danio_albolineatus,process,16,commands/process.rs: run,298,0.58
+5887a06,danio_albolineatus,process,16,unlink_chunk.isra.2,220,0.43
+5887a06,danio_albolineatus,process,16,_int_free,212,0.41
+5887a06,danio_albolineatus,process,16,commands/process.rs: push_u64,210,0.41
+5887a06,danio_albolineatus,process,16,_int_malloc,202,0.39
+5887a06,danio_albolineatus,process,16,__libc_calloc,169,0.33
+5887a06,danio_albolineatus,process,16,io/seq_reader.rs: hash,163,0.32
+5887a06,danio_albolineatus,process,16,sysmalloc,49,0.09
+5887a06,danio_albolineatus,process,16,io/seq_reader.rs: try_count_fastq_4line,39,0.08
+5887a06,danio_albolineatus,process,16,io/seq_reader.rs: eq,27,0.05
+5887a06,danio_albolineatus,process,16,all others,34,0.07
+5887a06,danio_albolineatus,signif,1,markers_table.rs: for_each_line,1780,26.07
+5887a06,danio_albolineatus,signif,1,markers_table.rs: find_first_two_tabs,1321,19.35
+5887a06,danio_albolineatus,signif,1,markers_table.rs: skip_absent,1294,18.95
+5887a06,danio_albolineatus,signif,1,markers_table.rs: parse_depth_inline,1020,14.94
+5887a06,danio_albolineatus,signif,1,markers_table.rs: visit_carriers,666,9.76
+5887a06,danio_albolineatus,signif,1,markers_table.rs: any_carrier,184,2.70
+5887a06,danio_albolineatus,signif,1,markers_table.rs: count_present_slice,164,2.40
+5887a06,danio_albolineatus,signif,1,markers_table.rs: scan_presence,106,1.55
+5887a06,danio_albolineatus,signif,1,markers_table.rs: filter_map_presence_slice,103,1.51
+5887a06,danio_albolineatus,signif,1,bitset.rs: clear,65,0.95
+5887a06,danio_albolineatus,signif,1,markers_table.rs: line_aligned_chunks,46,0.67
+5887a06,danio_albolineatus,signif,1,all others,78,1.14

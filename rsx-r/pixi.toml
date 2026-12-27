@@ -25,7 +25,7 @@ r-rcmdcheck = "*"
 r-testthat = ">=3.0"
 r-tibble = "*"
 r-readr = "*"
-rust = ">=1.88"
+rust = ">=1.89"
 # Compression libraries needletail links against (also pulled by the linker).
 zlib = "*"
 bzip2 = "*"

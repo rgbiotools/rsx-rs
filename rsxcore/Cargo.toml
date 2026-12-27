@@ -2,7 +2,7 @@
 name = "rsxcore"
 version.workspace = true
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "GPL-3.0-or-later"
 description = "Rust library for RAD-seq sex-determination marker analysis (RADSex-compatible)"
 repository = "https://github.com/rgbiotools/rsx-rs"
@@ -47,14 +47,16 @@ cuda = ["dep:cudarc"]
 [dependencies]
 needletail = { version = "0.6", default-features = false }
 flate2 = "1"
+# Logarithms to bases 2 and 10 and references for the precision tests.
 libm = "0.2"
+# Natural logarithms, other elementary and special functions, sums and Gram kernels.
+rgsafemath-core = "0.13"
 cudarc = { version = "0.18", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12020"] }
 # crossbeam removed -- inline parsing is faster than channel-based
 indexmap = "2"
 memchr = "2"
 ahash = "0.8"
 rayon = { version = "1.10", optional = true }
-memmap2 = "0.9"
 # mpi 0.8.2 uses bindgen 0.72, which exposes OpenMPI 5 status fields.
 mpi = { version = "0.8.2", optional = true }
 lz4_flex = "0.14"
@@ -72,14 +74,15 @@ cbindgen = { version = "0.29", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
-# 1.11 keeps the dev-dependency on the 1.85-compatible line. The crate MSRV
-# is 1.88 because triage uses let-chains.
+# The integration test runs the same table in two pools, including in serial builds.
+rayon = "1.10"
 proptest = "1.11"
 tempfile = "3"
-# the precision suite compares the polynomial against the same erfc the
-# library calls, so it needs the reference directly
-libm = "0.2"
 
 [[bench]]
 name = "bench_stats"
+harness = false
+
+[[bench]]
+name = "bench_parser"
 harness = false

@@ -8,7 +8,7 @@ rsx_depth(
   table_path,
   popmap_path,
   output_file,
-  min_frequency = 0.5,
+  min_frequency = 0.75,
   streaming = FALSE
 )
 }

@@ -17,14 +17,15 @@
 #include <stdlib.h>
 
 
-#define RSX_VERSION "0.5.0"
+#define RSX_VERSION "0.6.0"
 #define RSX_VERSION_MAJOR 0
-#define RSX_VERSION_MINOR 5
+#define RSX_VERSION_MINOR 6
 #define RSX_VERSION_PATCH 0
 
 /**
- * Strict upper bound on the absolute polynomial error, above the Sollya
- * supnorm endpoint `0x1.f48729117040bf06373d6p-55`.
+ * Upper bound on the absolute error of `ln(m)` for `m` in `[1, 2)`. The largest
+ * error found is 0.501 units in the last place, and below `ln(2)` such a unit is at
+ * most `2^-53`.
  */
 #define LN_POLY_ABS_BOUND 6.0e-17
 
@@ -37,7 +38,7 @@
  * Largest positive integer prior accepted by the exact Bayes factor.
  * Every integer in `1..=4096` is an exact `f64`, and RAD-seq Beta priors sit
  * far below this cutoff. Non-integers, including a Jeffreys prior, return
- * [`None`] so the caller keeps the `lgamma` kernel.
+ * [`None`] so the caller keeps the floating-point kernel.
  */
 #define MAX_INTEGER_PRIOR 4096
 
@@ -237,6 +238,7 @@ enum rsx_status_t rsx_depth(const char *table_path,
  * Run the `merge` command.
  *
  * `input_files` is an array of `n_files` null-terminated C strings.
+ * Supply at least one table. Equal sample names share an output column.
  * `buffer_size` of 0 selects the default buffer.
  *
  * # Safety
@@ -289,7 +291,7 @@ uint16_t rsx_popmap_n_individuals(const struct rsx_popmap_t *popmap);
 /**
  * Retrieve a pointer to the last error message for the current thread.
  *
- * The pointer is valid until the next call to any `radsex_*` function
+ * The pointer is valid until the next call to any `rsx_*` function
  * on the same thread.
  *
  * # Safety

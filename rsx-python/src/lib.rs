@@ -45,8 +45,9 @@ use pyo3::prelude::*;
 // Custom exception for better error handling from Python side.
 // Registered in the module below so Python users see pyrsx.PyrsxError.
 pyo3::create_exception!(pyrsx, PyrsxError, PyRuntimeError);
+use rsx_core::defaults;
 use rsx_core::popmap::Popmap;
-use rsx_core::source::MarkerTableSource;
+use rsx_core::source::{MarkerTableSource, text_column};
 use tempfile::NamedTempFile;
 
 /// One posterior prevalence prior as it crosses the Python boundary.
@@ -120,7 +121,7 @@ fn directional_model(
 
 /// Process demultiplexed reads into a marker depth table.
 #[pyfunction]
-#[pyo3(signature = (input_dir, output_file, threads=1, min_depth=1, kmer_dedup=None))]
+#[pyo3(signature = (input_dir, output_file, threads=defaults::THREADS, min_depth=defaults::MIN_DEPTH, kmer_dedup=None), text_signature = "(input_dir, output_file, threads=1, min_depth=1, kmer_dedup=None)")]
 fn process(
     input_dir: &str,
     output_file: &str,
@@ -143,7 +144,7 @@ fn process(
 }
 
 #[pyfunction]
-#[pyo3(signature = (table_path, popmap_path, output_file, min_depth=1, signif_threshold=0.05, group1="", group2="", correction="bonferroni", test="chisq", bayes=false, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0))]
+#[pyo3(signature = (table_path, popmap_path, output_file, min_depth=defaults::MIN_DEPTH, signif_threshold=defaults::SIGNIF_THRESHOLD, group1="", group2="", correction=defaults::CORRECTION.as_str(), test=defaults::TEST_METHOD.as_str(), bayes=false, prior_probability=defaults::bayes::LINKAGE_PRIOR, linked_probability=defaults::bayes::LINKED_PREVALENCE, null_prevalence=defaults::bayes::NULL_PREVALENCE, group1_linked_weight=defaults::bayes::GROUP1_LINKED_WEIGHT, bf_group1_alpha=defaults::bayes::BETA_SHAPE, bf_group1_beta=defaults::bayes::BETA_SHAPE, bf_group2_alpha=defaults::bayes::BETA_SHAPE, bf_group2_beta=defaults::bayes::BETA_SHAPE, bf_null_alpha=defaults::bayes::BETA_SHAPE, bf_null_beta=defaults::bayes::BETA_SHAPE, posterior_linked_family=defaults::bayes::PREVALENCE_FAMILY, posterior_linked_probability=None, posterior_linked_alpha=defaults::bayes::BETA_SHAPE, posterior_linked_beta=defaults::bayes::BETA_SHAPE, posterior_null_family=defaults::bayes::PREVALENCE_FAMILY, posterior_null_probability=None, posterior_null_alpha=defaults::bayes::BETA_SHAPE, posterior_null_beta=defaults::bayes::BETA_SHAPE), text_signature = r#"(table_path, popmap_path, output_file, min_depth=1, signif_threshold=0.05, group1="", group2="", correction="bonferroni", test="chisq", bayes=False, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0)"#)]
 #[allow(clippy::too_many_arguments)]
 fn distrib(
     table_path: &str,
@@ -225,7 +226,7 @@ fn distrib(
 }
 
 #[pyfunction]
-#[pyo3(signature = (table_path, popmap_path, output_file, min_depth=1, signif_threshold=0.05, group1="", group2="", correction="bonferroni", test="chisq", output_fasta=false, bayes=false, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0))]
+#[pyo3(signature = (table_path, popmap_path, output_file, min_depth=defaults::MIN_DEPTH, signif_threshold=defaults::SIGNIF_THRESHOLD, group1="", group2="", correction=defaults::CORRECTION.as_str(), test=defaults::TEST_METHOD.as_str(), output_fasta=false, bayes=false, prior_probability=defaults::bayes::LINKAGE_PRIOR, linked_probability=defaults::bayes::LINKED_PREVALENCE, null_prevalence=defaults::bayes::NULL_PREVALENCE, group1_linked_weight=defaults::bayes::GROUP1_LINKED_WEIGHT, bf_group1_alpha=defaults::bayes::BETA_SHAPE, bf_group1_beta=defaults::bayes::BETA_SHAPE, bf_group2_alpha=defaults::bayes::BETA_SHAPE, bf_group2_beta=defaults::bayes::BETA_SHAPE, bf_null_alpha=defaults::bayes::BETA_SHAPE, bf_null_beta=defaults::bayes::BETA_SHAPE, posterior_linked_family=defaults::bayes::PREVALENCE_FAMILY, posterior_linked_probability=None, posterior_linked_alpha=defaults::bayes::BETA_SHAPE, posterior_linked_beta=defaults::bayes::BETA_SHAPE, posterior_null_family=defaults::bayes::PREVALENCE_FAMILY, posterior_null_probability=None, posterior_null_alpha=defaults::bayes::BETA_SHAPE, posterior_null_beta=defaults::bayes::BETA_SHAPE), text_signature = r#"(table_path, popmap_path, output_file, min_depth=1, signif_threshold=0.05, group1="", group2="", correction="bonferroni", test="chisq", output_fasta=False, bayes=False, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0)"#)]
 #[allow(clippy::too_many_arguments)]
 fn signif(
     table_path: &str,
@@ -313,7 +314,7 @@ fn signif(
 }
 
 #[pyfunction]
-#[pyo3(signature = (table_path, popmap_path, output_file, min_depth=1, signif_threshold=0.05, posterior_threshold=0.9, bayes_factor_threshold=10.0, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, group1="", group2="", posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0))]
+#[pyo3(signature = (table_path, popmap_path, output_file, min_depth=defaults::MIN_DEPTH, signif_threshold=defaults::SIGNIF_THRESHOLD, posterior_threshold=defaults::POSTERIOR_THRESHOLD, bayes_factor_threshold=defaults::triage::BAYES_FACTOR_THRESHOLD, prior_probability=defaults::bayes::LINKAGE_PRIOR, linked_probability=defaults::bayes::LINKED_PREVALENCE, null_prevalence=defaults::bayes::NULL_PREVALENCE, group1_linked_weight=defaults::bayes::GROUP1_LINKED_WEIGHT, bf_group1_alpha=defaults::bayes::BETA_SHAPE, bf_group1_beta=defaults::bayes::BETA_SHAPE, bf_group2_alpha=defaults::bayes::BETA_SHAPE, bf_group2_beta=defaults::bayes::BETA_SHAPE, bf_null_alpha=defaults::bayes::BETA_SHAPE, bf_null_beta=defaults::bayes::BETA_SHAPE, group1="", group2="", posterior_linked_family=defaults::bayes::PREVALENCE_FAMILY, posterior_linked_probability=None, posterior_linked_alpha=defaults::bayes::BETA_SHAPE, posterior_linked_beta=defaults::bayes::BETA_SHAPE, posterior_null_family=defaults::bayes::PREVALENCE_FAMILY, posterior_null_probability=None, posterior_null_alpha=defaults::bayes::BETA_SHAPE, posterior_null_beta=defaults::bayes::BETA_SHAPE), text_signature = r#"(table_path, popmap_path, output_file, min_depth=1, signif_threshold=0.05, posterior_threshold=0.9, bayes_factor_threshold=10.0, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, group1="", group2="", posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0)"#)]
 #[allow(clippy::too_many_arguments)]
 fn triage(
     table_path: &str,
@@ -390,7 +391,7 @@ fn triage(
 }
 
 #[pyfunction]
-#[pyo3(signature = (table_path, output_file, min_depth=1))]
+#[pyo3(signature = (table_path, output_file, min_depth=defaults::MIN_DEPTH), text_signature = "(table_path, output_file, min_depth=1)")]
 fn freq(table_path: &str, output_file: &str, min_depth: u16) -> PyResult<()> {
     rsx_core::commands::freq::run(&rsx_core::commands::freq::FreqParams {
         markers_table_path: table_path.to_string(),
@@ -401,7 +402,7 @@ fn freq(table_path: &str, output_file: &str, min_depth: u16) -> PyResult<()> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (table_path, popmap_path, output_file, min_frequency=0.75, streaming=None, streaming_threshold_bytes=2_000_000_000))]
+#[pyo3(signature = (table_path, popmap_path, output_file, min_frequency=defaults::depth::MIN_FREQUENCY, streaming=None, streaming_threshold_bytes=defaults::depth::STREAMING_THRESHOLD_BYTES), text_signature = "(table_path, popmap_path, output_file, min_frequency=0.75, streaming=None, streaming_threshold_bytes=2000000000)")]
 fn depth(
     table_path: &str,
     popmap_path: &str,
@@ -422,7 +423,7 @@ fn depth(
 }
 
 #[pyfunction]
-#[pyo3(signature = (input_files, output_file, buffer_size=2000000, output_parquet=false))]
+#[pyo3(signature = (input_files, output_file, buffer_size=defaults::merge::BUFFER_SIZE, output_parquet=false), text_signature = "(input_files, output_file, buffer_size=2000000, output_parquet=False)")]
 fn merge(
     input_files: Vec<String>,
     output_file: &str,
@@ -443,7 +444,7 @@ fn merge(
 }
 
 #[pyfunction]
-#[pyo3(signature = (table_path, output_dir, min_depth=1, n_components=None))]
+#[pyo3(signature = (table_path, output_dir, min_depth=defaults::MIN_DEPTH, n_components=None), text_signature = "(table_path, output_dir, min_depth=1, n_components=None)")]
 fn pca(
     table_path: &str,
     output_dir: &str,
@@ -468,10 +469,16 @@ fn pca(
 // Arrow IPC bridge helpers
 // --------------------------------------------------------------------------- //
 
-/// Decode an Arrow IPC popmap payload into a real `Popmap`. The popmap is
+/// A name that is not blank.
+fn present(name: Option<&str>) -> Option<&str> {
+    name.filter(|name| !name.trim().is_empty())
+}
+
+/// Decode an Arrow IPC popmap payload into a real `Popmap`. An individual or a group without a
+/// name is an error, which gives the column and the row. The popmap is
 /// tiny (one row per individual), so we still flow it through a hidden TSV
 /// because `Popmap::from_file` is the only constructor exposed by the core.
-fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<(Popmap, NamedTempFile)> {
+fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<Popmap> {
     use std::io::Write;
 
     if ipc_bytes.is_empty() {
@@ -497,48 +504,52 @@ fn popmap_from_ipc(ipc_bytes: &[u8]) -> PyResult<(Popmap, NamedTempFile)> {
         .map_err(|e| PyrsxError::new_err(format!("create popmap tsv: {e}")))?;
     let mut w = std::io::BufWriter::new(file);
 
+    let mut first_row = 0;
     for batch in reader {
         let batch = batch.map_err(|e| PyrsxError::new_err(format!("popmap batch: {e}")))?;
-        let ind = batch.column(0);
-        let grp = batch.column(1);
-        for row in 0..batch.num_rows() {
-            let i = scalar_to_string(ind.as_ref(), row);
-            let g = scalar_to_string(grp.as_ref(), row);
-            writeln!(w, "{i}\t{g}")
+        let text = |index: usize| {
+            text_column(schema.field(index).name(), batch.column(index), first_row)
+                .map_err(|e| PyrsxError::new_err(format!("popmap: {e}")))
+        };
+        for (row, names) in text(0)?.iter().zip(text(1)?.iter()).enumerate() {
+            let missing = |index: usize, what: &str| {
+                PyrsxError::new_err(format!(
+                    "popmap: column \"{}\", row {} (the first is 0): {what}",
+                    schema.field(index).name(),
+                    first_row + row
+                ))
+            };
+            let individual = present(names.0)
+                .ok_or_else(|| missing(0, "the name of the individual is missing"))?;
+            let group = present(names.1).ok_or_else(|| {
+                let what = "drop the rows without a group, or give these individuals a group name";
+                missing(
+                    1,
+                    &format!("the group of \"{individual}\" is missing; {what}"),
+                )
+            })?;
+            writeln!(w, "{individual}\t{group}")
                 .map_err(|e| PyrsxError::new_err(format!("write popmap row: {e}")))?;
         }
+        first_row += batch.num_rows();
     }
     w.flush()
         .map_err(|e| PyrsxError::new_err(format!("flush popmap tsv: {e}")))?;
     drop(w);
 
-    let popmap = Popmap::from_file(tmp.path())
-        .map_err(|e| PyrsxError::new_err(format!("read popmap: {e}")))?;
-    Ok((popmap, tmp))
+    Popmap::from_file(tmp.path()).map_err(|e| PyrsxError::new_err(format!("read popmap: {e}")))
 }
 
-/// A cell of a string or integer column as text. Nulls and other types give an empty string.
-fn scalar_to_string(array: &dyn arrow::array::Array, row: usize) -> String {
-    use arrow::array::AsArray;
-    use arrow::datatypes::{Int32Type, Int64Type, UInt32Type, UInt64Type};
-
-    if array.is_null(row) {
-        String::new()
-    } else if let Some(values) = array.as_string_opt::<i32>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_string_opt::<i64>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_primitive_opt::<Int32Type>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_primitive_opt::<Int64Type>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_primitive_opt::<UInt32Type>() {
-        values.value(row).to_string()
-    } else if let Some(values) = array.as_primitive_opt::<UInt64Type>() {
-        values.value(row).to_string()
-    } else {
-        String::new()
-    }
+/// The marker table of an Arrow IPC payload. Other Python threads run while it is read.
+fn markers_from_ipc(
+    py: Python<'_>,
+    ipc_bytes: &[u8],
+    popmap: Option<&Popmap>,
+    min_depth: u16,
+    overhead: f64,
+) -> PyResult<MarkerTableSource> {
+    py.detach(|| MarkerTableSource::from_arrow_ipc(ipc_bytes, popmap, min_depth, overhead))
+        .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))
 }
 
 /// Read an output TSV produced by a low-level rsx command and return it
@@ -655,7 +666,7 @@ fn ipc_bytes_to_pyarrow_table(py: Python<'_>, bytes: &[u8]) -> PyResult<Py<PyAny
 // --------------------------------------------------------------------------- //
 
 #[pyfunction]
-#[pyo3(signature = (table_path, popmap_path, min_depth=1, posterior_threshold=0.9, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, group1="", group2="", signif_threshold=0.05, bayes_factor_threshold=10.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0))]
+#[pyo3(signature = (table_path, popmap_path, min_depth=defaults::MIN_DEPTH, posterior_threshold=defaults::POSTERIOR_THRESHOLD, prior_probability=defaults::bayes::LINKAGE_PRIOR, linked_probability=defaults::bayes::LINKED_PREVALENCE, null_prevalence=defaults::bayes::NULL_PREVALENCE, group1_linked_weight=defaults::bayes::GROUP1_LINKED_WEIGHT, bf_group1_alpha=defaults::bayes::BETA_SHAPE, bf_group1_beta=defaults::bayes::BETA_SHAPE, bf_group2_alpha=defaults::bayes::BETA_SHAPE, bf_group2_beta=defaults::bayes::BETA_SHAPE, bf_null_alpha=defaults::bayes::BETA_SHAPE, bf_null_beta=defaults::bayes::BETA_SHAPE, group1="", group2="", signif_threshold=defaults::SIGNIF_THRESHOLD, bayes_factor_threshold=defaults::triage::BAYES_FACTOR_THRESHOLD, posterior_linked_family=defaults::bayes::PREVALENCE_FAMILY, posterior_linked_probability=None, posterior_linked_alpha=defaults::bayes::BETA_SHAPE, posterior_linked_beta=defaults::bayes::BETA_SHAPE, posterior_null_family=defaults::bayes::PREVALENCE_FAMILY, posterior_null_probability=None, posterior_null_alpha=defaults::bayes::BETA_SHAPE, posterior_null_beta=defaults::bayes::BETA_SHAPE), text_signature = r#"(table_path, popmap_path, min_depth=1, posterior_threshold=0.9, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, group1="", group2="", signif_threshold=0.05, bayes_factor_threshold=10.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0)"#)]
 #[allow(clippy::too_many_arguments)]
 fn triage_to_arrow(
     py: Python<'_>,
@@ -734,7 +745,7 @@ fn triage_to_arrow(
 }
 
 #[pyfunction]
-#[pyo3(signature = (table_path, min_depth=1, n_components=None))]
+#[pyo3(signature = (table_path, min_depth=defaults::MIN_DEPTH, n_components=None), text_signature = "(table_path, min_depth=1, n_components=None)")]
 fn pca_to_arrow(
     py: Python<'_>,
     table_path: &str,
@@ -788,7 +799,7 @@ mod cmd_overhead {
 }
 
 #[pyfunction]
-#[pyo3(signature = (markers_ipc, popmap_ipc, min_depth=1, posterior_threshold=0.9, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, group1="", group2="", signif_threshold=0.05, bayes_factor_threshold=10.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0))]
+#[pyo3(signature = (markers_ipc, popmap_ipc, min_depth=defaults::MIN_DEPTH, posterior_threshold=defaults::POSTERIOR_THRESHOLD, prior_probability=defaults::bayes::LINKAGE_PRIOR, linked_probability=defaults::bayes::LINKED_PREVALENCE, null_prevalence=defaults::bayes::NULL_PREVALENCE, group1_linked_weight=defaults::bayes::GROUP1_LINKED_WEIGHT, bf_group1_alpha=defaults::bayes::BETA_SHAPE, bf_group1_beta=defaults::bayes::BETA_SHAPE, bf_group2_alpha=defaults::bayes::BETA_SHAPE, bf_group2_beta=defaults::bayes::BETA_SHAPE, bf_null_alpha=defaults::bayes::BETA_SHAPE, bf_null_beta=defaults::bayes::BETA_SHAPE, group1="", group2="", signif_threshold=defaults::SIGNIF_THRESHOLD, bayes_factor_threshold=defaults::triage::BAYES_FACTOR_THRESHOLD, posterior_linked_family=defaults::bayes::PREVALENCE_FAMILY, posterior_linked_probability=None, posterior_linked_alpha=defaults::bayes::BETA_SHAPE, posterior_linked_beta=defaults::bayes::BETA_SHAPE, posterior_null_family=defaults::bayes::PREVALENCE_FAMILY, posterior_null_probability=None, posterior_null_alpha=defaults::bayes::BETA_SHAPE, posterior_null_beta=defaults::bayes::BETA_SHAPE), text_signature = r#"(markers_ipc, popmap_ipc, min_depth=1, posterior_threshold=0.9, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, group1="", group2="", signif_threshold=0.05, bayes_factor_threshold=10.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0)"#)]
 #[allow(clippy::too_many_arguments)]
 fn triage_to_arrow_from_arrow(
     py: Python<'_>,
@@ -819,14 +830,14 @@ fn triage_to_arrow_from_arrow(
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
 ) -> PyResult<Py<PyAny>> {
-    let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
-    let source = MarkerTableSource::from_arrow_ipc(
+    let popmap = py.detach(|| popmap_from_ipc(popmap_ipc))?;
+    let source = markers_from_ipc(
+        py,
         markers_ipc,
         Some(&popmap),
         min_depth,
         cmd_overhead::TRIAGE,
-    )
-    .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    )?;
 
     let params = rsx_core::commands::triage::TriageParams {
         markers_table_path: String::new(),
@@ -871,21 +882,22 @@ fn triage_to_arrow_from_arrow(
         backend: rsx_core::compute_backend::PValueBackend::Cpu,
     };
 
-    let batches = rsx_core::commands::triage::run_to_arrow_with_source(&source, &popmap, &params)
-        .map_err(|e| PyrsxError::new_err(e.to_string()))?;
+    let batches = py.detach(|| {
+        rsx_core::commands::triage::run_to_arrow_with_source(&source, &popmap, &params)
+            .map_err(|e| PyrsxError::new_err(e.to_string()))
+    })?;
     batches_to_pyarrow_table(py, &batches)
 }
 
 #[pyfunction]
-#[pyo3(signature = (markers_ipc, min_depth=1, n_components=None))]
+#[pyo3(signature = (markers_ipc, min_depth=defaults::MIN_DEPTH, n_components=None), text_signature = "(markers_ipc, min_depth=1, n_components=None)")]
 fn pca_to_arrow_from_arrow(
     py: Python<'_>,
     markers_ipc: &[u8],
     min_depth: u16,
     n_components: Option<usize>,
 ) -> PyResult<Py<PyAny>> {
-    let source = MarkerTableSource::from_arrow_ipc(markers_ipc, None, min_depth, cmd_overhead::PCA)
-        .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    let source = markers_from_ipc(py, markers_ipc, None, min_depth, cmd_overhead::PCA)?;
 
     let params = rsx_core::commands::pca::PcaParams {
         markers_table_path: String::new(),
@@ -894,8 +906,10 @@ fn pca_to_arrow_from_arrow(
         n_components,
         backend: rsx_core::compute_backend::PValueBackend::Cpu,
     };
-    let res = rsx_core::commands::pca::run_to_arrow_with_source(&source, &params)
-        .map_err(|e| PyrsxError::new_err(e.to_string()))?;
+    let res = py.detach(|| {
+        rsx_core::commands::pca::run_to_arrow_with_source(&source, &params)
+            .map_err(|e| PyrsxError::new_err(e.to_string()))
+    })?;
 
     let eigenvalues = batches_to_pyarrow_table(py, &[res.eigenvalues])?;
     let loadings = batches_to_pyarrow_table(py, &[res.loadings])?;
@@ -921,11 +935,9 @@ fn pca_to_arrow_from_arrow(
 /// `_read_core_tsv` and adapters for the symmetric path used by
 /// path-backed `MarkerTable`).
 #[pyfunction]
-#[pyo3(signature = (markers_ipc, min_depth=1))]
+#[pyo3(signature = (markers_ipc, min_depth=defaults::MIN_DEPTH), text_signature = "(markers_ipc, min_depth=1)")]
 fn freq_from_arrow(py: Python<'_>, markers_ipc: &[u8], min_depth: u16) -> PyResult<Py<PyAny>> {
-    let source =
-        MarkerTableSource::from_arrow_ipc(markers_ipc, None, min_depth, cmd_overhead::FREQ)
-            .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    let source = markers_from_ipc(py, markers_ipc, None, min_depth, cmd_overhead::FREQ)?;
 
     let out =
         NamedTempFile::new().map_err(|e| PyrsxError::new_err(format!("freq output temp: {e}")))?;
@@ -951,20 +963,18 @@ fn freq_from_arrow(py: Python<'_>, markers_ipc: &[u8], min_depth: u16) -> PyResu
 /// See `freq_from_arrow` for the general pattern and narwhals
 /// backend-agnostic consumption story.
 #[pyfunction]
-#[pyo3(signature = (markers_ipc, popmap_ipc, min_frequency=0.75))]
+#[pyo3(signature = (markers_ipc, popmap_ipc, min_frequency=defaults::depth::MIN_FREQUENCY), text_signature = "(markers_ipc, popmap_ipc, min_frequency=0.75)")]
 fn depth_from_arrow(
     py: Python<'_>,
     markers_ipc: &[u8],
     popmap_ipc: &[u8],
     min_frequency: f32,
 ) -> PyResult<Py<PyAny>> {
-    let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
+    let popmap = py.detach(|| popmap_from_ipc(popmap_ipc))?;
     // depth reads `individual_depths`; min_depth=1 matches the file-based
     // behaviour where the parser stores raw depths and the command does
     // its own thresholding via `min_frequency`.
-    let source =
-        MarkerTableSource::from_arrow_ipc(markers_ipc, Some(&popmap), 1, cmd_overhead::DEPTH)
-            .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    let source = markers_from_ipc(py, markers_ipc, Some(&popmap), 1, cmd_overhead::DEPTH)?;
 
     let out =
         NamedTempFile::new().map_err(|e| PyrsxError::new_err(format!("depth output temp: {e}")))?;
@@ -989,7 +999,7 @@ fn depth_from_arrow(
 }
 
 #[pyfunction]
-#[pyo3(signature = (markers_ipc, popmap_ipc, min_depth=1, signif_threshold=0.05, group1="", group2="", correction="bonferroni", test="chisq", bayes=false, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0))]
+#[pyo3(signature = (markers_ipc, popmap_ipc, min_depth=defaults::MIN_DEPTH, signif_threshold=defaults::SIGNIF_THRESHOLD, group1="", group2="", correction=defaults::CORRECTION.as_str(), test=defaults::TEST_METHOD.as_str(), bayes=false, prior_probability=defaults::bayes::LINKAGE_PRIOR, linked_probability=defaults::bayes::LINKED_PREVALENCE, null_prevalence=defaults::bayes::NULL_PREVALENCE, group1_linked_weight=defaults::bayes::GROUP1_LINKED_WEIGHT, bf_group1_alpha=defaults::bayes::BETA_SHAPE, bf_group1_beta=defaults::bayes::BETA_SHAPE, bf_group2_alpha=defaults::bayes::BETA_SHAPE, bf_group2_beta=defaults::bayes::BETA_SHAPE, bf_null_alpha=defaults::bayes::BETA_SHAPE, bf_null_beta=defaults::bayes::BETA_SHAPE, posterior_linked_family=defaults::bayes::PREVALENCE_FAMILY, posterior_linked_probability=None, posterior_linked_alpha=defaults::bayes::BETA_SHAPE, posterior_linked_beta=defaults::bayes::BETA_SHAPE, posterior_null_family=defaults::bayes::PREVALENCE_FAMILY, posterior_null_probability=None, posterior_null_alpha=defaults::bayes::BETA_SHAPE, posterior_null_beta=defaults::bayes::BETA_SHAPE), text_signature = r#"(markers_ipc, popmap_ipc, min_depth=1, signif_threshold=0.05, group1="", group2="", correction="bonferroni", test="chisq", bayes=False, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0)"#)]
 #[allow(clippy::too_many_arguments)]
 fn distrib_from_arrow(
     py: Python<'_>,
@@ -1021,14 +1031,14 @@ fn distrib_from_arrow(
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
 ) -> PyResult<Py<PyAny>> {
-    let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
-    let source = MarkerTableSource::from_arrow_ipc(
+    let popmap = py.detach(|| popmap_from_ipc(popmap_ipc))?;
+    let source = markers_from_ipc(
+        py,
         markers_ipc,
         Some(&popmap),
         min_depth,
         cmd_overhead::DISTRIB,
-    )
-    .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    )?;
 
     let out = NamedTempFile::new()
         .map_err(|e| PyrsxError::new_err(format!("distrib output temp: {e}")))?;
@@ -1089,7 +1099,7 @@ fn distrib_from_arrow(
 }
 
 #[pyfunction]
-#[pyo3(signature = (markers_ipc, popmap_ipc, min_depth=1, signif_threshold=0.05, group1="", group2="", correction="bonferroni", test="chisq", output_fasta=false, bayes=false, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0))]
+#[pyo3(signature = (markers_ipc, popmap_ipc, min_depth=defaults::MIN_DEPTH, signif_threshold=defaults::SIGNIF_THRESHOLD, group1="", group2="", correction=defaults::CORRECTION.as_str(), test=defaults::TEST_METHOD.as_str(), output_fasta=false, bayes=false, prior_probability=defaults::bayes::LINKAGE_PRIOR, linked_probability=defaults::bayes::LINKED_PREVALENCE, null_prevalence=defaults::bayes::NULL_PREVALENCE, group1_linked_weight=defaults::bayes::GROUP1_LINKED_WEIGHT, bf_group1_alpha=defaults::bayes::BETA_SHAPE, bf_group1_beta=defaults::bayes::BETA_SHAPE, bf_group2_alpha=defaults::bayes::BETA_SHAPE, bf_group2_beta=defaults::bayes::BETA_SHAPE, bf_null_alpha=defaults::bayes::BETA_SHAPE, bf_null_beta=defaults::bayes::BETA_SHAPE, posterior_linked_family=defaults::bayes::PREVALENCE_FAMILY, posterior_linked_probability=None, posterior_linked_alpha=defaults::bayes::BETA_SHAPE, posterior_linked_beta=defaults::bayes::BETA_SHAPE, posterior_null_family=defaults::bayes::PREVALENCE_FAMILY, posterior_null_probability=None, posterior_null_alpha=defaults::bayes::BETA_SHAPE, posterior_null_beta=defaults::bayes::BETA_SHAPE), text_signature = r#"(markers_ipc, popmap_ipc, min_depth=1, signif_threshold=0.05, group1="", group2="", correction="bonferroni", test="chisq", output_fasta=False, bayes=False, prior_probability=0.01, linked_probability=0.9, null_prevalence=0.5, group1_linked_weight=0.5, bf_group1_alpha=1.0, bf_group1_beta=1.0, bf_group2_alpha=1.0, bf_group2_beta=1.0, bf_null_alpha=1.0, bf_null_beta=1.0, posterior_linked_family="fixed", posterior_linked_probability=None, posterior_linked_alpha=1.0, posterior_linked_beta=1.0, posterior_null_family="fixed", posterior_null_probability=None, posterior_null_alpha=1.0, posterior_null_beta=1.0)"#)]
 #[allow(clippy::too_many_arguments)]
 fn signif_from_arrow(
     py: Python<'_>,
@@ -1122,14 +1132,19 @@ fn signif_from_arrow(
     posterior_null_alpha: f64,
     posterior_null_beta: f64,
 ) -> PyResult<Py<PyAny>> {
-    let (popmap, _popmap_tmp) = popmap_from_ipc(popmap_ipc)?;
-    let source = MarkerTableSource::from_arrow_ipc(
+    if output_fasta {
+        return Err(PyrsxError::new_err(
+            "Use pyrsx.signif with an output file to write FASTA",
+        ));
+    }
+    let popmap = py.detach(|| popmap_from_ipc(popmap_ipc))?;
+    let source = markers_from_ipc(
+        py,
         markers_ipc,
         Some(&popmap),
         min_depth,
         cmd_overhead::SIGNIF,
-    )
-    .map_err(|e| PyrsxError::new_err(format!("MarkerTableSource: {e}")))?;
+    )?;
 
     let out = NamedTempFile::new()
         .map_err(|e| PyrsxError::new_err(format!("signif output temp: {e}")))?;

@@ -19,9 +19,8 @@ fn bench_p_association(c: &mut Criterion) {
     });
 }
 
-/// The panelled table exists for callers without a usable platform erfc. Whether
-/// it also pays for itself against libm is a measurement, not an assumption, so
-/// both run over the same spread of chi-squared statistics a marker scan sees.
+/// `erfc_panelled` has the same bits on every platform. What that costs against
+/// `libm` is measured over the spread of chi-squared statistics a marker scan sees.
 fn bench_erfc_evaluators(c: &mut Criterion) {
     let statistics: Vec<f64> = (0..1024).map(|i| 72.0 * (i as f64) / 1023.0).collect();
 
@@ -126,7 +125,7 @@ fn bench_exact_association(c: &mut Criterion) {
     use rsx_core::ozaki_exact;
     use rsx_core::stats::{self, BayesFactorModel};
     let model = BayesFactorModel::uniform_v1();
-    c.bench_function("fisher_lgamma_20", |b| {
+    c.bench_function("fisher_f64_20", |b| {
         b.iter(|| stats::fisher_exact(black_box(8), black_box(2), black_box(20), black_box(20)))
     });
     c.bench_function("fisher_integer_20", |b| {
@@ -139,7 +138,7 @@ fn bench_exact_association(c: &mut Criterion) {
             )
         })
     });
-    c.bench_function("bayes_lgamma_20", |b| {
+    c.bench_function("bayes_f64_20", |b| {
         b.iter(|| stats::bayes_factor_2x2(black_box(8), black_box(2), black_box(20), black_box(20)))
     });
     c.bench_function("bayes_integer_20", |b| {

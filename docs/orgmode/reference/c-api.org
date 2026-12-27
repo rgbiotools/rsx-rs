@@ -23,8 +23,8 @@ cargo build --manifest-path rsxcore/Cargo.toml --features gen-header
 # Produces rsxcore/include/rsx.h
 #+end_src
 
-The header is a build artifact (gitignored) and must be regenerated after
-changes to the C API surface in ~rsxcore/src/c_api/~.
+The repository includes =rsxcore/include/rsx.h=. Regenerate the header
+when you change the C interface and commit both changes together.
 
 * API Reference
 

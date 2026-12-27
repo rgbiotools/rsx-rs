@@ -3,6 +3,8 @@
 
 //! `pca` command: streaming PCA of the depth matrix.
 
+use crate::compute_backend::GramTotals;
+use crate::eft::{Sum2, sum_of};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::source::MarkerStream;
 use std::io::Write;
@@ -57,8 +59,9 @@ fn compute_pca(
 /// Core streaming PCA against any `MarkerStream`.
 ///
 /// Builds the centered Gram as a **streaming contraction** \(G = X_c^\mathrm{T} X_c\):
-/// one pass accumulates uncentered \(X^\mathrm{T} X\) (upper triangle) and column
-/// means, then applies \(G \leftarrow X^\mathrm{T} X - m\mu\mu^\mathrm{T}\).
+/// one pass accumulates uncentered \(X^\mathrm{T} X\) (upper triangle) and the
+/// column sums \(s\) of the \(m\) markers, then applies
+/// \(G \leftarrow X^\mathrm{T} X - s s^\mathrm{T} / m\).
 pub(crate) fn compute_pca_with_source<S: MarkerStream>(
     source: &S,
     n_components: Option<usize>,
@@ -73,7 +76,7 @@ pub(crate) fn compute_pca_with_source<S: MarkerStream>(
         n
     );
 
-    let (mut gram, mut mean, n_markers) = accumulate_gram_streaming(source, n, backend)?;
+    let (mut gram, sums, n_markers) = accumulate_gram_streaming(source, n, backend)?;
 
     if n_markers == 0 {
         return Err("No markers found".into());
@@ -81,19 +84,17 @@ pub(crate) fn compute_pca_with_source<S: MarkerStream>(
 
     log::info!("PCA: {} markers streamed, centering Gram matrix", n_markers);
 
+    // The products of depths and the column sums are whole numbers, and the
+    // difference of the two products is formed without loss before it is rounded.
+    let markers = n_markers as f64;
     for i in 0..n {
-        for j in 0..i {
-            gram[i * n + j] = gram[j * n + i];
-        }
-    }
-
-    let nm = n_markers as f64;
-    for m in &mut mean {
-        *m /= nm;
-    }
-    for i in 0..n {
-        for j in 0..n {
-            gram[i * n + j] -= nm * mean[i] * mean[j];
+        for j in i..n {
+            let mut centered = Sum2::new();
+            centered.add_prod(markers, gram[i * n + j]);
+            centered.add_prod(-sums[i], sums[j]);
+            let value = centered.value() / markers;
+            gram[i * n + j] = value;
+            gram[j * n + i] = value;
         }
     }
 
@@ -104,7 +105,7 @@ pub(crate) fn compute_pca_with_source<S: MarkerStream>(
     indices.sort_by(|&a, &b| eigenvalues[b].total_cmp(&eigenvalues[a]));
 
     let r = n_components.unwrap_or(n).min(n);
-    let total_var: f64 = eigenvalues.iter().filter(|&&v| v > 0.0).sum();
+    let total_var = sum_of(eigenvalues.iter().copied().filter(|&v| v > 0.0));
 
     let header_cols = &source.header().columns;
     let individual_names: Vec<String> = (0..n)
@@ -130,13 +131,14 @@ pub(crate) fn compute_pca_with_source<S: MarkerStream>(
 }
 
 /// Streaming contraction pass: uncentered Gram upper triangle + column sums.
-type GramStreamingAcc = (Vec<f64>, Vec<f64>, u64);
-
-fn accumulate_gram_streaming<S: MarkerStream>(
+///
+/// This is the pass over the markers that [`run`] makes for `n` individuals. On the CPU it
+/// adds integers, skips the zeros of sparse rows and shares the markers among the threads.
+pub fn accumulate_gram_streaming<S: MarkerStream>(
     source: &S,
     n: usize,
     backend: crate::compute_backend::PValueBackend,
-) -> Result<GramStreamingAcc, Box<dyn std::error::Error>> {
+) -> Result<GramTotals, Box<dyn std::error::Error>> {
     if backend == crate::compute_backend::PValueBackend::Cpu
         && let Some(exact) = accumulate_gram_cpu_exact(source, n)?
     {
@@ -164,7 +166,7 @@ fn accumulate_gram_streaming<S: MarkerStream>(
 fn accumulate_gram_cpu_exact<S: MarkerStream>(
     source: &S,
     n: usize,
-) -> Result<Option<GramStreamingAcc>, Box<dyn std::error::Error>> {
+) -> Result<Option<GramTotals>, Box<dyn std::error::Error>> {
     let acc = ExactGram::zeros(n);
     #[cfg(feature = "parallel")]
     let mut acc = source.par_fold_reduce(acc, ExactGram::fold, ExactGram::reduce)?;
@@ -409,7 +411,7 @@ fn write_pca_outputs(c: &ComputedPca, output_dir: &str) -> Result<(), Box<dyn st
     let eigenval_path = Path::new(output_dir).join("eigenvalues.tsv");
     let mut f = std::fs::File::create(&eigenval_path)?;
     writeln!(f, "component\teigenvalue\tvariance_fraction\tcumulative")?;
-    let mut cumulative = 0.0;
+    let mut cumulative = Sum2::new();
     for (k, &idx) in c.sorted_indices.iter().take(c.n_components).enumerate() {
         let ev = c.eigenvalues[idx].max(0.0);
         let frac = if c.total_variance > 0.0 {
@@ -417,8 +419,15 @@ fn write_pca_outputs(c: &ComputedPca, output_dir: &str) -> Result<(), Box<dyn st
         } else {
             0.0
         };
-        cumulative += frac;
-        writeln!(f, "PC{}\t{:.6}\t{:.6}\t{:.6}", k + 1, ev, frac, cumulative)?;
+        cumulative.add(frac);
+        writeln!(
+            f,
+            "PC{}\t{:.6}\t{:.6}\t{:.6}",
+            k + 1,
+            ev,
+            frac,
+            cumulative.value()
+        )?;
     }
 
     // Sample-space principal axes (right singular vectors of the marker×ind
@@ -467,7 +476,7 @@ fn write_pca_outputs(c: &ComputedPca, output_dir: &str) -> Result<(), Box<dyn st
     writeln!(f, "Significant PCs (broken-stick): {}", significant_pcs)?;
     writeln!(f)?;
     writeln!(f, "Top components:")?;
-    cumulative = 0.0;
+    cumulative = Sum2::new();
     for (k, &idx) in c
         .sorted_indices
         .iter()
@@ -480,14 +489,14 @@ fn write_pca_outputs(c: &ComputedPca, output_dir: &str) -> Result<(), Box<dyn st
         } else {
             0.0
         };
-        cumulative += frac;
+        cumulative.add(frac);
         let bs = broken_stick.get(k).copied().unwrap_or(0.0);
         writeln!(
             f,
             "  PC{}: {:.4} variance ({:.1}% cumulative, broken-stick null {:.4})",
             k + 1,
             frac,
-            cumulative * 100.0,
+            cumulative.value() * 100.0,
             bs
         )?;
     }
@@ -678,7 +687,7 @@ fn pca_to_arrow_batches(c: ComputedPca) -> Result<PcaArrowResult, Box<dyn std::e
     let mut frac_b = Float64Builder::with_capacity(n_rows);
     let mut cum_b = Float64Builder::with_capacity(n_rows);
 
-    let mut cumulative = 0.0;
+    let mut cumulative = Sum2::new();
     for (k, &idx) in c.sorted_indices.iter().take(c.n_components).enumerate() {
         let ev = c.eigenvalues[idx].max(0.0);
         let frac = if c.total_variance > 0.0 {
@@ -686,12 +695,12 @@ fn pca_to_arrow_batches(c: ComputedPca) -> Result<PcaArrowResult, Box<dyn std::e
         } else {
             0.0
         };
-        cumulative += frac;
+        cumulative.add(frac);
 
         comp_b.append_value(format!("PC{}", k + 1));
         ev_b.append_value(ev);
         frac_b.append_value(frac);
-        cum_b.append_value(cumulative);
+        cum_b.append_value(cumulative.value());
     }
 
     let eigen_batch = RecordBatch::try_new(

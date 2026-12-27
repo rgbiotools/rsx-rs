@@ -471,6 +471,7 @@ fn test_map_command() {
         correction: rsx_core::test_method::CorrectionMethod::Bonferroni,
         test_method: rsx_core::test_method::TestMethod::ChiSquared,
         output_bayes: false,
+        output_differences: false,
         group1: String::new(),
         group2: String::new(),
     })

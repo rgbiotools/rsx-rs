@@ -4,6 +4,298 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+### Added
+- The power guide gives the exact last test count at which a marker can
+  pass Bonferroni correction. The 57,600 individual results and 5,144
+  comparisons of carrier counts are available in `benchmarks/results`.
+- The library-depth comparison includes a frog cross, wild samples and
+  restricted label permutations. The nine fish screens report both
+  selected markers and fitted markers, including runs with no hits.
+- For an XY or ZW call, or its equivalent under other group names,
+  `sexcheck` checks the same individuals at one, two, five and ten reads.
+  `opposite_depths` lists any cutoffs that support the opposite group.
+  Both `sexcheck` and `classify --sexcheck` warn about such a reversal.
+- `signif`, `distrib` and `triage` tell when a study could not have found anything. The new
+  field `smallest_p` at the end of the `#source` line is the p-value of a perfect marker, in every
+  individual of one group and in none of the other. When it does not pass the corrected limit,
+  a warning says how many markers were tested, which p-value a perfect marker reaches, and how
+  many individuals of each group it needs. With 11 and 9 individuals and 311,313 markers no
+  marker can pass with the default test, so zero hits say nothing about the species. The column
+  names and the rows of the results do not change.
+- `rsxcore::smallest_p`: the smallest p-value of each test for two group sizes, the number of
+  tests among which it passes Bonferroni, the individuals needed for a number of markers, and
+  the number of perfect markers that the false discovery rate needs.
+- The FAQ answers "I found no marker. Does my species have no sex chromosome?" with a table of
+  the animals needed.
+- **Manual page on the statistics** (`docs/orgmode/explanation/statistics.org`): for the
+  tests of one marker and of several populations, the corrections for many tests, the Bayes
+  factor, the directional posterior and the EM of `sexcheck`, it has the question, the
+  mathematics, the steps, an example to redo by hand, and the cases in which the method must
+  not be used. `rsxcore/tests/test_statistics_page.rs` works out every example and compares
+  it with the library and with the page.
+- **When a GPU helps** (`docs/orgmode/explanation/benchmarks.org`): measurements of an A100 and
+  an RTX 5070 with the time of each copy and of the calculation, next to the CPU of this
+  version. The raw files are in `benchmarks/results`, and `benchmarks/plot_cuda_benchmarks.py`
+  draws the figures from them. The older A100 file and its figures are gone.
+- `benchmarks/sexcheck_panel_size.py` draws small panels from one table and asks `sexcheck` for
+  their system. The table on the statistics page comes from it.
+- `pixi run -e benchmark test-benchmarks` tests the benchmark scripts and compares the numbers
+  of the manual with the raw results. CI runs it.
+- `rsxcore::commands::pca::accumulate_gram_streaming` is public, so that a program can time or
+  use the pass over the markers alone.
+- **`map` counts the markers it leaves out (`rsxcore/src/commands/map.rs`)**:
+  the comment line of the output states how many markers have a row
+  (`n_placed`) and why the others do not: too few individuals
+  (`n_below_min_freq`), no alignment (`n_no_hit`), several alignments with the
+  same highest score (`n_tied`), or a mapping quality below `--min-quality`
+  (`n_below_min_qual`).
+- **`map --differences` (`rsxcore/src/commands/map.rs`)**: appends the number of
+  bases in which marker and reference differ. A marker of the Y chromosome finds
+  a place in the genome of a female wherever the X has another version of the
+  same sequence, and the column tells such a place from one with the marker
+  itself. The comment line counts the markers without a difference
+  (`n_identical`).
+- **`classify` (`rsxcore/src/commands/classify.rs`, `copy_model.rs`,
+  `versions.rs`, `read_model.rs`)**: tells what kind of marker each sex-linked
+  marker is. `signif` shows that one sex has a marker more often. `classify`
+  finds the other versions of the same sequence in the depth table and gives the
+  posterior probability that the marker is on the Y (or W) and the X (or Z)
+  gives no reads there (`YW-only`), is the version that the Y has of a sequence
+  on the X (`YW-version`), is one version of a repeat (`YW-repeat`), is on some
+  X as well (`XZ-shared`), is linked to the X (`XZ-linked`), or is not linked to
+  sex (`unlinked`). A marker without a clear answer is `unresolved`. The model
+  takes the scatter of the reads, stray reads and sequencing errors from the
+  table, allows for wrong labels of sex (`--label-error`), takes checked ones from
+  `sexcheck` (`--sexcheck`, `--sexcheck-error`), allows for populations that
+  differ (`--strata`), and states how sure the panel can be at best
+  (`highest_yw_only`, `highest_yw_version`). It is also the MCP tool
+  `rsx_run_classify`. The page "Kinds of Sex-Linked Markers" explains the model,
+  and `scripts/classify_calibration.py` compares the stated probabilities with
+  simulated tables.
+- **`sexcheck` writes `One_Copy_Rate` (`rsxcore/src/commands/sexcheck.rs`)**: how
+  often the reads of an individual show a sequence of which it has one copy. The
+  comment line states the number of common markers behind it (`n_common_tags`).
+- **`rsxcore::defaults` (`rsxcore/src/defaults.rs`)**: one public constant for the
+  default of every setting. The command line, the MCP server and the Python module
+  read them. Tests compare the help of every command with the command reference, and
+  with the MCP tool and the functions of the R and the Python package where the
+  command has them.
+- **More parameters for the MCP tools (`rsx-cli/src/mcp.rs`)**: `linked_probability`
+  and `min_informative` of `rsx_run_sexcheck`, `max_bucket_size` of
+  `rsx_run_alleles`, `min_frequency`, `max_frequency` and `max_candidates` of
+  `rsx_run_discover`, `kadane_baseline` of `rsx_run_windows`, `no_continuity` of
+  `rsx_run_cmh`, and `panel_size` and `exposure_file` of `rsx_run_carriage`.
+- `cargo bench -p rsxcore --bench bench_parser` prints the lines and bytes per second of each
+  path of the table parser. `RSX_BENCH_TABLE` names another table.
+- `benchmarks/thread_sweep.py` times `process` and the table commands at several numbers of
+  threads and fails when a program writes other bytes in one of the runs.
+- `scripts/perf/sample_shares.py` splits a sampling profile by source function, inlined
+  functions included.
+- The command reference says how to set the number of threads of each command.
+- **What the commands find when the truth is known** (`docs/orgmode/explanation/power.org`):
+  power and realised error of `signif`, `triage`, `cmh` and `carriage` by group size, read
+  depth, share of carriers and design of the libraries, and in species with several types
+  of the Y, relatives, two populations, wrong labels or no sex chromosomes. The page also has
+  the smallest groups that can pass the Bonferroni correction, and the designs in which the
+  posterior of `triage` is overconfident or a command fails.
+- `benchmarks/compare_sex_marker_methods.py`: RADSex and the rsx commands on the same tables of
+  six species, with the recorded sexes, with sexes in random order, and with planted markers.
+- A simulated table with its truth in `rsx-cli/tests/fixtures/ground_truth`, which the tests of
+  the commands read.
+
+### Changed
+- **Breaking, `rsxcore` with the feature `arrow-input`:** `ArrowSourceError` has the new
+  variants `Convert`, `TextType`, `TextValue`, `DepthType` and `DepthValue`, and
+  `ArrowMarkerSource::batches` gives ids and sequences as strings and depths as `UInt16`
+  without nulls, whatever the types of the input. `source::text_column` reads a column of any
+  string, number or dictionary type as text.
+  `ArrowMarkerSource::from_batches` and `from_ipc_bytes` refuse columns of other types, such as
+  booleans, dates and binary data, which were empty text or depths of 0.
+- **`pyrsx`:** a depth in a DataFrame that is negative, fractional or infinite is an error that
+  names the column and the row. It was changed without a message: -1 became 0 and 2.5 became 3.
+  A depth above 65535 still counts as 65535, and a missing depth as 0.
+- **`pyrsx`:** a depth stored as text is read as the number that it spells and then follows the
+  same rule: `12`, `12.0` and `1e3` are 12, 12 and 1000, and blank text is a missing depth. Text
+  that is no number, such as `NA`, is an error. All text but plain digits counted as 0.
+- **`pyrsx`:** a fractional or infinite number in the column of ids or sequences is an error
+  that names the column and the row. It was changed without a message: 6.5 became 7 and infinity
+  became empty text. Store such numbers as strings to keep them as text.
+- **`pyrsx`:** a popmap DataFrame with a missing or blank individual or group is an error that
+  names the column and the row. Drop the rows without a group, or name the group.
+- The release workflow installs `dist` from an archive with a pinned SHA256 and
+  no longer runs a downloaded script.
+- `CITATION.cff` gives the paper as the preferred citation, and lists the Zenodo
+  record of the paper as data and not as an identifier of the software.
+- **`cmh` applies the correction of Tarone (1985) to the Breslow-Day test**, as the notes for
+  0.4.0 and the citations say. Up to now it wrote the plain sum. `BreslowDay_Stat` becomes a
+  little smaller and `BreslowDay_P` a little larger when the differences between the strata do
+  not cancel, so a marker close to `--heterogeneity-threshold` can lose its flag. The other
+  columns stay the same.
+- The example `benchmark_cuda_coverage` writes two times for one CPU core: `cpu_s` works out
+  every marker anew, and `cpu_rsx_s` is the code of the commands. It does not write the name of
+  the host.
+- **`carriage` takes its numerics from `rgsafemath-core` as well
+  (`rsxcore/src/exposure.rs`, `rsxcore/src/commands/carriage.rs`)**: logarithms,
+  log-gamma, compensated sums, the factorisation of symmetric matrices and the
+  orthogonal axes.
+- **Reanalyse marker tables when comparing with 0.5.0.** The exposure
+  model in `carriage` checks support for an axis after limiting the
+  influence of extreme tags. A small set of tags with different copy
+  numbers can otherwise look like a library effect. Individual estimates,
+  p-values and membership of the hit list can all change.
+- An exposure warning alone cannot diagnose lost markers. At balanced
+  library sizes, ten fish of each sex and depth 20, one simulation in 20
+  lost more than half the shared markers without the warning. Check
+  library composition before interpreting an empty result. Turning off
+  the axes in a confounded design can produce many false positives.
+- With one stratum for each of four Icelandic lakes, `carriage` has
+  260 Bonferroni hits in 432,469 tests at five reads, including all 113
+  hits of `signif`. Of 224 placed hits, 222 lie on LG28. With another
+  22 individuals outside the comparison, the same groups have 259 and
+  112 hits respectively in 476,751 tests.
+- The six-species comparison at five reads gives 281 hits of `carriage`
+  in medaka, 18 in cod, eight in tench, none in marbled rockcod, 79 in
+  carp and 482 in ayu. The power guide reports where these markers lie
+  and which comparisons have an independently known chromosome.
+- The `carriage` output distinguishes the number of tests, markers
+  eligible for the screen and markers fitted. It reports rare p-values
+  relative to all tests and to the eligible markers. The number of fits
+  can vary by more than thirtyfold between permutations of the same
+  table. The command reuses work buffers and avoids the complete-linkage
+  fit for markers that cannot be written.
+- The library uses `rgsafemath-core` 0.13 for compensated sums, Gram
+  matrices, elementary functions, the incomplete beta function and
+  Student's t. The names in `rsxcore::eft` and `rsxcore::ozaki_ii`
+  stay available. The base-2 and base-10 logarithms use `libm`.
+  `rsxcore` computes the upper incomplete gamma ratio and beta quantiles.
+- **Fisher's exact test starts at the observed table (`rsxcore/src/stats.rs`)** and stops
+  where the rest is below the rounding. In groups of 200 it takes about a third of the time,
+  in groups of a million 25 microseconds in place of 80 milliseconds. In groups of 10 to 20 it
+  takes up to 0.3 microseconds longer. For groups of up to 40 the p-values agree with the ones
+  of 0.5.0 to 1.5e-13.
+- `scripts/mpmath/special_functions.py` calculates the reference values that the tests of
+  the special functions read.
+- **Rust 1.89 is the oldest version that builds rsx**, because `rgsafemath-core`
+  needs it.
+- Commands that read a marker table skip absent individuals eight bytes at a time. On full RAD
+  tables of 7 and 29 million markers `signif`, `distrib`, `freq` and `depth` are 1.4 to 1.8 times
+  as fast as v0.5.0 with one thread, and 1.1 to 1.4 times with 16. On a synthetic table with 97%
+  of the depths above 0 the commands need between 8% fewer and 5% more cycles, and single paths of
+  the parser read up to 16% fewer lines per second.
+- `process` formats its table in windows while it writes, and no longer holds the whole text
+  in memory. With one thread the largest memory falls by 18% and 30% on two RAD panels.
+- Tables in Arrow and Parquet are filtered in parallel, also when the data come as one batch.
+  The Arrow output of `triage` selects its rows in parallel like the file output.
+- `benchmarks/simulate_ground_truth.py` simulates marker tables, runs the commands on them and
+  counts their hits against the truth. It replaces a script whose results were constants. The
+  subcommand `table` writes one table with the truth of every marker in a documented format.
+
+### Fixed
+- `sexcheck` checks depth at shared tags and matches libraries when the
+  groups differ in expected detection. The header records the individuals
+  used for discovery. Insufficient overlap yields no system call.
+- `signif`, `distrib` and `carriage` retain the input test count across
+  subsets. Corrected tests retain their compatibility floor. Uncorrected
+  chi-squared, likelihood-ratio and Fisher tests preserve smaller tails.
+- The `triage` help distinguishes strict calls, posterior calls, evidence
+  by Bayes factor and the best exploratory row when nothing passes.
+- Marker-table readers reject malformed text, duplicate sample names and
+  unsupported Arrow columns. Partial input and failed writes propagate to
+  the caller. Merging lanes of the same sample adds depth with saturation.
+- The pinned thread benchmark measures workers with the requested CPU
+  affinity even when the parent has set a fixed OpenMP team size.
+- **`pyrsx`:** the index of a pandas DataFrame was read as one more individual, for example
+  after a filter or `sort_values`, so `freq`, `depth` and `pca` counted one too many, and
+  `set_index("id")` moved the ids to the end of the table. An index without a name is now
+  dropped, and an index with a name, also each named level of a `MultiIndex`, gives the first
+  columns, so `df.set_index("id")` is the same table as `df`. The same holds for a pyarrow table
+  made from a pandas DataFrame. A polars DataFrame does not record which columns were an index:
+  there the row labels are dropped, and a named index stays where it is.
+- **`pyrsx`:** other Python threads run while a DataFrame is read, and during `triage` and `pca`.
+- **`pyrsx`:** a DataFrame is read in batches of 65536 rows, and the memory of a batch is freed
+  when its depths are converted. For 1,000,000 markers of 60 individuals with `float64` depths the
+  reader needs about 280 MB next to the data that it is given, where it needed about 1070 MB.
+  The columns of a batch are converted in parallel.
+- **`pyrsx`:** columns of some types in a DataFrame were read as empty text or as depths of 0
+  without an error.
+  - Categories of pandas and polars and string-view columns gave empty ids, sequences,
+    individuals and groups. With a categorical group column, `depth` returned a blank `Group`
+    for every individual, and `distrib`, `signif` and `triage` stopped with
+    `Found 1 group(s) in popmap`. A categorical column of individuals stopped every command that
+    takes a popmap with `duplicate individual ""`. They now give the same results as plain
+    strings, and so do groups stored as 8-bit, 16-bit or floating-point whole numbers.
+  - Depths stored as `float16` or as string views counted as 0, so the individual seemed to
+    have no markers. They are now read.
+  - A column of any other type, such as a group or a depth stored as `bool`, is an error that
+    names the column and its type.
+- **`pyrsx`:** in a popmap file that is used with a DataFrame, groups such as `true`, `1.5` or a
+  date became empty, and `01` became `1`. They now keep their names.
+- `benchmarks/check_literature_manifest.py` rejects an accession that is not a
+  BioProject, also in a commented row, and `run_literature_benchmarks.py` skips
+  commented rows.
+- The manual said that the CUDA backend computes the chi-squared test only.
+- The help of `sexcheck` and of its MCP tool said that it infers environmental sex
+  determination. The answer `undifferentiated` means that too few markers follow the groups.
+- **The MCP tools have the defaults of the command line (`rsx-cli/src/mcp.rs`)**. Six
+  tools had others, so the same analysis gave other results through `rsx mcp`. Calls
+  that leave these parameters out change:
+
+  | Tool | Parameter | Before | Now |
+  |---|---|---|---|
+  | `rsx_run_dosage` | `min_frequency` | 0.5 | 0.25 |
+  | `rsx_run_dosage` | `min_abs_log2fc` | 0.5 | 0.65 |
+  | `rsx_run_cmh` | `heterogeneity_threshold` | 0.05 | 0.01 |
+  | `rsx_run_windows` | `window_size` | 100000 | 500000 |
+  | `rsx_run_windows` | `step_size` | 25000 | 100000 |
+  | `rsx_run_discover` | `min_phi` | 0.6 | 0.7 |
+  | `rsx_run_discover` | `min_cluster_size` | 5 | 3 |
+  | `rsx_run_discover` | `max_candidates` | 20000 | 5000 |
+  | `rsx_run_sexcheck` | `min_informative` | 5 | 3 |
+  | `rsx_run_alleles` | `max_bucket_size` | 64 | 256 |
+
+- **Defaults of the R and the Python package**: `rsx_triage()` of R and
+  `TriageParams` of Python have `min_depth` 1 instead of 10, and `rsx_depth()` of R
+  has `min_frequency` 0.75 instead of 0.5, as on the command line.
+- **`map` on a table from `signif` or `subset` (`rsxcore/src/commands/map.rs`)**:
+  `CorrectedP`, `Signif`, and `signif_threshold` use the number of markers
+  tested before the rows were chosen, which both commands state in their comment
+  line. The number of rows left in the table was used instead, so 100 markers
+  chosen from 400,000 were corrected for 100 tests.
+- **Help of `map`**: the markers file is a depth table. The help also named
+  FASTA, which `map` does not read.
+- **`sexcheck` for individuals with few reads (`rsxcore/src/commands/sexcheck.rs`)**:
+  an absent marker counts as much as the reads of the individual allow. It
+  counted in full before, so a male with few reads was called female with a
+  probability near 1.
+- **`cmh --strata` with a population map of three columns
+  (`rsxcore/src/commands/cmh.rs`)**: the separate file replaces the third column.
+  Every line of the map was skipped before, and the command ended with "Found 0
+  group(s)".
+- The upper tail of the chi-squared distribution in `windows` uses
+  the regularized upper incomplete gamma function for more than two
+  degrees of freedom. The tests cover large windows near the mean and
+  small, representable tails. An infinite statistic has tail probability zero.
+- The beta-binomial likelihood uses rising factorial ratios to retain
+  precision with large counts or concentrated priors.
+- The two-sided Student's t calculation uses the survival function
+  directly. An infinite absolute statistic gives the reporting floor.
+- **Fisher's exact test counts every table that is as likely as the observed one**: the test
+  compares the two probabilities, and in groups of a million the rounding of the logarithms
+  could take an equally likely table for a likelier one and leave it out, which was 0.6 % of
+  the p-value. The CPU and the CUDA kernel now decide near ties with twice the digits.
+- **Documentation of the output columns**: the tables of `dosage`, `cmh`,
+  `assoc`, `sexcheck`, `windows`, `alleles`, and `discover` in the README and in the
+  command reference name the columns that the commands write.
+- `rsx process --kmer-dedup` could keep another tag in each run when several tags of a group
+  had equally many reads. It keeps the first of them in the order of the table.
+- An empty last column of a row counted as absent at `--min-depth 0`, while an empty column
+  before it counted as present. Every column that the row has counts at that depth.
+- `process` runs with the number of threads that it is given. In a program that ran another
+  command first, such as a Python session, it used the threads of that command.
+- `rsx process` ended without an error when the last bytes of the table could not be written.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
@@ -269,18 +561,12 @@ All notable changes to rsx-rs are documented here.
 
 ## [0.2.9] - 2026-08-02
 
-### Added
-- **CUDA / signif**: optional `cuda` feature and explicit
-  `signif --backend cuda` path for batched `f64` Yates chi-square p-values;
-  record setup, transfer, kernel, and return timings without silent fallback.
+A build of the tag prints 0.2.6 for `rsx --version`.
 
-### Fixed
-- **depth**: exact and streaming modes report the mathematical median for even
-  sample counts by averaging the two middle depths; half-integer medians are
-  preserved in TSV output.
-- **triage**: preserve the strongest marker as an explicitly non-call
-  `exploratory` row when every marker falls below the configured strict,
-  posterior, and Bayes-factor thresholds.
+### Added
+- **stats**: `erfc_panelled`, a complementary error function on 24 centred
+  panels with coefficients that are already doubles, for equal p-values on every
+  platform. No command calls it; `chi_squared_p` stays with `libm`.
 
 ### Removed
 
@@ -298,16 +584,76 @@ All notable changes to rsx-rs are documented here.
 - `tests/test_precision.rs` asserts the shipped path tracks `erfc` to 1e-15 and
   stays inside [0, 1] across the same range the polynomial was fitted on.
 
+## [0.2.8] - 2026-07-29
+
+The version that the paper names. Only the tag exists: there are no binaries,
+and no packages on crates.io or PyPI. A build of the tag prints 0.2.6 for
+`rsx --version`.
+
+### Changed
+- **Association tests on the CPU**: choose the test once for each batch and not
+  for each marker. Over ten million markers the batch call took 1.94 times as
+  long as the scalar test, and now takes 1.10 times as long. Speedups of a
+  device that were measured against the batch call of 0.2.7 are therefore too
+  high.
+- `rsxcore/examples/benchmark_cuda_coverage.rs` adds the times of both transfer
+  directions for the kernels of the association tests and of the Bayesian
+  columns. For the Gram matrix it measures only the total.
+
+## [0.2.7] - 2026-07-29
+
+Only the tag exists: there are no binaries, and no packages on crates.io or
+PyPI. A build of the tag prints 0.2.6 for `rsx --version`.
+
+### Added
+- **CUDA backend** (optional `cuda` feature, `--backend cuda`): `signif` with the
+  chi-squared, Fisher and G-test and with the columns of `--bayes`, `triage` with
+  its p-value, Bayes factor and posterior, and the Gram matrix of `pca`. The
+  kernels are compiled for the compute capability of the device that runs them.
+  A run without a device stops with an error and does not fall back to the CPU.
+  `rsxcore/examples/benchmark_cuda_coverage.rs` prints the times of every
+  repetition with the name of the device.
+- **Run profiles**: `--profile FILE` reads a whole invocation from TOML, flags on
+  the command line win, and `--write-hydrated-profile FILE` writes the resolved
+  one before the analysis. `pyrsx` has the same models and their JSON Schema.
+- **`--reproducibility-archive FILE`**: a zip archive that is written before the
+  analysis and completed after it, also when the run fails. It holds the
+  profile, the lock files, a software bill of materials, and the SHA256 of every
+  member and of the executable.
+- **Bayesian model**: the prior, the prevalences, the direction weight, and the
+  Beta shapes of `distrib`, `signif` and `triage` are options on the command
+  line, in Python, in R and in the C API. The prevalence of the posterior can be
+  fixed or follow a Beta distribution.
+- **depth**: `--streaming-mode` and `--streaming-threshold-bytes`.
+
+### Fixed
+- **depth**: exact and streaming modes report the mathematical median for even
+  sample counts by averaging the two middle depths; half-integer medians are
+  preserved in TSV output.
+- **distrib**: FDR counts every marker as one test, and no longer every cell of
+  the table.
+- **triage**: preserve the strongest marker as an explicitly non-call
+  `exploratory` row when every marker falls below the configured strict,
+  posterior, and Bayes-factor thresholds.
+- **pyrsx**: `MarkerTable.triage` uses the `signif_threshold` that it is given,
+  and for a table in memory also the `bayes_factor_threshold`. Up to 0.2.6 it
+  took 0.05 and 10 in their place, so the same script can call other markers.
+  The first package on PyPI with this fix is 0.2.10.
+
+### Changed
+- The `mpi` feature takes `mpi` 0.8.2 from crates.io, which knows the status
+  fields of OpenMPI 5, in place of a branch of its repository.
+- `rsxcore/include/rsx.h` is part of the repository.
+
 ## [0.2.6] - 2026-07-06
 
 Correctness and robustness patch (process table metadata and error handling,
 `signif` thresholds/FDR streaming, C FFI UTF-8 validation, write-error
-propagation, `distrib` flag parity) plus full-suite nextest in CI. Software
-Zenodo concept DOI unchanged (`10.5281/zenodo.20531538`); deposit a new
-**version** of that record for 0.2.6. Whether the reproducibility archive
-(`10.5281/zenodo.20531539`) needs a new version depends on which workflows
-you re-run (see Fixed below — process/`min_depth` and FDR paths can change
-outputs).
+propagation, `distrib` flag parity) plus full-suite nextest in CI. The
+reproducibility package of the paper (data and workflow) keeps its DOI,
+`10.5281/zenodo.20531538`. Its first version (`10.5281/zenodo.20531539`) was
+made with 0.2.3, and the fixes of `process`/`min_depth` and FDR below can
+change its outputs.
 
 ### Fixed
 - **process**: `#Number of markers` header matches rows retained after
@@ -390,8 +736,8 @@ from it while `rsx-cli` `0.2.4` still depended on `rsxcore` `^0.2.3`.
 - Accompanying preprint: Goswami R, Goswami R. rsx: A high-performance
   streaming toolkit for RAD-seq sex determination. arXiv:2606.06434 (2026).
   https://arxiv.org/abs/2606.06434 (submitted to BMC Bioinformatics).
-  Software Zenodo: https://doi.org/10.5281/zenodo.20531538 .
-  Reproducibility archive: https://doi.org/10.5281/zenodo.20531539 .
+  Reproducibility package (data and workflow): https://doi.org/10.5281/zenodo.20531538 ,
+  first version https://doi.org/10.5281/zenodo.20531539 .
 
 ### Fixed
 - Prior-sensitivity heatmap now picks the cell annotation colour by value

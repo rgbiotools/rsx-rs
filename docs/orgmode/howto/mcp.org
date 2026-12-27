@@ -63,10 +63,16 @@ printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion
 | =rsx_run_cmh= | Run population-stratified Cochran–Mantel–Haenszel test with common odds ratio and Breslow–Day / Tarone homogeneity testing. |
 | =rsx_run_carriage= | Test association with who carries a marker when libraries differ in depth or in the fragments they keep. |
 | =rsx_run_assoc= | Run population-structure-adjusted Rao score test using leading streaming PCs or external covariates. |
-| =rsx_run_sexcheck= | Infer XY/ZW/undifferentiated sex-determination system via 3-component Empirical Bayes EM and flag sex-reversed or mislabelled samples. |
+| =rsx_run_sexcheck= | Infer XY/ZW/undifferentiated sex-determination system via 3-component Empirical Bayes EM and flag sex-reversed or mislabelled samples; individuals with too few reads come out as ambiguous. |
 | =rsx_run_windows= | Scan an =rsx map= TSV with sliding genomic windows (ACAT Cauchy, Fisher combined /p/, summed \(\log_{10}(\text{BF})\), Kadane SDR peaks). |
 | =rsx_run_alleles= | Cluster Hamming-1 gametolog SNP pairs (X/Y, Z/W) via 2-bit pigeonhole half-keys and Fisher differential heterozygosity. |
+| =rsx_run_classify= | Tell the kind of each sex-linked marker (=YW-only=, =YW-version=, =YW-repeat=, =XZ-shared=, ...) from the reads of its other versions, with a posterior probability for every kind. |
 | =rsx_run_discover= | Unsupervised, popmap-free sex-cluster discovery via parallel bitset LD and de novo =GroupA=/=GroupB= sample partitioning. |
+
+A parameter that a call leaves out has the default of the command line, and the schema
+of the tool states it. So =rsx dosage= and =rsx_run_dosage= write the same file from the
+same input. The tools do not offer the priors of the Bayesian columns, =--backend=, the
+memory options of =rsx depth=, and the files about a run, such as =--profile=.
 
 * Pairing =rsx mcp= with =ookcite-mcp=
 

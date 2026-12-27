@@ -27,7 +27,7 @@ places = [
     ("rsx-python/pyproject.toml", rf'(?m)^(version = "){number}(")', version, 1),
     ("codemeta.json", rf'("version": "){number}(")', version, 1),
     ("README.md", rf"(The published binary is ){number}(\.)", version, 1),
-    ("README.md", rf"(software archive \(v){number}(\))", version, 1),
+    ("README.md", rf"(software itself \(v){number}(\))", version, 1),
     ("docs/source/conf.py", rf'(?m)^(release = "){number}(")', version, 1),
 ]
 for package in ("rsxcore", "rsx-cli", "pyrsx"):

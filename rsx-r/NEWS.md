@@ -1,3 +1,21 @@
+# rsxr (development version)
+
+### Changed
+- The package needs Rust 1.89 or newer to build (1.88 before), because the
+  numerics of the engine come from `rgsafemath-core`.
+
+### Fixed
+- `rsx_triage()` has `min_depth = 1L` instead of `10L`, and `rsx_depth()` has
+  `min_frequency = 0.75` instead of `0.5`.
+- `rsx_triage()` compares the two groups of the population map in the order in
+  which the map has them. It compared `"M"` with `"F"`, so a map with other names
+  gave an error, and a map with a female in the first line gave the columns of the
+  groups and the sign of `Bias` the other way round from `rsx triage`. Name the
+  groups (`group1 = "M", group2 = "F"`) to choose the order.
+- With these defaults a call without options gives the result of the command line.
+- `group1` or `group2` alone is enough when the population map has two groups. The
+  name was ignored when the other one was missing.
+
 # rsxr 0.2.0
 
 ### Added

@@ -213,7 +213,7 @@ pub struct FreqProfile {
 }
 
 const fn default_streaming_threshold_bytes() -> u64 {
-    2_000_000_000
+    crate::defaults::depth::STREAMING_THRESHOLD_BYTES
 }
 
 /// How `depth` chooses between an in-memory median and an external sort.
@@ -264,7 +264,7 @@ pub struct DepthProfile {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapProfile {
-    /// Marker depth table or FASTA file to align.
+    /// Marker depth table to align.
     pub markers_file: String,
     /// File the command writes.
     pub output_file: String,
@@ -285,6 +285,9 @@ pub struct MapProfile {
     pub signif_threshold: f32,
     /// When true, compare the raw p-value with the threshold.
     pub disable_correction: bool,
+    /// When true, count the differences between each marker and the reference.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub output_differences: bool,
 }
 
 /// Resolved arguments for `subset`.

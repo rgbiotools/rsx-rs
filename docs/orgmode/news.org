@@ -6,6 +6,21 @@ Release highlights, HPC distribution milestones, publications, and ecosystem
 updates for ~rsx~. Subscribe via the [[https://rsx.rgoswami.me/feed.xml][Atom feed]]
 or watch releases on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub]].
 
+* December 2026 - v0.6.0 measures what a marker screen can detect
+
+With 15 males and 15 females, the default test cannot find even a
+marker in every male and no female above 156,919 tests. The first
+line of =signif= gives the smallest possible p-value for your sample.
+The [[file:explanation/power.org][power guide]] shows how depth, sample size and
+library composition affect the result across 3,200 simulated tables.
+
+=sexcheck= now records the size of the panel used to learn the markers
+and matches libraries when read depth separates the groups. A warning lists
+cutoffs that reverse the direction on the same panel. The
+=carriage= header separates the tests used for correction from the
+markers that needed a likelihood fit. For the same 77 fish, changing
+only the labels varied the number of fits from 29,263 to 962,637.
+
 * December 2026 — v0.5.0: =rsx carriage=, a test for libraries that lose fragments
 
 - *Association with who carries a marker* :: The other tests take a marker without reads
@@ -58,7 +73,7 @@ or watch releases on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub]].
 - *7 novel analytical commands* :: Added =dosage= (X/Z 2:1 depth ratio &
   hemizygosity), =cmh= (stratified Cochran–Mantel–Haenszel + Breslow–Day),
   =assoc= (PC-adjusted Rao efficient score test), =sexcheck= (3-component EM
-  XY/ZW/ESD inference & swap QC), =windows= (genomic SDR scanner with ACAT
+  XY/ZW inference & swap QC), =windows= (genomic SDR scanner with ACAT
   Cauchy & Kadane peak boundaries), =alleles= (exact Hamming-1 pigeonhole
   gametolog SNP pairs), and =discover= (popmap-free bitset LD sex-cluster
   discovery), all wired into both the CLI and the 17-tool =rsx mcp= server.
@@ -127,10 +142,11 @@ rsx --version
   for RAD-seq sex determination/. *BMC Bioinformatics*,
   [[https://doi.org/10.1186/s12859-026-06628-4][doi:10.1186/s12859-026-06628-4]]
   (preprint: [[https://arxiv.org/abs/2606.06434][arXiv:2606.06434]]).
-- Companion Zenodo archives: software
-  [[https://doi.org/10.5281/zenodo.20531538][10.5281/zenodo.20531538]] and full
-  reproducibility workflow
-  [[https://doi.org/10.5281/zenodo.20531539][10.5281/zenodo.20531539]].
+- Reproducibility package (data and workflow) on Zenodo:
+  [[https://doi.org/10.5281/zenodo.20531538][10.5281/zenodo.20531538]] for the
+  latest version and
+  [[https://doi.org/10.5281/zenodo.20531539][10.5281/zenodo.20531539]] for the one
+  that the paper cites.
 
 * 2026 — M.Sc. Thesis using =rsx=
 

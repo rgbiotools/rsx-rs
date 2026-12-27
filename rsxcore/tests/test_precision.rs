@@ -8,6 +8,14 @@ fn test_dir() -> PathBuf {
     tempfile::tempdir().expect("tempdir").keep()
 }
 
+/// Tables with more than 4 MiB of rows are parsed in chunks. A smaller one would
+/// only compare the serial path with itself.
+#[cfg(feature = "parallel")]
+fn assert_parsed_in_parallel(table: &std::path::Path) {
+    let bytes = std::fs::metadata(table).unwrap().len();
+    assert!(bytes > (4 << 20) + 1_024, "{bytes} bytes");
+}
+
 fn create_precision_markers(dir: &std::path::Path, n_ind: u16) -> PathBuf {
     let path = dir.join("precision_markers.tsv");
     let mut f = std::fs::File::create(&path).unwrap();
@@ -311,7 +319,7 @@ fn test_marker_table_parallel_fold_matches_serial_frequency() {
 
     let table = dir.join("markers.tsv");
     let mut f = std::fs::File::create(&table).unwrap();
-    let n_markers = 20_000usize;
+    let n_markers = 180_000usize;
     writeln!(f, "#Number of markers : {n_markers}").unwrap();
     writeln!(f, "id\tsequence\tind1\tind2\tind3\tind4\tind5\tind6").unwrap();
     for marker in 0..n_markers {
@@ -322,6 +330,7 @@ fn test_marker_table_parallel_fold_matches_serial_frequency() {
         }
         writeln!(f).unwrap();
     }
+    assert_parsed_in_parallel(&table);
 
     let serial_config = ParserConfig {
         store_sequence: false,
@@ -383,6 +392,7 @@ fn test_marker_table_parallel_filter_map_collect_preserves_serial_order() {
         }
         writeln!(f).unwrap();
     }
+    assert_parsed_in_parallel(&table);
 
     let serial_config = ParserConfig {
         store_sequence: true,
@@ -485,6 +495,7 @@ fn test_depth_exact_parallel_matches_streaming_large_table() {
         }
         writeln!(f).unwrap();
     }
+    assert_parsed_in_parallel(&table);
 
     let popmap = create_precision_popmap(&dir, n_ind);
     let exact_output = dir.join("depth_exact.tsv");
@@ -508,10 +519,26 @@ fn test_depth_exact_parallel_matches_streaming_large_table() {
     })
     .unwrap();
 
-    assert_eq!(
-        std::fs::read_to_string(exact_output).unwrap(),
-        std::fs::read_to_string(streaming_output).unwrap()
+    // The same numbers from the depths themselves, without the histogram and
+    // without the parser. Every marker is in at least half of the individuals.
+    let mut expected = String::from(
+        "Sample\tGroup\tReads\tMarkers\tRetained\tMin_depth\tMax_depth\tMedian_depth\tAverage_depth\n",
     );
+    let groups = std::fs::read_to_string(&popmap).unwrap();
+    for (ind, line) in groups.lines().enumerate() {
+        let mut depths: Vec<u16> = (0..n_markers)
+            .map(|marker| ((marker + ind * 7) % 23) as u16)
+            .collect();
+        let reads: u64 = depths.iter().map(|&depth| u64::from(depth)).sum();
+        let carried = depths.iter().filter(|&&depth| depth > 0).count();
+        let median = rsx_core::stats::find_median(&mut depths);
+        let average = reads / n_markers as u64;
+        expected.push_str(&format!(
+            "{line}\t{reads}\t{carried}\t{n_markers}\t0\t22\t{median}\t{average}\n"
+        ));
+    }
+    assert_eq!(std::fs::read_to_string(exact_output).unwrap(), expected);
+    assert_eq!(std::fs::read_to_string(streaming_output).unwrap(), expected);
 }
 
 // === End-to-end golden tests with known outputs ===

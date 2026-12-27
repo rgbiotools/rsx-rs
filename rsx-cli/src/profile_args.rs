@@ -209,6 +209,7 @@ fn command_args(profile: &RunProfile) -> Vec<OsString> {
             number(&mut args, "--min-frequency", value.min_frequency);
             number(&mut args, "--signif-threshold", value.signif_threshold);
             flag(&mut args, "--disable-correction", value.disable_correction);
+            flag(&mut args, "--differences", value.output_differences);
         }
         CommandProfile::Subset(value) => {
             option(&mut args, "--markers-table", &value.markers_table);

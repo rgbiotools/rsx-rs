@@ -88,6 +88,92 @@ posterior P(sex-linked) alongside the strict call.
 minimap2, via the Rust =minimap2= crate, replacing BWA-MEM. Provide the
 reference with =-g/--genome=.
 
+* Results
+
+** I found no marker. Does my species have no sex chromosome?
+
+Not for that reason alone. First ask whether the study could have found one. The
+clearest marker there can be is in all animals of one sex and in none of the
+other. Its p-value depends on the number of animals only. When it does not pass
+the corrected limit, no marker passes, and the empty result was certain before
+the first read was sequenced.
+
+=signif=, =distrib= and =triage= write this p-value as =smallest_p= at the end of
+the first line of the result. They print a warning when it does not pass, with
+the number of markers tested and the number of animals that a perfect marker
+needs.
+
+*** An example to redo by hand
+
+Take 3 males and 3 females. Three of the six animals show a marker, and there are
+6 * 5 * 4 / (3 * 2 * 1) = 20 ways to choose three animals of six. One of them is
+"all males" and one is "all females". By chance alone, a marker that separates
+the sexes completely comes up in 2 of 20 cases, so Fisher's exact test gives
+p = 0.1. No marker can have a smaller one, and with a limit of 0.05 this study
+finds nothing, whatever the species is.
+
+With 4 and 4 animals there are 70 ways, and p = 2 / 70 = 0.029. That passes if you
+test one marker. With two markers the Bonferroni limit is 0.05 / 2 = 0.025, and it
+does not pass any more.
+
+With 11 and 9 animals there are 167,960 ways. Only one of them counts here: the
+opposite case, with the marker in all 9 animals of the other sex and in 2 of the
+11, is more frequent. So p = 1 / 167,960 = 5.95e-06. A study with 311,313 markers
+has the limit 0.05 / 311,313 = 1.61e-07, which is 37 times smaller. With these
+animals =signif --test fisher= finds nothing in any species. The default test
+finds nothing either, because its smallest p-value is 5.81e-05.
+
+*** How many animals do I need?
+
+At least this many of /each/ sex, so that a perfect marker passes Bonferroni at
+0.05:
+
+| Markers tested | Limit   | =chisq= (default) | =fisher= | =gtest= |
+|----------------+---------+-------------------+----------+---------|
+|          1,000 | 5.0e-05 |                11 |        9 |       6 |
+|         10,000 | 5.0e-06 |                13 |       11 |       8 |
+|         50,000 | 1.0e-06 |                14 |       12 |       9 |
+|        100,000 | 5.0e-07 |                15 |       13 |      10 |
+|        311,313 | 1.6e-07 |                16 |       14 |      10 |
+|      1,000,000 | 5.0e-08 |                17 |       14 |      11 |
+|      3,000,000 | 1.7e-08 |                18 |       15 |      12 |
+|     10,000,000 | 5.0e-09 |                20 |       16 |      13 |
+
+- The number of markers is =n_markers= in the first line of the result.
+- With =fisher= one of the two sexes may have one animal less.
+- =gtest= needs fewer animals because it is an approximation that is too
+  optimistic for small groups. For 11 and 9 animals it gives p = 1.55e-07, which is
+  38 times smaller than the exact value above. Do not choose it to make up for
+  missing animals.
+- =--correction fdr= can pass with fewer animals, but only when many markers are
+  perfect. With =fisher=, 11 and 9 animals and 311,313 markers it takes 38 of them.
+  A large region that only one sex has can give so many. A small one does not.
+
+*** Plan for more animals than the table says
+
+The table is for a perfect marker. Real markers are not perfect:
+
+- *Partial linkage.* A marker near the gene that determines sex is sometimes
+  separated from it by recombination, so a few animals do not fit. With 311,313
+  markers, 16 males and 16 females are enough for a perfect marker. If one male does
+  not show it, its p-value is 7.1e-07, and it takes 18 of each sex.
+- *Few reads.* A male that has the marker can miss it in his reads by chance. A
+  higher =-d= makes this more frequent.
+- *Several Y haplotypes* (or W haplotypes). When the males carry different
+  versions of the Y, a marker of one version is in some of the males only.
+
+A young sex chromosome can also differ in so few places that no RAD marker lies on
+one of them, and a species can determine sex without a chromosome, by temperature
+for example. An empty result from enough animals makes a large difference between
+the sexes unlikely. It does not tell these cases apart.
+
+*** What can I do with the data I have?
+
+Run =triage=. It also writes markers that look sex-linked without passing the
+limit, as =posterior_only= and =bayes_factor_only=, or the best single marker when
+there are none. Treat them as leads and test them in other animals, for example by
+PCR.
+
 * Reproducibility
 
 ** How do I reproduce the paper's benchmarks?

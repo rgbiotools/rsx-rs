@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "pyrsx"
-version = "0.5.0"
+version = "0.6.0"
 description = "Python bindings for rsx: high-performance RAD-seq sex determination toolkit"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
@@ -40,8 +40,8 @@ Documentation = "https://rsx.rgoswami.me"
 "Bug Tracker" = "https://github.com/rgbiotools/rsx-rs/issues"
 "Paper" = "https://doi.org/10.1186/s12859-026-06628-4"
 "Preprint" = "https://arxiv.org/abs/2606.06434"
-"Zenodo (software)" = "https://doi.org/10.5281/zenodo.20531538"
-"Reproducibility archive" = "https://doi.org/10.5281/zenodo.20531539"
+"Reproducibility package" = "https://doi.org/10.5281/zenodo.20531538"
+"Reproducibility package (paper)" = "https://doi.org/10.5281/zenodo.20531539"
 
 [project.scripts]
 pyrsx = "pyrsx.cli:main"

@@ -39,7 +39,7 @@ doi = "10.1111/1755-0998.13360"
 citation = "Feron R et al. (2021), Mol. Ecol. Resour."
 own = false
 always = false
-trigger = "process, distrib, signif, triage, freq, depth, map, subset, discover"
+trigger = "process, distrib, signif, triage, freq, depth, map, subset, classify, discover"
 bibtex = """@article{Feron2021radsex,
   title   = {{RADSex}: a computational workflow to study sex determination using restriction site-associated {DNA} sequencing data},
   author  = {Feron, Romain and Pan, Qiaowei and Wen, Ming and Imarazene, Boudjema and Jouanno, Elodie and Anderson, Jennifer and Herpin, Amaury and Journot, Laurent and Parrinello, Hugues and Klopp, Christophe and Kottler, Verena A. and Roco, Alvaro S. and Du, Kang and Kneitz, Susanne and Adolfi, Mateus and Wilson, Catherine A. and McCluskey, Braedan and Amores, Angel and Desvignes, Thomas and Goetz, Frederick W. and Takanashi, Asako and Kawaguchi, Mari and Detrich, H. William and Oliveira, Marcos A. and N{\\'o}brega, Rafael H. and Sakamoto, Takashi and Nakamoto, Masatoshi and Wargelius, Anna and Karlsen, {\\O}rjan and Wang, Zhongwei and St{\\\"o}ck, Matthias and Waterhouse, Robert M. and Braasch, Ingo and Postlethwait, John H. and Schartl, Manfred and Guiguen, Yann},
@@ -467,4 +467,24 @@ bibtex = """@article{Risso2014ruv,
   year    = {2014},
   doi     = {10.1038/nbt.2931},
   url     = {https://doi.org/10.1038/nbt.2931}
+}"""
+
+[[entries]]
+key = "kafer_sdpop"
+label = "Posterior probability of sex-linked segregation types"
+doi = "10.1093/genetics/iyab053"
+citation = "Käfer J et al. (2021), Genetics 218(2):iyab053"
+own = false
+always = false
+trigger = "classify"
+bibtex = """@article{Kafer2021sdpop,
+  title   = {Detecting sex-linked genes using genotyped individuals sampled in natural populations},
+  author  = {K{\\\"a}fer, Jos and Lartillot, Nicolas and Marais, Gabriel A. B. and Picard, Franck},
+  journal = {Genetics},
+  volume  = {218},
+  number  = {2},
+  pages   = {iyab053},
+  year    = {2021},
+  doi     = {10.1093/genetics/iyab053},
+  url     = {https://doi.org/10.1093/genetics/iyab053}
 }"""

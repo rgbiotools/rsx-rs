@@ -19,7 +19,7 @@ License: GPL-3
 Encoding: UTF-8
 Language: en-US
 Roxygen: list(markdown = TRUE)
-SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.88.0), GNU make
+SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.89.0), GNU make
 VignetteBuilder: knitr
 Imports:
     tibble,
@@ -30,7 +30,7 @@ Suggests:
     rmarkdown,
     pkgdown
 Config/testthat/edition: 3
-Config/rsxr/MSRV: 1.88.0
+Config/rsxr/MSRV: 1.89.0
 Config/Needs/website: pkgdown
 Config/Needs/pkgcheck: pkgcheck
 Biarch: TRUE

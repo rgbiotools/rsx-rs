@@ -8,9 +8,11 @@
 //! The first repetition is discarded: it carries CUDA context creation and the
 //! runtime kernel compilation, which are paid once per process.
 //!
-//! Per-marker kernels report the backend's own total_seconds, the quantity the
-//! published CUDA crossover measurements use, so the two are comparable. The
-//! Gram accumulation has no such counter and is reported as wall time.
+//! Per-marker kernels report the backend's own total_seconds. The CPU backend looks up
+//! counts that it has seen before, so these speedups are those of a command. They are far
+//! below the speedups over a CPU that works out every marker anew, which
+//! `benchmark_cuda_coverage` measures. The Gram accumulation has no such counter and is
+//! reported as wall time of the plain loop.
 
 use std::time::Instant;
 

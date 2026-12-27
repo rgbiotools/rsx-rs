@@ -137,7 +137,7 @@ class TableResult:
 
 @dataclass
 class TriageParams:
-    min_depth: int = 10
+    min_depth: int = 1
     signif_threshold: float = 0.05
     posterior_threshold: float = 0.9
     bayes_factor_threshold: float = 10.0
@@ -162,8 +162,8 @@ class TriageParams:
     correction: Literal["bonferroni", "fdr", "none"] = "bonferroni"
     test: Literal["chisq", "fisher", "gtest"] = "chisq"
     output_fasta: bool = False
-    group1: str = "M"
-    group2: str = "F"
+    group1: str = ""
+    group2: str = ""
 
 # --------------------------------------------------------------------------- #
 # Low-level direct bindings (for power users / compatibility)

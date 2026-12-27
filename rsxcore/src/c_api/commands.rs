@@ -669,6 +669,7 @@ pub unsafe extern "C" fn rsx_depth(
 /// Run the `merge` command.
 ///
 /// `input_files` is an array of `n_files` null-terminated C strings.
+/// Supply at least one table. Equal sample names share an output column.
 /// `buffer_size` of 0 selects the default buffer.
 ///
 /// # Safety
@@ -683,6 +684,10 @@ pub unsafe extern "C" fn rsx_merge(
     output_parquet: bool,
 ) -> rsx_status_t {
     catch_unwind(|| {
+        if n_files == 0 {
+            set_last_error("merge: at least one input table is required");
+            return rsx_status_t::RSX_INVALID_PARAMETER;
+        }
         if input_files.is_null() {
             set_last_error("null pointer for input_files");
             return rsx_status_t::RSX_INVALID_PARAMETER;

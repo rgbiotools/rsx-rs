@@ -45,7 +45,7 @@ impl Random {
     }
 
     fn poisson(&mut self, mean: f64) -> u32 {
-        let limit = (-mean).exp();
+        let limit = rgsafemath_core::exp_certified(-mean);
         let (mut product, mut count) = (self.uniform(), 0);
         while product > limit {
             product *= self.uniform();
@@ -155,6 +155,120 @@ fn params(folder: &Path, output: &str) -> carriage::CarriageParams {
         group1: "M".into(),
         group2: "F".into(),
     }
+}
+
+#[test]
+fn count_the_markers_with_enough_reads_before_using_the_labels() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    std::fs::write(
+        path.join("popmap.tsv"),
+        "m1\tM\nm2\tM\nm3\tM\nm4\tM\nf1\tF\nf2\tF\nf3\tF\nf4\tF\n",
+    )
+    .unwrap();
+    std::fs::write(
+        path.join("markers.tsv"),
+        concat!(
+            "#Number of markers : 4\n",
+            "id\tsequence\tm1\tm2\tm3\tm4\tf1\tf2\tf3\tf4\n",
+            "0\tACAC\t8\t8\t8\t8\t8\t8\t8\t8\n",
+            "1\tGTTG\t8\t8\t8\t8\t0\t0\t0\t0\n",
+            "2\tAGTC\t9\t0\t0\t0\t0\t0\t0\t0\n",
+            "3\tTTGG\t1\t1\t1\t1\t1\t1\t1\t1\n",
+        ),
+    )
+    .unwrap();
+    for (screen, eligible, fitted) in [(0.1, 2, 1), (1.0, 3, 3)] {
+        let mut p = params(path, "fit.tsv");
+        p.screen = screen;
+        carriage::run(&p).unwrap();
+        let (comment, rows) = read(&path.join("fit.tsv"));
+        for field in [
+            "n_visible:3".to_owned(),
+            "n_tested:3".to_owned(),
+            format!("n_eligible:{eligible}"),
+            format!("n_fitted:{fitted}"),
+            "n_rare:0".to_owned(),
+            "excess_eligible:0.00".to_owned(),
+        ] {
+            assert!(comment.split(';').any(|s| s == field), "{comment}");
+        }
+        assert_eq!(rows.len(), fitted);
+    }
+}
+
+#[test]
+fn failed_library_and_unequal_depth_do_not_hide_linkage() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    let mut random = Random(77);
+    let mut names = (0..41).collect::<Vec<_>>();
+    let mut expected = None;
+    for reverse in [false, true] {
+        if reverse {
+            names.reverse();
+        }
+        let mut table = String::from("#Number of markers : 360\nid\tsequence");
+        let mut map = String::new();
+        for &i in &names {
+            write!(table, "\ts{i}").unwrap();
+            writeln!(map, "s{i}\t{}", if i < 20 { "M" } else { "F" }).unwrap();
+        }
+        random.0 = 77;
+        for j in 0..360 {
+            let counts: Vec<_> = (0..41)
+                .map(|i| match (i, j) {
+                    (40, _) | (20.., 300..) => 0,
+                    (0..20, _) => random.poisson(30.0),
+                    _ => random.poisson(6.0),
+                })
+                .collect();
+            write!(table, "\n{j}\t{}", random.sequence()).unwrap();
+            for &i in &names {
+                write!(table, "\t{}", counts[i]).unwrap();
+            }
+        }
+        table.push('\n');
+        std::fs::write(path.join("markers.tsv"), table).unwrap();
+        std::fs::write(path.join("popmap.tsv"), map).unwrap();
+        let mut options = params(path, "fit.tsv");
+        options.min_depth = 1;
+        carriage::run(&options).unwrap();
+        let (header, rows) = read(&path.join("fit.tsv"));
+        assert!(header.contains("n_group1:20;n_group2:20;"), "{header}");
+        for j in 300..360 {
+            assert_eq!(rows[&j]["Signif"], "True", "{j} {header} {:?}", rows[&j]);
+        }
+        if let Some(first) = &expected {
+            assert_eq!(first, &rows);
+        }
+        expected = Some(rows);
+    }
+}
+
+#[test]
+fn empty_refinement_panel_falls_back_to_the_common_markers() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    let mut table = String::from("#Number of markers : 240\nid\tsequence");
+    let mut map = String::new();
+    for i in 0..20 {
+        write!(table, "\ts{i}").unwrap();
+        writeln!(map, "s{i}\t{}", if i < 10 { "M" } else { "F" }).unwrap();
+    }
+    for j in 0..240 {
+        write!(table, "\n{j}\tACGT").unwrap();
+        for i in 0..20 {
+            let y = if i == j % 20 { 0 } else { 20 };
+            write!(table, "\t{y}").unwrap();
+        }
+    }
+    table.push('\n');
+    std::fs::write(path.join("markers.tsv"), table).unwrap();
+    std::fs::write(path.join("popmap.tsv"), map).unwrap();
+    carriage::run(&params(path, "fit.tsv")).unwrap();
+    let (header, _) = read(&path.join("fit.tsv"));
+    assert!(header.contains("n_panel:240;"), "{header}");
 }
 
 #[test]
@@ -288,6 +402,51 @@ fn individuals_without_a_group_are_counted_as_others() {
     assert!(read(&folder.join("all.tsv")).0.contains("n_others:0;"));
     let carriers = std::fs::read_to_string(folder.join("carriers.tsv")).unwrap();
     assert_eq!(columns(&carriers), 35 + 1);
+}
+
+#[test]
+fn selected_rows_match_the_full_fit_with_or_without_individuals() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    write_table(SMALL, &path.join("markers.tsv"), &path.join("popmap.tsv"));
+    let mut all = params(path, "all.tsv");
+    all.screen = 1.0;
+    carriage::run(&all).unwrap();
+    let (header, rows) = read(&path.join("all.tsv"));
+    let carriers = std::fs::read_to_string(path.join("carriers.tsv")).unwrap();
+    let saved: Vec<_> = carriers
+        .lines()
+        .filter(|line| {
+            let id = line.split('\t').next().unwrap();
+            id == "id"
+                || rows[&id.parse::<usize>().unwrap()]["Q"]
+                    .parse::<f64>()
+                    .unwrap()
+                    < all.threshold
+        })
+        .collect();
+    assert!(saved.len() > 1 && saved.len() <= rows.len());
+    assert!(
+        rows.values()
+            .any(|row| row["P"].parse::<f64>().unwrap() > all.threshold)
+    );
+
+    let mut filtered = all.clone();
+    filtered.emit_all = false;
+    filtered.output_file_path = path.join("hits.tsv").to_str().unwrap().to_string();
+    carriage::run(&filtered).unwrap();
+    let (comment, hits) = read(&path.join("hits.tsv"));
+    assert_eq!(header, comment);
+    assert_eq!(hits.len() + 1, saved.len());
+    for (id, hit) in &hits {
+        assert_eq!(*hit, rows[id]);
+    }
+    let actual = std::fs::read_to_string(path.join("carriers.tsv")).unwrap();
+    assert_eq!(actual.lines().collect::<Vec<_>>(), saved);
+
+    filtered.carriers_file_path = None;
+    carriage::run(&filtered).unwrap();
+    assert_eq!(read(&path.join("hits.tsv")), (header, hits));
 }
 
 #[test]

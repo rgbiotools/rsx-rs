@@ -6,10 +6,11 @@
 use crate::bitset::GroupMask;
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
+use crate::smallest_p::Comparison;
 use crate::source::MarkerStream;
 use crate::stats;
 use crate::stats::Cg;
-use crate::test_method::{CorrectionMethod, TestMethod, compute_p};
+use crate::test_method::{CorrectionMethod, TestMethod};
 use std::io::Write;
 use std::path::Path;
 
@@ -66,6 +67,7 @@ pub fn run_with_source<S: MarkerStream>(
         group2: params.group2.clone(),
     };
     popmap.resolve_groups(&mut groups)?;
+    popmap.check_compared_samples(&groups, &source.header().columns[2..])?;
 
     let total_g1 = popmap.get_count(&groups.group1);
     let total_g2 = popmap.get_count(&groups.group2);
@@ -126,12 +128,18 @@ pub fn run_with_source<S: MarkerStream>(
                 continue;
             }
             let count = distribution[g as usize * cols + h as usize];
-            let p = compute_p(params.test_method, g, h, total_g1, total_g2);
+            let p = params
+                .correction
+                .probability(params.test_method, g, h, total_g1, total_g2);
             cells.push((g, h, count, p));
         }
     }
 
-    let n_tests = n_markers;
+    let n_tests = source.n_tests(n_markers);
+    // The distribution omits cell (0, 0). Its FDR family covers the
+    // displayed markers plus tests inherited from an upstream filter.
+    let in_groups: u64 = cells.iter().map(|c| c.2).sum();
+    let n_fdr_tests = in_groups + n_tests.saturating_sub(n_markers);
     let (p_corrected_vals, signif_flags, corr_label, threshold_note): (
         Vec<f64>,
         Vec<bool>,
@@ -145,10 +153,10 @@ pub fn run_with_source<S: MarkerStream>(
             (corr, flags, "none", thr)
         }
         CorrectionMethod::Bonferroni => {
-            let thr = params.signif_threshold as f64 / n_markers.max(1) as f64;
+            let thr = params.signif_threshold as f64 / n_tests.max(1) as f64;
             let corr: Vec<f64> = cells
                 .iter()
-                .map(|c| stats::bonferroni_correct(c.3, n_markers.max(1)))
+                .map(|c| stats::bonferroni_correct(c.3, n_tests.max(1)))
                 .collect();
             let flags: Vec<bool> = cells.iter().map(|c| c.3 < thr).collect();
             (corr, flags, "bonferroni", thr)
@@ -156,21 +164,41 @@ pub fn run_with_source<S: MarkerStream>(
         CorrectionMethod::Fdr => {
             let thr = params.signif_threshold as f64;
             let weighted: Vec<(f64, u64)> = cells.iter().map(|c| (c.3, c.2)).collect();
-            let q = stats::benjamini_hochberg_weighted(&weighted);
+            let q = stats::benjamini_hochberg_weighted_among(&weighted, n_fdr_tests);
             let flags: Vec<bool> = q.iter().map(|&qi| qi < thr).collect();
             (q, flags, "fdr", thr)
         }
     };
 
+    let comparison = Comparison {
+        groups: [&groups.group1, &groups.group2],
+        totals: [total_g1, total_g2],
+        method: params.test_method,
+        correction: params.correction,
+        level: f64::from(params.signif_threshold),
+        n_markers: match params.correction {
+            CorrectionMethod::Fdr => n_fdr_tests,
+            CorrectionMethod::Bonferroni | CorrectionMethod::None => n_tests,
+        },
+    };
+    comparison.warn("distrib");
+    if matches!(params.correction, CorrectionMethod::Fdr) && n_fdr_tests != n_tests {
+        eprintln!(
+            "distrib: FDR uses {n_fdr_tests} tests. {} rows appear only outside the compared groups. Use signif for FDR over all {n_tests} tests",
+            n_tests - n_fdr_tests
+        );
+    }
+
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
     writeln!(
         output,
-        "#source:rsx-distrib;min_depth:{};signif_threshold:{};correction:{};n_markers:{};n_tests:{}",
+        "#source:rsx-distrib;min_depth:{};signif_threshold:{};correction:{};n_markers:{};n_tests:{};n_fdr_tests:{n_fdr_tests};smallest_p:{}",
         params.min_depth,
         Cg(threshold_note),
         corr_label,
         n_markers,
-        n_tests
+        n_tests,
+        comparison.smallest_p()
     )?;
     if params.output_bayes {
         writeln!(
@@ -196,7 +224,11 @@ pub fn run_with_source<S: MarkerStream>(
             count,
             Cg(p),
             Cg(p_corrected_vals[i]),
-            if signif_flags[i] { "True" } else { "False" },
+            if count > 0 && signif_flags[i] {
+                "True"
+            } else {
+                "False"
+            },
             Cg(bias)
         )?;
         if params.output_bayes {

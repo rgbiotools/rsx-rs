@@ -1,4 +1,4 @@
-# Run with: cargo deny check advisories bans sources
+# Run python3 scripts/check_maintenance.py before cargo deny check advisories bans sources.
 
 [graph]
 all-features = true
@@ -6,7 +6,12 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+# CI checks the exact versions in both lockfiles before running cargo-deny.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "Arrow arrays require chrono for temporal values." },
+    { id = "RUSTSEC-2025-0058", reason = "The optional MPI binding uses conv, which requires custom_derive." },
+    { id = "RUSTSEC-2024-0436", reason = "The minimap2 bindings require paste for identifier construction." },
+]
 
 [licenses]
 version = 2

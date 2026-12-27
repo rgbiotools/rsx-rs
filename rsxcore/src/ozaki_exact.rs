@@ -7,9 +7,9 @@
 //! measured prototype: hypergeometric weights for Fisher's exact test, rising
 //! factorials for integer Beta priors, and a correctly rounded rational for
 //! the Yates chi-squared statistic. None of them replaces the device kernels,
-//! which still evaluate `lgamma`.
+//! which work in binary64.
 
-use crate::ln_reduced::{self, LN2_BITS};
+use crate::ln_reduced;
 
 pub use crate::ln_reduced::LN_POLY_ABS_BOUND;
 use crate::stats::BayesFactorModel;
@@ -17,7 +17,7 @@ use crate::stats::BayesFactorModel;
 /// Largest positive integer prior accepted by the exact Bayes factor.
 /// Every integer in `1..=4096` is an exact `f64`, and RAD-seq Beta priors sit
 /// far below this cutoff. Non-integers, including a Jeffreys prior, return
-/// [`None`] so the caller keeps the `lgamma` kernel.
+/// [`None`] so the caller keeps the floating-point kernel.
 pub const MAX_INTEGER_PRIOR: u64 = 4096;
 
 /// A count vector could not be merged.
@@ -447,38 +447,19 @@ fn rational_u128_to_f64(numerator: u128, denominator: u128) -> f64 {
     ratio_to_f64(&Limbs::from_u128(numerator), &Limbs::from_u128(denominator))
 }
 
-/// Natural log of a positive rational, via a correctly rounded significand
-/// and the certified panel polynomial on `[1, 2)`.
-///
-/// The polynomial error is [`ln_reduced::LN_POLY_ABS_BOUND`]. Rounding the
-/// significand adds at most about `2^-53` before the polynomial, and `e * ln 2`
-/// is one `f64` product. This is not a correctly rounded `ln`.
+/// Logarithm of a positive rational. Keep the quotient in the normal
+/// range before rounding it, even when its logarithm is in the thousands.
 fn ln_ratio(numerator: &Limbs, denominator: &Limbs) -> f64 {
-    let rounded = ratio_to_f64(numerator, denominator);
-    if rounded == 0.0 {
-        return f64::NEG_INFINITY;
+    let shift = i64::from(numerator.bit_len()) - i64::from(denominator.bit_len());
+    if shift.abs() < 1022 || numerator.is_zero() || denominator.is_zero() {
+        return ln_reduced::ln_certified(ratio_to_f64(numerator, denominator));
     }
-    if rounded.is_infinite() {
-        return f64::INFINITY;
-    }
-    if rounded.is_nan() || rounded < 0.0 {
-        return f64::NAN;
-    }
-    let bits = rounded.to_bits();
-    let biased = ((bits >> 52) & 0x7ff) as i32;
-    let fraction = bits & ((1u64 << 52) - 1);
-    let ln2 = f64::from_bits(LN2_BITS);
-    if biased == 0 {
-        if fraction == 0 {
-            return f64::NEG_INFINITY;
-        }
-        let exp = 63 - fraction.leading_zeros() as i32;
-        let scale = (fraction as f64) / ((1u64 << (exp as u32)) as f64);
-        return ln_reduced::ln_reduced(scale) + f64::from(exp - 1074) * ln2;
-    }
-    let significand = f64::from_bits((1023u64 << 52) | fraction);
-    let exponent = biased - 1023;
-    ln_reduced::ln_reduced(significand) + f64::from(exponent) * ln2
+    let scaled = if shift < 0 {
+        ratio_to_f64(&numerator.shl((-shift) as u32), denominator)
+    } else {
+        ratio_to_f64(numerator, &denominator.shl(shift as u32))
+    };
+    (shift as f64).mul_add(std::f64::consts::LN_2, ln_reduced::ln_certified(scaled))
 }
 
 #[derive(Clone, Copy)]
@@ -707,8 +688,8 @@ pub fn fisher_probability(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) ->
     fisher_limbs(&table)
 }
 
-/// [`fisher_probability`] clamped to `[1e-16, 1]`, the range the association
-/// commands report.
+/// [`fisher_probability`] clamped to `[1e-16, 1]` for comparison with
+/// [`crate::stats::fisher_exact`].
 #[must_use]
 pub fn fisher_p_value(n_g1: u32, n_g2: u32, total_g1: u32, total_g2: u32) -> f64 {
     fisher_probability(n_g1, n_g2, total_g1, total_g2).clamp(1e-16, 1.0)
@@ -861,8 +842,8 @@ fn bayes_ratio(
 /// Returns [`None`] when a prior is not such an integer or a count exceeds its
 /// margin. The uniform `Beta(1, 1)` case is the binomial form
 /// `(N+1)/((n1+1)(n2+1)) * C(N, K)/(C(n1, k1) C(n2, k2))`, which is the
-/// marginal the `lgamma` kernel computes (the binomial coefficient of the
-/// likelihood is not part of that marginal).
+/// marginal the floating-point kernel computes (the binomial coefficient of
+/// the likelihood is not part of that marginal).
 #[must_use]
 pub fn bayes_factor_integer_prior(
     n_g1: u32,
@@ -1182,6 +1163,36 @@ mod tests {
         assert_eq!(fisher_probability(3, 0, 2, 2), 1.0);
         let p = fisher_p_value(20, 0, 20, 20);
         assert!((1e-16..=1.0).contains(&p));
+    }
+
+    #[test]
+    fn integer_log_evidence_outlives_the_quotient() {
+        let uniform = BayesFactorModel::uniform_v1();
+        let high = ln_bayes_factor_integer_prior(550, 0, 550, 550, &uniform).unwrap();
+        let expected = (1..=550)
+            .map(|i| (1.0 + 550.0 / f64::from(i)).ln())
+            .sum::<f64>()
+            + (1101.0_f64 / 551.0_f64.powi(2)).ln();
+        assert!((high - expected).abs() < 2e-12, "{high}");
+        let prior = BetaPrior {
+            alpha: 1.0,
+            beta: 4096.0,
+        };
+        let model = BayesFactorModel {
+            alternative_group1: prior,
+            alternative_group2: prior,
+            null: BetaPrior {
+                alpha: 4096.0,
+                beta: 1.0,
+            },
+        };
+        let low = ln_bayes_factor_integer_prior(500, 500, 500, 500, &model).unwrap();
+        let expected = 2.0
+            * (1..=500)
+                .map(|i| (f64::from(i) / f64::from(4096 + i)).ln())
+                .sum::<f64>()
+            - (4096.0_f64 / 5096.0).ln();
+        assert!((low - expected).abs() < 1e-11, "{low}");
     }
 
     #[test]

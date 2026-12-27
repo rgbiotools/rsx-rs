@@ -647,6 +647,7 @@ fn map_bayes_flag_changes_output() {
             correction: CorrectionMethod::None,
             test_method: TestMethod::ChiSquared,
             output_bayes: bayes,
+            output_differences: false,
             group1: "M".into(),
             group2: "F".into(),
         })
