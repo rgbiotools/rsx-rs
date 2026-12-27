@@ -32,7 +32,7 @@ the commands already stream.
 
 ## Requirements
 
-- A Rust toolchain (`cargo`, `rustc >= 1.88.0`); see
+- A Rust toolchain (`cargo`, `rustc >= 1.89.0`); see
   <https://rustup.rs>. Minimum supported Rust version is recorded in
   `DESCRIPTION` as `Config/rsxr/MSRV`.
 - The **rsxcore** sources as a sibling of this package (`../rsxcore`

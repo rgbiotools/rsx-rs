@@ -44,7 +44,7 @@
 <span>  <span class="va">table_path</span>,</span>
 <span>  <span class="va">popmap_path</span>,</span>
 <span>  <span class="va">output_file</span>,</span>
-<span>  min_depth <span class="op">=</span> <span class="fl">10L</span>,</span>
+<span>  min_depth <span class="op">=</span> <span class="fl">1L</span>,</span>
 <span>  signif_threshold <span class="op">=</span> <span class="fl">0.05</span>,</span>
 <span>  posterior_threshold <span class="op">=</span> <span class="fl">0.9</span>,</span>
 <span>  bayes_factor_threshold <span class="op">=</span> <span class="fl">10</span>,</span>
@@ -58,8 +58,8 @@
 <span>  bf_group2_beta <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  bf_null_alpha <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  bf_null_beta <span class="op">=</span> <span class="fl">1</span>,</span>
-<span>  group1 <span class="op">=</span> <span class="st">"M"</span>,</span>
-<span>  group2 <span class="op">=</span> <span class="st">"F"</span>,</span>
+<span>  group1 <span class="op">=</span> <span class="st">""</span>,</span>
+<span>  group2 <span class="op">=</span> <span class="st">""</span>,</span>
 <span>  posterior_linked_family <span class="op">=</span> <span class="st">"fixed"</span>,</span>
 <span>  posterior_linked_probability <span class="op">=</span> <span class="va">linked_probability</span>,</span>
 <span>  posterior_linked_alpha <span class="op">=</span> <span class="fl">1</span>,</span>
@@ -135,7 +135,8 @@ prevalence under the null model.</p></dd>
 
 
 <dt id="arg-group-group-">group1, group2<a class="anchor" aria-label="anchor" href="#arg-group-group-"></a></dt>
-<dd><p>Group labels to contrast (e.g. "M", "F").</p></dd>
+<dd><p>Group labels to contrast (e.g. "M", "F"). Without them,
+the two groups of the population map in the order in which it has them.</p></dd>
 
 
 <dt id="arg-posterior-linked-family-posterior-null-family">posterior_linked_family, posterior_null_family<a class="anchor" aria-label="anchor" href="#arg-posterior-linked-family-posterior-null-family"></a></dt>
@@ -183,7 +184,7 @@ for null-marker prevalence.</p></dd>
 <span class="r-in"><span><span class="va">out</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">td</span>, <span class="st">"triage.tsv"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">rsx_triage</span><span class="op">(</span><span class="va">tbl</span>, <span class="va">pop</span>, <span class="va">out</span>, min_depth <span class="op">=</span> <span class="fl">1L</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/readLines.html" class="external-link">readLines</a></span><span class="op">(</span><span class="va">out</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "#source:rsx-triage;min_depth:1;signif_threshold:0.05;posterior_threshold:0.9;bayes_factor_threshold:10;prior_probability:0.01;linked_probability:0.9;n_markers:1"                                                                                                       </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "#source:rsx-triage;min_depth:1;signif_threshold:0.05;posterior_threshold:0.9;bayes_factor_threshold:10;prior_probability:0.01;linked_probability:0.9;n_markers:1;smallest_p:0.00389242"                                                                                 </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [2] "id\tsequence\tGroup1\tGroup1_Present\tGroup1_Total\tGroup1_Penetrance\tGroup2\tGroup2_Present\tGroup2_Total\tGroup2_Penetrance\tBias_Direction\tBias\tP\tCorrectedP\tBayes_Factor\tPosterior_SexLinked\tStrict_Call\tPosterior_Call\tBayes_Factor_Call\tCandidate_Class"</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [3] "0\tAAAAAAAA\tM\t6\t6\t1\tF\t0\t6\t0\tM-biased\t1\t0.00389242\t0.00389242\t245.143\t0.853856\ttrue\tfalse\ttrue\tstrict_only"                                                                                                                                            </span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/unlink.html" class="external-link">unlink</a></span><span class="op">(</span><span class="va">td</span>, recursive <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>

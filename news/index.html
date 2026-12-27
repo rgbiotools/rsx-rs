@@ -34,6 +34,23 @@
     </div>
 
     <div class="section level2">
+<h2 class="pkg-version" data-toc-text="development version" id="rsxr-development-version">rsxr (development version)<a class="anchor" aria-label="anchor" href="#rsxr-development-version"></a></h2>
+<div class="section level4">
+<h4 id="changed-development-version">Changed<a class="anchor" aria-label="anchor" href="#changed-development-version"></a></h4>
+<ul><li>The package needs Rust 1.89 or newer to build (1.88 before), because the numerics of the engine come from <code>rgsafemath-core</code>.</li>
+</ul></div>
+<div class="section level4">
+<h4 id="fixed-development-version">Fixed<a class="anchor" aria-label="anchor" href="#fixed-development-version"></a></h4>
+<ul><li>
+<code><a href="../reference/rsx_triage.html">rsx_triage()</a></code> has <code>min_depth = 1L</code> instead of <code>10L</code>, and <code><a href="../reference/rsx_depth.html">rsx_depth()</a></code> has <code>min_frequency = 0.75</code> instead of <code>0.5</code>.</li>
+<li>
+<code><a href="../reference/rsx_triage.html">rsx_triage()</a></code> compares the two groups of the population map in the order in which the map has them. It compared <code>"M"</code> with <code>"F"</code>, so a map with other names gave an error, and a map with a female in the first line gave the columns of the groups and the sign of <code>Bias</code> the other way round from <code>rsx triage</code>. Name the groups (<code>group1 = "M", group2 = "F"</code>) to choose the order.</li>
+<li>With these defaults a call without options gives the result of the command line.</li>
+<li>
+<code>group1</code> or <code>group2</code> alone is enough when the population map has two groups. The name was ignored when the other one was missing.</li>
+</ul></div>
+</div>
+    <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.2.0" id="rsxr-020">rsxr 0.2.0<a class="anchor" aria-label="anchor" href="#rsxr-020"></a></h2>
 <div class="section level4">
 <h4 id="added-0-2-0">Added<a class="anchor" aria-label="anchor" href="#added-0-2-0"></a></h4>

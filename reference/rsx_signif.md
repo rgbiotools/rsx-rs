@@ -62,7 +62,8 @@ rsx_signif(
 
 - group1, group2:
 
-  Group labels to contrast (e.g. "M", "F").
+  Group labels to contrast (e.g. "M", "F"). Without them, the two groups
+  of the population map in the order in which it has them.
 
 - correction:
 
@@ -153,8 +154,8 @@ out <- file.path(td, "signif.tsv")
 rsx_signif(tbl, pop, out, group1 = "M", group2 = "F",
            test = "fisher", correction = "fdr")
 readLines(out)
-#> [1] "#source:rsx-signif;min_depth:1;signif_threshold:0.05;correction:fdr;test:fisher;n_markers:1"
-#> [2] "id\tsequence\tm1\tm2\tm3\tm4\tm5\tm6\tf1\tf2\tf3\tf4\tf5\tf6"                               
-#> [3] "0\tAAAAAAAA\t12\t12\t12\t12\t12\t12\t0\t0\t0\t0\t0\t0"                                      
+#> [1] "#source:rsx-signif;min_depth:1;signif_threshold:0.05;correction:fdr;test:fisher;n_markers:1;smallest_p:0.0021645"
+#> [2] "id\tsequence\tm1\tm2\tm3\tm4\tm5\tm6\tf1\tf2\tf3\tf4\tf5\tf6"                                                    
+#> [3] "0\tAAAAAAAA\t12\t12\t12\t12\t12\t12\t0\t0\t0\t0\t0\t0"                                                           
 unlink(td, recursive = TRUE)
 ```

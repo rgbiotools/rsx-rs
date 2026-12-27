@@ -97,7 +97,8 @@
 
 
 <dt id="arg-group-group-">group1, group2<a class="anchor" aria-label="anchor" href="#arg-group-group-"></a></dt>
-<dd><p>Group labels to contrast (e.g. "M", "F").</p></dd>
+<dd><p>Group labels to contrast (e.g. "M", "F"). Without them,
+the two groups of the population map in the order in which it has them.</p></dd>
 
 
 <dt id="arg-correction">correction<a class="anchor" aria-label="anchor" href="#arg-correction"></a></dt>
@@ -185,16 +186,16 @@ for null-marker prevalence.</p></dd>
 <span class="r-in"><span><span class="va">out</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">td</span>, <span class="st">"distrib.tsv"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">rsx_distrib</span><span class="op">(</span><span class="va">tbl</span>, <span class="va">pop</span>, <span class="va">out</span>, group1 <span class="op">=</span> <span class="st">"M"</span>, group2 <span class="op">=</span> <span class="st">"F"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/readLines.html" class="external-link">readLines</a></span><span class="op">(</span><span class="va">out</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [1] "#source:rsx-distrib;min_depth:1;signif_threshold:0.05;correction:bonferroni;n_markers:1;n_tests:1"</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [2] "M\tF\tMarkers\tP\tCorrectedP\tSignif\tBias"                                                       </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [3] "0\t1\t0\t1\t1\tFalse\t-0.5"                                                                       </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [4] "0\t2\t0\t0.317311\t0.317311\tFalse\t-1"                                                           </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [5] "1\t0\t0\t1\t1\tFalse\t0.5"                                                                        </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [6] "1\t1\t0\t1\t1\tFalse\t0"                                                                          </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [7] "1\t2\t0\t1\t1\tFalse\t-0.5"                                                                       </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [8] "2\t0\t1\t0.317311\t0.317311\tFalse\t1"                                                            </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [9] "2\t1\t0\t1\t1\tFalse\t0.5"                                                                        </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [10] "2\t2\t0\t1\t1\tFalse\t0"                                                                          </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [1] "#source:rsx-distrib;min_depth:1;signif_threshold:0.05;correction:bonferroni;n_markers:1;n_tests:1;n_fdr_tests:1;smallest_p:0.317311"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [2] "M\tF\tMarkers\tP\tCorrectedP\tSignif\tBias"                                                                                         </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [3] "0\t1\t0\t1\t1\tFalse\t-0.5"                                                                                                         </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [4] "0\t2\t0\t0.317311\t0.317311\tFalse\t-1"                                                                                             </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [5] "1\t0\t0\t1\t1\tFalse\t0.5"                                                                                                          </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [6] "1\t1\t0\t1\t1\tFalse\t0"                                                                                                            </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [7] "1\t2\t0\t1\t1\tFalse\t-0.5"                                                                                                         </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [8] "2\t0\t1\t0.317311\t0.317311\tFalse\t1"                                                                                              </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [9] "2\t1\t0\t1\t1\tFalse\t0.5"                                                                                                          </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [10] "2\t2\t0\t1\t1\tFalse\t0"                                                                                                            </span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/unlink.html" class="external-link">unlink</a></span><span class="op">(</span><span class="va">td</span>, recursive <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
 </code></pre></div>
     </div>

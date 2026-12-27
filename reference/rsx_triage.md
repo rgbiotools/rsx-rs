@@ -9,7 +9,7 @@ rsx_triage(
   table_path,
   popmap_path,
   output_file,
-  min_depth = 10L,
+  min_depth = 1L,
   signif_threshold = 0.05,
   posterior_threshold = 0.9,
   bayes_factor_threshold = 10,
@@ -23,8 +23,8 @@ rsx_triage(
   bf_group2_beta = 1,
   bf_null_alpha = 1,
   bf_null_beta = 1,
-  group1 = "M",
-  group2 = "F",
+  group1 = "",
+  group2 = "",
   posterior_linked_family = "fixed",
   posterior_linked_probability = linked_probability,
   posterior_linked_alpha = 1,
@@ -99,7 +99,8 @@ rsx_triage(
 
 - group1, group2:
 
-  Group labels to contrast (e.g. "M", "F").
+  Group labels to contrast (e.g. "M", "F"). Without them, the two groups
+  of the population map in the order in which it has them.
 
 - posterior_linked_family, posterior_null_family:
 
@@ -142,7 +143,7 @@ writeLines(c(paste(m, "M", sep = "\t"), paste(f, "F", sep = "\t")), pop)
 out <- file.path(td, "triage.tsv")
 rsx_triage(tbl, pop, out, min_depth = 1L)
 readLines(out)
-#> [1] "#source:rsx-triage;min_depth:1;signif_threshold:0.05;posterior_threshold:0.9;bayes_factor_threshold:10;prior_probability:0.01;linked_probability:0.9;n_markers:1"                                                                                                       
+#> [1] "#source:rsx-triage;min_depth:1;signif_threshold:0.05;posterior_threshold:0.9;bayes_factor_threshold:10;prior_probability:0.01;linked_probability:0.9;n_markers:1;smallest_p:0.00389242"                                                                                 
 #> [2] "id\tsequence\tGroup1\tGroup1_Present\tGroup1_Total\tGroup1_Penetrance\tGroup2\tGroup2_Present\tGroup2_Total\tGroup2_Penetrance\tBias_Direction\tBias\tP\tCorrectedP\tBayes_Factor\tPosterior_SexLinked\tStrict_Call\tPosterior_Call\tBayes_Factor_Call\tCandidate_Class"
 #> [3] "0\tAAAAAAAA\tM\t6\t6\t1\tF\t0\t6\t0\tM-biased\t1\t0.00389242\t0.00389242\t245.143\t0.853856\ttrue\tfalse\ttrue\tstrict_only"                                                                                                                                            
 unlink(td, recursive = TRUE)

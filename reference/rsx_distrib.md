@@ -61,7 +61,8 @@ rsx_distrib(
 
 - group1, group2:
 
-  Group labels to contrast (e.g. "M", "F").
+  Group labels to contrast (e.g. "M", "F"). Without them, the two groups
+  of the population map in the order in which it has them.
 
 - correction:
 
@@ -144,15 +145,15 @@ writeLines(c("m1\tM", "m2\tM", "f1\tF", "f2\tF"), pop)
 out <- file.path(td, "distrib.tsv")
 rsx_distrib(tbl, pop, out, group1 = "M", group2 = "F")
 readLines(out)
-#>  [1] "#source:rsx-distrib;min_depth:1;signif_threshold:0.05;correction:bonferroni;n_markers:1;n_tests:1"
-#>  [2] "M\tF\tMarkers\tP\tCorrectedP\tSignif\tBias"                                                       
-#>  [3] "0\t1\t0\t1\t1\tFalse\t-0.5"                                                                       
-#>  [4] "0\t2\t0\t0.317311\t0.317311\tFalse\t-1"                                                           
-#>  [5] "1\t0\t0\t1\t1\tFalse\t0.5"                                                                        
-#>  [6] "1\t1\t0\t1\t1\tFalse\t0"                                                                          
-#>  [7] "1\t2\t0\t1\t1\tFalse\t-0.5"                                                                       
-#>  [8] "2\t0\t1\t0.317311\t0.317311\tFalse\t1"                                                            
-#>  [9] "2\t1\t0\t1\t1\tFalse\t0.5"                                                                        
-#> [10] "2\t2\t0\t1\t1\tFalse\t0"                                                                          
+#>  [1] "#source:rsx-distrib;min_depth:1;signif_threshold:0.05;correction:bonferroni;n_markers:1;n_tests:1;n_fdr_tests:1;smallest_p:0.317311"
+#>  [2] "M\tF\tMarkers\tP\tCorrectedP\tSignif\tBias"                                                                                         
+#>  [3] "0\t1\t0\t1\t1\tFalse\t-0.5"                                                                                                         
+#>  [4] "0\t2\t0\t0.317311\t0.317311\tFalse\t-1"                                                                                             
+#>  [5] "1\t0\t0\t1\t1\tFalse\t0.5"                                                                                                          
+#>  [6] "1\t1\t0\t1\t1\tFalse\t0"                                                                                                            
+#>  [7] "1\t2\t0\t1\t1\tFalse\t-0.5"                                                                                                         
+#>  [8] "2\t0\t1\t0.317311\t0.317311\tFalse\t1"                                                                                              
+#>  [9] "2\t1\t0\t1\t1\tFalse\t0.5"                                                                                                          
+#> [10] "2\t2\t0\t1\t1\tFalse\t0"                                                                                                            
 unlink(td, recursive = TRUE)
 ```
