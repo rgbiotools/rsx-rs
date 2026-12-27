@@ -29,6 +29,7 @@ import re
 from typing import Any, Literal, Protocol, TypeVar
 
 import narwhals as nw
+
 try:
     # narwhals < 2.x
     from narwhals.typing import IntoDataFrame, DataFrame as NWDataFrame  # type: ignore[attr-defined]
@@ -89,7 +90,9 @@ def _arrow_index(table: Any) -> tuple[Any, list[str]]:
                 f"Arrow index {name!r} has {len(values)} entries for {table.num_rows} rows. "
                 "Convert with preserve_index=True before slicing or filtering."
             )
-        table = table.add_column(len(named), str(name), pa.array(values, type=pa.int64()))
+        table = table.add_column(
+            len(named), str(name), pa.array(values, type=pa.int64())
+        )
         named.append(str(name))
     return table, named
 
