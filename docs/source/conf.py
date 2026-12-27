@@ -63,7 +63,7 @@ html_theme_options = {
     "globaltoc_expand_depth": 1,
     "light_logo": "_static/logo-light.svg",
     "dark_logo": "_static/logo-dark.svg",
-    "og_image_url": "https://rsx.rgoswami.me/_static/og-image.png",
+    "og_image_url": "https://rsx.rgoswami.me/_static/preview.png",
     "nav_links": [
         {"title": "Quickstart", "url": "tutorials/quickstart"},
         {
@@ -283,6 +283,13 @@ def _rsx_page_meta(app, pagename, templatename, context, doctree):
             "for RAD-seq sex determination."
         )
     context["rsx_description"] = _clip_chars(raw, 155)
+    # Shibuya chooses a large card when the page declares a cover.
+    page_meta = dict(meta or {})
+    page_meta["cover"] = (
+        page_meta.get("cover") or page_meta.get("image") or html_theme_options["og_image_url"]
+    )
+    page_meta["description"] = context["rsx_description"]
+    context["meta"] = page_meta
     context["rsx_title"] = " ".join(str(context.get("title") or project).split())
     master = getattr(app.config, "master_doc", "index")
     if pagename in ("index", master):
