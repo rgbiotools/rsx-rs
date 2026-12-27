@@ -165,6 +165,13 @@ tbl = pyrsx.MarkerTable.from_path("markers.tsv")
 See the =rsx-python/= tree and PyPI project page for the full surface
 (=from_dataframe=, Arrow adapters, custom triage parameters).
 
+A pandas index named =id= counts as the marker identifier even when
+Arrow stores the range in the schema alone. An unnamed index supplies
+row labels and is ignored. Before filtering or slicing an Arrow table
+whose identifiers come from the index, use
+=pyarrow.Table.from_pandas(frame, preserve_index=True)=. This gives
+each row its identifier even when only some rows are kept.
+
 * R (=rsxr=)
 
 **Install** (package lives in the =rsx-r/= subdirectory of this monorepo)

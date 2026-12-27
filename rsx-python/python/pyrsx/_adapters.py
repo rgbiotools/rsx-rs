@@ -29,6 +29,7 @@ import re
 from typing import Any, Literal, Protocol, TypeVar
 
 import narwhals as nw
+
 try:
     # narwhals < 2.x
     from narwhals.typing import IntoDataFrame, DataFrame as NWDataFrame  # type: ignore[attr-defined]
@@ -66,6 +67,36 @@ def to_narwhals(df: IntoDataFrame | NWDataFrame) -> NWDataFrame:
 _ROW_LABELS = re.compile(r"__index_level_\d+__")
 
 
+def _arrow_index(table: Any) -> tuple[Any, list[str]]:
+    """Recover physical and metadata-only pandas index columns in level order."""
+    import pyarrow as pa
+
+    named = []
+    for level in (table.schema.pandas_metadata or {}).get("index_columns", []):
+        if isinstance(level, str):
+            if level in table.column_names and not _ROW_LABELS.fullmatch(level):
+                named.append(level)
+            continue
+
+        # A named RangeIndex can hold the only copy of the marker identifiers.
+        if not isinstance(level, dict) or level.get("kind") != "range":
+            continue
+        name = level.get("name")
+        if name is None or name in table.column_names:
+            continue
+        values = range(level["start"], level["stop"], level["step"])
+        if len(values) != table.num_rows:
+            raise ValueError(
+                f"Arrow index {name!r} has {len(values)} entries for {table.num_rows} rows. "
+                "Convert with preserve_index=True before slicing or filtering."
+            )
+        table = table.add_column(
+            len(named), str(name), pa.array(values, type=pa.int64())
+        )
+        named.append(str(name))
+    return table, named
+
+
 def table_columns(df: Any) -> NWDataFrame:
     """The columns of a table as a narwhals DataFrame, with the index of pandas resolved.
 
@@ -85,19 +116,12 @@ def table_columns(df: Any) -> NWDataFrame:
             for level, name in enumerate(names)
             if name is None or name in native.columns
         ]
-        # The copy shares the data and has an index of its own
-        native = native.copy(deep=False)
         if labels:
-            native.reset_index(level=labels, drop=True, inplace=True)
+            native = native.reset_index(level=labels, drop=True)
         if len(labels) < len(names):
-            native.reset_index(inplace=True)
+            native = native.reset_index()
     elif nw.dependencies.is_pyarrow_table(native):
-        index = (native.schema.pandas_metadata or {}).get("index_columns", [])
-        named = [
-            name
-            for name in index
-            if name in native.column_names and not _ROW_LABELS.fullmatch(name)
-        ]
+        native, named = _arrow_index(native)
 
     frame = to_narwhals(native)
     columns = named + [
