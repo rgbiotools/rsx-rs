@@ -6,6 +6,21 @@ Release highlights, HPC distribution milestones, publications, and ecosystem
 updates for ~rsx~. Subscribe via the [[https://rsx.rgoswami.me/feed.xml][Atom feed]]
 or watch releases on [[https://github.com/rgbiotools/rsx-rs/releases][GitHub]].
 
+* December 2026 - v0.6.0 measures what a marker screen can detect
+
+With 15 males and 15 females, the default test cannot find even a
+marker in every male and no female above 156,919 tests. The first
+line of =signif= gives the smallest possible p-value for your sample.
+The [[file:explanation/power.org][power guide]] shows how depth, sample size and
+library composition affect the result across 3,200 simulated tables.
+
+=sexcheck= now records the size of the panel used to learn the markers
+and matches libraries when read depth separates the groups. A warning lists
+cutoffs that reverse the direction on the same panel. The
+=carriage= header separates the tests used for correction from the
+markers that needed a likelihood fit. For the same 77 fish, changing
+only the labels varied the number of fits from 29,263 to 962,637.
+
 * December 2026 — v0.5.0: =rsx carriage=, a test for libraries that lose fragments
 
 - *Association with who carries a marker* :: The other tests take a marker without reads

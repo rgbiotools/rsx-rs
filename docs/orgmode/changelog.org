@@ -15,6 +15,10 @@ the library and CLI are versioned on
 
 * Recent releases
 
+- *0.6.0* -- =sexcheck= compares library depth before assigning a system.
+  =signif= reports the smallest attainable p-value. The manual gives the
+  number of tests that can pass, the behaviour of =carriage= under library
+  imbalance and the measured error rates on tables with known carriers.
 - *0.5.0* -- =rsx carriage=: association with who carries a marker, for libraries that
   differ in depth or lose fragments. It learns the expected depth of a carrier from
   common markers, reports what the libraries explain, and warns when the groups differ

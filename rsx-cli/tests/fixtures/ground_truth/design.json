@@ -1,0 +1,18 @@
+{
+  "scenario": "grid",
+  "fish": 20,
+  "depth": 20.0,
+  "library": "one",
+  "system": "XY",
+  "y_types": [
+    1.0
+  ],
+  "families": "none",
+  "populations": "one",
+  "wrong_sex": 0.0,
+  "others": 0,
+  "two_lengths": false,
+  "star": false,
+  "scale": 0.05,
+  "seed": 1
+}

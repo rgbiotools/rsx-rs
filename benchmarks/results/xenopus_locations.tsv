@@ -1,0 +1,11 @@
+map	F	M	original_labels	direction	region	elsewhere	unplaced	F_seen	F_possible	M_seen	M_possible
+family.recorded	8	8	16	F	747	122	655	24158	25908	575	22860
+family.recorded	8	8	16	M	59	33	91	406	3111	1422	2745
+family.matched11	7	7	5	F	0	4	3	46	119	32	119
+family.matched11	7	7	5	M	0	0	0	0	0	0	0
+familydeep.recorded	7	7	14	F	606	47	472	16759	16875	65	3375
+familydeep.recorded	7	7	14	M	4	12	5	128	315	44	63
+familydeep.free11	7	7	7	F	0	9	9	93	216	64	108
+familydeep.free11	7	7	7	M	0	0	0	0	0	0	0
+wildwest.free09	13	15	12	F	0	2	1	0	0	0	0
+wildwest.free09	13	15	12	M	0	0	0	0	0	0	0

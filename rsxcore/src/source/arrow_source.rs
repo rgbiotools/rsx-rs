@@ -9,23 +9,24 @@
 //! produces so the existing command logic does not have to care which
 //! source it received.
 
-use std::borrow::Cow;
 use std::io;
 use std::sync::Arc;
 
-use arrow::array::{
-    Array, ArrowPrimitiveType, AsArray, Float32Array, Float64Array, GenericStringArray, Int8Array,
-    Int16Array, Int32Array, Int64Array, LargeStringArray, OffsetSizeTrait, PrimitiveArray,
-    StringArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
-};
-use arrow::datatypes::SchemaRef;
+use arrow::array::{Array, ArrayRef, AsArray};
+use arrow::datatypes::{DataType, Field, Schema, SchemaRef, UInt16Type};
 use arrow::record_batch::RecordBatch;
 
+use crate::bitset::BitsetRow;
 use crate::io::table_io::TableHeader;
 use crate::marker::Marker;
 use crate::popmap::Popmap;
 
 use super::MarkerStream;
+use super::columns::{Text, copy_text, depth_column, is_depths, text_column};
+
+/// Rows that one task of a parallel walk reads.
+#[cfg(feature = "parallel")]
+const ROWS_PER_PIECE: usize = 8_192;
 
 /// In-memory Arrow source. Holds Arc'd RecordBatches so cloning is cheap
 /// (parallel iteration shares the underlying buffers).
@@ -33,39 +34,61 @@ pub struct ArrowMarkerSource {
     header: TableHeader,
     groups: Vec<String>,
     min_depth: u16,
+    /// Id and sequence as strings, and each depth column as `UInt16` without nulls
     batches: Arc<[RecordBatch]>,
 }
 
 impl ArrowMarkerSource {
     /// Build a source from already-decoded RecordBatches.
     /// All batches must share the same schema (id, sequence, ind1, …, indN).
+    ///
+    /// Ids and sequences are strings, numbers or dictionaries of them. Depths are whole numbers
+    /// of an integer or floating-point type, or text that spells one, and more than 65535 counts
+    /// as 65535. A null is empty text or a depth of 0. An error names the column of any other
+    /// type, and the column and row of a value that is not a depth.
     pub fn from_batches(
         batches: Vec<RecordBatch>,
         popmap: Option<&Popmap>,
         min_depth: u16,
     ) -> Result<Self, ArrowSourceError> {
-        let schema: SchemaRef = if let Some(b) = batches.first() {
-            b.schema()
-        } else {
-            return Err(ArrowSourceError::EmptyInput);
-        };
-        for b in &batches {
-            if b.schema() != schema {
-                return Err(ArrowSourceError::HeterogeneousSchemas);
-            }
-        }
+        Self::from_stream(batches.into_iter().map(Ok), popmap, min_depth)
+    }
 
-        if schema.fields().len() < 3 {
-            return Err(ArrowSourceError::ShortSchema(schema.fields().len()));
+    /// Convert each batch before the next one is taken, so that only one is in memory as it was
+    /// stored.
+    fn from_stream(
+        stream: impl Iterator<Item = Result<RecordBatch, ArrowSourceError>>,
+        popmap: Option<&Popmap>,
+        min_depth: u16,
+    ) -> Result<Self, ArrowSourceError> {
+        let mut first: Option<(SchemaRef, u16)> = None;
+        let mut batches = Vec::new();
+        let mut n_rows = 0;
+        for batch in stream {
+            let batch = batch?;
+            match &first {
+                Some((schema, _)) if *schema != batch.schema() => {
+                    return Err(ArrowSourceError::HeterogeneousSchemas);
+                }
+                Some(_) => {}
+                None => {
+                    let individuals = match batch.num_columns() {
+                        columns @ ..3 => return Err(ArrowSourceError::ShortSchema(columns)),
+                        columns => columns - 2,
+                    };
+                    let n_individuals = u16::try_from(individuals)
+                        .map_err(|_| ArrowSourceError::TooManyIndividuals(individuals))?;
+                    first = Some((batch.schema(), n_individuals));
+                }
+            }
+            batches.push(convert(&batch, n_rows)?);
+            n_rows += batch.num_rows();
         }
+        let (schema, n_individuals) = first.ok_or(ArrowSourceError::EmptyInput)?;
 
         let columns: Vec<String> = schema.fields().iter().map(|f| f.name().clone()).collect();
-        let n_individuals = u16::try_from(columns.len() - 2)
-            .map_err(|_| ArrowSourceError::TooManyIndividuals(columns.len() - 2))?;
-        let n_markers: u64 = batches.iter().map(|b| b.num_rows() as u64).sum();
-
         let header = TableHeader {
-            n_markers,
+            n_markers: n_rows as u64,
             n_individuals,
             columns,
         };
@@ -97,11 +120,9 @@ impl ArrowMarkerSource {
         let cursor = io::Cursor::new(bytes);
         let reader = arrow::ipc::reader::StreamReader::try_new(cursor, None)
             .map_err(|e| ArrowSourceError::IpcRead(e.to_string()))?;
-        let mut batches = Vec::new();
-        for b in reader {
-            batches.push(b.map_err(|e| ArrowSourceError::IpcRead(e.to_string()))?);
-        }
-        Self::from_batches(batches, popmap, min_depth)
+        let batches =
+            reader.map(|batch| batch.map_err(|e| ArrowSourceError::IpcRead(e.to_string())));
+        Self::from_stream(batches, popmap, min_depth)
     }
 
     /// Number of markers across all batches (cached on the header).
@@ -114,7 +135,8 @@ impl ArrowMarkerSource {
         self.header.n_individuals
     }
 
-    /// Borrow the underlying batches (e.g. for re-spilling to Parquet).
+    /// Borrow the converted batches (e.g. for spilling to Parquet): id and sequence of one of
+    /// the string types, and depths as `UInt16` without nulls.
     pub fn batches(&self) -> &[RecordBatch] {
         &self.batches
     }
@@ -130,31 +152,64 @@ impl ArrowMarkerSource {
     where
         F: FnMut(&Marker),
     {
-        let mut marker = Marker::new(n_individuals);
         for batch in batches {
-            let cols: Vec<Column> = batch
-                .columns()
-                .iter()
-                .map(|c| Column::new(c.as_ref()))
-                .collect();
+            Self::filter_batch(
+                batch,
+                n_individuals,
+                min_depth,
+                |_, _| Some(()),
+                |(), marker| f(marker),
+            );
+        }
+    }
 
-            for row in 0..batch.num_rows() {
-                marker.reset(false);
-                marker.id.push_str(&cols[0].text(row));
-                marker.sequence.push_str(&cols[1].text(row));
-
-                for ind_idx in 0..n_individuals as usize {
-                    let depth = cols[ind_idx + 2].depth(row);
-                    marker.individual_depths[ind_idx] = depth;
-                    if depth >= min_depth {
-                        marker.presence.set(ind_idx);
-                        marker.n_individuals += 1;
-                    }
+    /// Read the depths of each row, ask `pred`, and read id and sequence only for the
+    /// rows that pass.
+    fn filter_batch<K, P, F>(
+        batch: &RecordBatch,
+        n_individuals: u16,
+        min_depth: u16,
+        pred: P,
+        mut found: F,
+    ) where
+        P: Fn(&BitsetRow, u32) -> Option<K>,
+        F: FnMut(K, &Marker),
+    {
+        let mut marker = Marker::new(n_individuals);
+        let ids = Text::new(batch.column(0));
+        let sequences = Text::new(batch.column(1));
+        let depths = depth_values(batch);
+        for row in 0..batch.num_rows() {
+            marker.reset(false);
+            for (ind_idx, column) in depths.iter().enumerate() {
+                let depth = column[row];
+                marker.individual_depths[ind_idx] = depth;
+                if depth >= min_depth {
+                    marker.presence.set(ind_idx);
+                    marker.n_individuals += 1;
                 }
-
-                f(&marker);
+            }
+            if let Some(key) = pred(&marker.presence, marker.n_individuals) {
+                marker.id.push_str(ids.cell(row));
+                marker.sequence.push_str(sequences.cell(row));
+                found(key, &marker);
             }
         }
+    }
+
+    /// The batches in table order, cut to at most [`ROWS_PER_PIECE`] rows. A data frame
+    /// often comes as one batch, which would leave nothing to share. The pieces refer to
+    /// the buffers of the batch and copy nothing.
+    #[cfg(feature = "parallel")]
+    fn pieces(&self) -> Vec<RecordBatch> {
+        let mut pieces = Vec::new();
+        for batch in self.batches.iter() {
+            for start in (0..batch.num_rows()).step_by(ROWS_PER_PIECE) {
+                let rows = ROWS_PER_PIECE.min(batch.num_rows() - start);
+                pieces.push(batch.slice(start, rows));
+            }
+        }
+        pieces
     }
 }
 
@@ -196,47 +251,15 @@ impl MarkerStream for ArrowMarkerSource {
         let n_ind = self.header.n_individuals as usize;
         let mut frequency = vec![0u32; n_ind + 1];
         for batch in self.batches.iter() {
-            let n_rows = batch.num_rows();
-            if n_rows == 0 {
-                continue;
+            // Walk each column contiguously and accumulate one presence count per row.
+            let mut row_counts = vec![0u16; batch.num_rows()];
+            for column in depth_values(batch) {
+                for (count, depth) in row_counts.iter_mut().zip(column) {
+                    *count += u16::from(*depth >= min_depth);
+                }
             }
-
-            let typed_depth_cols: Option<Vec<&UInt16Array>> = (0..n_ind)
-                .map(|i| {
-                    batch
-                        .column(i + 2)
-                        .as_any()
-                        .downcast_ref::<UInt16Array>()
-                        .filter(|column| column.null_count() == 0)
-                })
-                .collect();
-
-            if let Some(depth_cols) = typed_depth_cols {
-                // Canonical marker tables store u16 depths without nulls. Walk
-                // each Arrow value buffer contiguously and accumulate one
-                // presence count per row, avoiding a type dispatch per cell.
-                let mut row_counts = vec![0u16; n_rows];
-                for column in depth_cols {
-                    for (count, depth) in row_counts.iter_mut().zip(column.values().iter()) {
-                        *count += u16::from(*depth >= min_depth);
-                    }
-                }
-                for present in row_counts {
-                    frequency[present as usize] += 1;
-                }
-            } else {
-                // Mixed, nullable, and non-u16 inputs retain the saturating
-                // conversion contract shared with Marker materialisation.
-                let depth_cols: Vec<Column> = (0..n_ind)
-                    .map(|i| Column::new(batch.column(i + 2).as_ref()))
-                    .collect();
-                for row in 0..n_rows {
-                    let present = depth_cols
-                        .iter()
-                        .filter(|column| column.depth(row) >= min_depth)
-                        .count();
-                    frequency[present] += 1;
-                }
+            for present in row_counts {
+                frequency[present as usize] += 1;
             }
         }
         Some(Ok(frequency))
@@ -250,8 +273,8 @@ impl MarkerStream for ArrowMarkerSource {
         use rayon::prelude::*;
         let n_ind = self.header.n_individuals;
         let min_depth = self.min_depth;
-        self.batches.par_iter().for_each(|batch| {
-            let single = std::slice::from_ref(batch);
+        self.pieces().par_iter().for_each(|piece| {
+            let single = std::slice::from_ref(piece);
             Self::for_each_in_batches(single, n_ind, min_depth, |m| f(m));
         });
         Ok(())
@@ -279,17 +302,103 @@ impl MarkerStream for ArrowMarkerSource {
 
         let init_for_reduce = init.clone();
         let res = self
-            .batches
+            .pieces()
             .par_iter()
-            .map(|batch| {
-                let mut local = init.clone();
-                let single = std::slice::from_ref(batch);
-                Self::for_each_in_batches(single, n_ind, min_depth, |m| fold(&mut local, m));
-                local
-            })
+            .fold(
+                || init.clone(),
+                |mut local, piece| {
+                    let single = std::slice::from_ref(piece);
+                    Self::for_each_in_batches(single, n_ind, min_depth, |m| fold(&mut local, m));
+                    local
+                },
+            )
             .reduce(|| init_for_reduce.clone(), reduce);
         Ok(res)
     }
+
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_collect<T, F>(&self, filter_map: F) -> io::Result<Vec<T>>
+    where
+        T: Send,
+        F: Fn(&Marker) -> Option<T> + Send + Sync,
+    {
+        // The filter may ask for id and sequence, so every row is read in full.
+        let found =
+            self.par_filter_map_presence(|_, _| Some(()), |(), marker| filter_map(marker))?;
+        Ok(found.into_iter().flatten().collect())
+    }
+
+    #[cfg(feature = "parallel")]
+    fn par_filter_map_presence<K, T, P, M>(&self, pred: P, materialize: M) -> io::Result<Vec<T>>
+    where
+        T: Send,
+        P: Fn(&BitsetRow, u32) -> Option<K> + Send + Sync,
+        M: Fn(K, &Marker) -> T + Send + Sync,
+    {
+        use rayon::prelude::*;
+        let n_ind = self.header.n_individuals;
+        let min_depth = self.min_depth;
+        let parts: Vec<Vec<T>> = self
+            .pieces()
+            .par_iter()
+            .map(|piece| {
+                let mut part = Vec::new();
+                Self::filter_batch(piece, n_ind, min_depth, &pred, |key, marker| {
+                    part.push(materialize(key, marker));
+                });
+                part
+            })
+            .collect();
+        Ok(parts.into_iter().flatten().collect())
+    }
+}
+
+/// A batch with the types that the source reads. `first_row` is the number of rows before it.
+///
+/// The columns of a batch from a stream are parts of one block of memory, which stays until the
+/// last of them is dropped. When the depths are stored as they are read, they are most of that
+/// block, and the batch keeps it. Otherwise no column of the result has a part of it.
+fn convert(batch: &RecordBatch, first_row: usize) -> Result<RecordBatch, ArrowSourceError> {
+    let schema = batch.schema();
+    let keep = batch.columns().iter().skip(2).all(is_depths);
+    let convert_column = |index: usize| -> Result<ArrayRef, ArrowSourceError> {
+        let (name, column) = (schema.field(index).name(), batch.column(index));
+        Ok(match column.data_type() {
+            _ if index >= 2 && keep => Arc::clone(column),
+            _ if index >= 2 => Arc::new(depth_column(name, column, first_row)?),
+            DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View if keep => Arc::clone(column),
+            DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => copy_text(column)?,
+            _ => Arc::new(text_column(name, column, first_row)?),
+        })
+    };
+
+    let indices = 0..batch.num_columns();
+    #[cfg(feature = "parallel")]
+    let columns: Vec<_> = {
+        use rayon::prelude::*;
+        indices.into_par_iter().map(convert_column).collect()
+    };
+    #[cfg(not(feature = "parallel"))]
+    let columns: Vec<_> = indices.map(convert_column).collect();
+    // The error is that of the first column with one, whichever was converted first
+    let columns = columns.into_iter().collect::<Result<Vec<_>, _>>()?;
+
+    let fields = schema.fields().iter().zip(&columns).enumerate();
+    let fields: Vec<Field> = fields
+        .map(|(index, (field, column))| {
+            Field::new(field.name(), column.data_type().clone(), index < 2)
+        })
+        .collect();
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
+        .map_err(|error| ArrowSourceError::Convert(error.to_string()))
+}
+
+/// Depths of each individual in a converted batch.
+fn depth_values(batch: &RecordBatch) -> Vec<&[u16]> {
+    let columns = batch.columns().iter().skip(2);
+    columns
+        .map(|column| &column.as_primitive::<UInt16Type>().values()[..])
+        .collect()
 }
 
 /// Failure while reading an in-memory Arrow marker source.
@@ -305,6 +414,40 @@ pub enum ArrowSourceError {
     TooManyIndividuals(usize),
     /// The Arrow IPC stream could not be decoded.
     IpcRead(String),
+    /// A column cannot be converted to the type that the source reads.
+    Convert(String),
+    /// A text column has a type that holds neither text nor numbers.
+    TextType {
+        /// Name of the column
+        column: String,
+        /// Its type
+        data_type: DataType,
+    },
+    /// A number in a text column has a fraction or is infinite.
+    TextValue {
+        /// Name of the column
+        column: String,
+        /// Row in the table, from 0
+        row: usize,
+        /// The number
+        value: String,
+    },
+    /// A depth column has a type that does not hold depths.
+    DepthType {
+        /// Name of the column
+        column: String,
+        /// Its type
+        data_type: DataType,
+    },
+    /// A number in a depth column is negative or not whole, or text in it is not a number.
+    DepthValue {
+        /// Name of the column
+        column: String,
+        /// Row in the table, from 0
+        row: usize,
+        /// The number
+        value: String,
+    },
 }
 
 impl std::fmt::Display for ArrowSourceError {
@@ -324,125 +467,25 @@ impl std::fmt::Display for ArrowSourceError {
                 u16::MAX
             ),
             Self::IpcRead(s) => write!(f, "Arrow IPC read failed: {s}"),
+            Self::Convert(s) => write!(f, "Arrow column conversion failed: {s}"),
+            Self::TextType { column, data_type } => write!(
+                f,
+                "column \"{column}\" has the type {data_type}; text must be strings, whole numbers or categories of them"
+            ),
+            Self::TextValue { column, row, value } => write!(
+                f,
+                "column \"{column}\", row {row} (the first is 0): {value} is not a whole number; store it as a string to keep it as text"
+            ),
+            Self::DepthType { column, data_type } => write!(
+                f,
+                "column \"{column}\" has the type {data_type}; depths must be numbers or text that spells numbers"
+            ),
+            Self::DepthValue { column, row, value } => write!(
+                f,
+                "column \"{column}\", row {row} (the first is 0): {value} is not a depth; depths must be whole numbers, 0 or more"
+            ),
         }
     }
 }
 
 impl std::error::Error for ArrowSourceError {}
-
-/// A column with its type resolved, so that reading a cell needs no test of the type.
-enum Column<'a> {
-    Int8(&'a Int8Array),
-    Int16(&'a Int16Array),
-    Int32(&'a Int32Array),
-    Int64(&'a Int64Array),
-    UInt8(&'a UInt8Array),
-    UInt16(&'a UInt16Array),
-    UInt32(&'a UInt32Array),
-    UInt64(&'a UInt64Array),
-    Float32(&'a Float32Array),
-    Float64(&'a Float64Array),
-    Utf8(&'a StringArray),
-    LargeUtf8(&'a LargeStringArray),
-    /// Any other type, whose cells read as nulls.
-    Other,
-}
-
-impl<'a> Column<'a> {
-    fn new(array: &'a dyn Array) -> Self {
-        (array.as_primitive_opt().map(Self::Int8))
-            .or_else(|| array.as_primitive_opt().map(Self::Int16))
-            .or_else(|| array.as_primitive_opt().map(Self::Int32))
-            .or_else(|| array.as_primitive_opt().map(Self::Int64))
-            .or_else(|| array.as_primitive_opt().map(Self::UInt8))
-            .or_else(|| array.as_primitive_opt().map(Self::UInt16))
-            .or_else(|| array.as_primitive_opt().map(Self::UInt32))
-            .or_else(|| array.as_primitive_opt().map(Self::UInt64))
-            .or_else(|| array.as_primitive_opt().map(Self::Float32))
-            .or_else(|| array.as_primitive_opt().map(Self::Float64))
-            .or_else(|| array.as_string_opt().map(Self::Utf8))
-            .or_else(|| array.as_string_opt().map(Self::LargeUtf8))
-            .unwrap_or(Self::Other)
-    }
-
-    /// A cell as a depth.
-    ///
-    /// - Integers saturate at the bounds of `u16` (matches the TSV parser).
-    /// - Floats round and saturate; NaN and infinity count as 0.
-    /// - Strings parse as decimal; junk counts as 0.
-    /// - Nulls and cells of any other type count as 0.
-    fn depth(&self, row: usize) -> u16 {
-        let depth = match *self {
-            Self::Int8(values) => number(values, row).map(|v| saturated(v.into())),
-            Self::Int16(values) => number(values, row).map(|v| saturated(v.into())),
-            Self::Int32(values) => number(values, row).map(|v| saturated(v.into())),
-            Self::Int64(values) => number(values, row).map(saturated),
-            Self::UInt8(values) => number(values, row).map(u16::from),
-            Self::UInt16(values) => number(values, row),
-            Self::UInt32(values) => number(values, row).map(|v| saturated(v.into())),
-            Self::UInt64(values) => {
-                number(values, row).map(|v| u16::try_from(v).unwrap_or(u16::MAX))
-            }
-            Self::Float32(values) => number(values, row).map(|v| rounded(v.into())),
-            Self::Float64(values) => number(values, row).map(rounded),
-            Self::Utf8(values) => string(values, row).map(parsed),
-            Self::LargeUtf8(values) => string(values, row).map(parsed),
-            Self::Other => None,
-        };
-        depth.unwrap_or(0)
-    }
-
-    /// A cell as a TSV-safe string: floats without their fraction, and nothing for a null, for
-    /// a float that is not finite and for a cell of any other type.
-    fn text(&self, row: usize) -> Cow<'a, str> {
-        let text = match *self {
-            Self::Int8(values) => number(values, row).map(|v| v.to_string()),
-            Self::Int16(values) => number(values, row).map(|v| v.to_string()),
-            Self::Int32(values) => number(values, row).map(|v| v.to_string()),
-            Self::Int64(values) => number(values, row).map(|v| v.to_string()),
-            Self::UInt8(values) => number(values, row).map(|v| v.to_string()),
-            Self::UInt16(values) => number(values, row).map(|v| v.to_string()),
-            Self::UInt32(values) => number(values, row).map(|v| v.to_string()),
-            Self::UInt64(values) => number(values, row).map(|v| v.to_string()),
-            Self::Float32(values) => number(values, row).and_then(|v| whole(v.into())),
-            Self::Float64(values) => number(values, row).and_then(whole),
-            Self::Utf8(values) => return string(values, row).unwrap_or("").into(),
-            Self::LargeUtf8(values) => return string(values, row).unwrap_or("").into(),
-            Self::Other => None,
-        };
-        text.unwrap_or_default().into()
-    }
-}
-
-/// Number in a cell, or none if the cell is null.
-fn number<T: ArrowPrimitiveType>(values: &PrimitiveArray<T>, row: usize) -> Option<T::Native> {
-    values.is_valid(row).then(|| values.value(row))
-}
-
-/// String in a cell, or none if the cell is null.
-fn string<O: OffsetSizeTrait>(values: &GenericStringArray<O>, row: usize) -> Option<&str> {
-    values.is_valid(row).then(|| values.value(row))
-}
-
-fn saturated(depth: i64) -> u16 {
-    u16::try_from(depth.max(0)).unwrap_or(u16::MAX)
-}
-
-/// The conversion of the rounded number saturates at the bounds of `u16`.
-fn rounded(depth: f64) -> u16 {
-    if depth.is_finite() {
-        depth.round() as u16
-    } else {
-        0
-    }
-}
-
-fn parsed(depth: &str) -> u16 {
-    crate::io::table_io::fast_parse_u16(depth.trim().as_bytes())
-}
-
-fn whole(value: f64) -> Option<String> {
-    value
-        .is_finite()
-        .then(|| (value.round() as i64).to_string())
-}

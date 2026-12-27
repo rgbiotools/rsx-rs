@@ -51,6 +51,7 @@ mod read_model;
 pub mod run_profile;
 pub mod smallest_p;
 pub mod source;
+mod special;
 pub mod stats;
 pub mod status;
 pub mod test_method;

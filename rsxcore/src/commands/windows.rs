@@ -337,7 +337,7 @@ fn kadane_peak_sdr(contig: &str, markers: &[MappedMarker], baseline: f64) -> Opt
     let mut cur_l = 0usize;
 
     for (i, m) in markers.iter().enumerate() {
-        let s = -libm::log10(m.p.clamp(1e-16, 1.0)) - baseline;
+        let s = -libm::log10(m.p.clamp(1e-300, 1.0)) - baseline;
         if cur_sum.value() > 0.0 {
             cur_sum.add(s);
         } else {

@@ -76,6 +76,11 @@ An empty cell adds nothing. \(G\) then goes through the same tail as \(\chi^2\).
 
 *The steps.*
 
+For this calculation use the individuals with comparable depth in the two groups
+(=fit_g1= and =fit_g2= in the header). The command reference explains how
+=depth_check= chooses them. The model estimates marker frequencies from
+these individuals and scores all columns of the original table.
+
 1. Count \(x\) and \(y\) for the marker.
 2. When nobody carries it, or everybody does, it cannot tell the sexes apart:
    \(p = 1\).
@@ -457,7 +462,7 @@ pattern, as markers of a W. Neither is a probability that the species is XY or Z
 *The steps.*
 
 1. Start with \(\pi_0 = 0.99\) and \(\pi_1 = \pi_2 = 0.005\).
-2. E-step and M-step over all markers that at least one individual carries. No share may fall
+2. E-step and M-step over the markers that at least one fitted individual carries. No share may fall
    below \(10^{-9}\), and the three are scaled to a sum of 1.
 3. Stop when the changes of \(\pi_1\) and \(\pi_2\) add up to less than \(10^{-8}\), or after 100
    steps.
@@ -475,7 +480,8 @@ pattern, as markers of a W. Neither is a probability that the species is XY or Z
    counts only as much as its reads allow. The sum is the column =LogLR_M_vs_F=.
    With the odds before the data \(m / f\), it becomes =Posterior_M=. From 0.95 up the individual
    counts as a male, from 0.05 down as a female, and in between as =ambiguous=. The status is
-   =discordant_swap= when the label says the opposite.
+   =discordant_swap= when the label says the opposite. With no library coverage or a log ratio of exactly
+   zero, the program gives a posterior of 0.5.
 
 *By hand.* The 20 markers of the last section, with \(s = 0.9\) and \(N = 8\):
 
@@ -553,6 +559,139 @@ labels agree with them. For the rockcod both shares sit at the lowest value that
   =discordant_swap= with a PCR test or a second look at the fish.
 - Each fish helped to choose the markers that judge it. In a small panel, a wrong label can hide
   that way.
+
+** A family with unequal read depth
+
+In the /Xenopus borealis/ cross (PRJNA319044) the 25 females had a median of
+8.2 million reads and the 23 males 1.4 million. At a given marker, a daughter
+could therefore have reads where her brother had none, even if they had received
+the same allele. We asked two questions. Does the signal survive at comparable
+depth? Do the markers fall on the first 54.1 Mb of chromosome 8L, the interval
+reported by [[https://doi.org/10.1111/jeb.14078][Evans et al. (2022)]]?
+
+With markers retained at five reads in at least one animal, we counted a marker
+as present in an animal from one read up. Eight females and eight males could be
+paired by depth. Of 534,303 markers seen in those animals, 1,524 favoured females
+and 183 favoured males. Of the 869 female markers that could be placed, 747 lay
+in the interval. Among the animals left out of the fit, females showed those
+1,524 markers in 24,158 of 25,908 comparisons and males in 575 of 22,860. These
+are repeated observations on the same animals and linked markers.
+
+| Samples | Females + males in fit | Recorded labels | Free shuffles with a call | Restricted shuffles with a call |
+|---------+-----------------------+-----------------+---------------------------+---------------------------------|
+| Cross | 8 + 8 | ZW | 0/20 | 1/20 |
+| Cross, at least 3 million reads | 7 + 7 | ZW | 1/20 | |
+| Wild animals | 26 + 25 | undifferentiated | 0/20 | 0/20 |
+| Wild, Wundanyi | 5 + 5 | undifferentiated | 0/20 | |
+| Wild, western sites | 13 + 15 | undifferentiated | 1/20 | |
+
+For each shuffle we fitted the model again, including the choice of pairs.
+The restricted shuffles exchange labels within blocks of six animals ordered
+by read count in the cross, or within collection sites in the wild samples
+(PRJNA616217). A blank means we did not run that control. All three shuffled
+calls were ZW, with seven, eighteen and three female markers. None of their
+placed markers fell in the interval. Twenty shuffles give a coarse check.
+One cross can show linkage in the mother. It cannot settle which chromosomes
+determine sex in other families. These are the reads behind the published
+result, so the comparison checks the program on known data. With five females
+and five males at Wundanyi, an empty result tells us little.
+
+=benchmarks/xenopus_borealis.tsv= names the 99 runs.
+=benchmarks/sexcheck_depth.py= makes the population maps, runs the comparisons
+and reconstructs the marker counts from the fitted shares. The rows are in
+=benchmarks/results/xenopus_calls.tsv= and =benchmarks/results/xenopus_locations.tsv=.
+
+None of the five ZW calls above, including the three from shuffled labels,
+gave an XY call when we refitted the same individuals at two, five or ten
+reads. The check can reveal a reversal. It cannot certify a direction.
+
+** When a change in read depth reverses the result
+
+We used the same 22 males and 29 females of black tetra
+(/Gymnocorymbus ternetzi/, PRJNA548074) at each cutoff.
+The median of the individual median depths was three reads in both groups.
+The groups passed the depth check each time. Yet the group that supplied most of
+the informative markers changed.
+
+| Minimum reads | Male markers | Female markers | System | =opposite_depths= |
+|---------------+--------------+----------------+--------+-------------------|
+|             1 |           22 |              0 | XY     | 5,10              |
+|             2 |            5 |              1 | XY     | 5,10              |
+|             5 |            0 |             69 | ZW     | 1,2               |
+|            10 |            0 |          1,446 | ZW     | 1,2               |
+
+At two reads, 20 free shuffles of the labels gave 20 undifferentiated
+results. We then ranked the fish by their score on a principal component
+of the depth table and shuffled labels within successive blocks of six
+fish, with three in the last block. On the first component all 20
+shuffles were undifferentiated. On the second all 20 gave XY, and 19
+had at least as many male markers as the recorded labels.
+
+We chose the second component after seeing its association with the
+labels. Preserving the counts in those blocks leaves only 3,240 possible
+assignments. In the 20 draws just four to ten fish changed labels each
+time. The calculation asks how much structure a free shuffle removes.
+It supplies no independent evidence for XY. We cannot infer which
+sex is heterogametic from this table.
+
+The input is the table from =process -d 5= and the population map with
+M and F labels for the archived reads. The 64 comparisons, including each label
+vector in table order, are in =benchmarks/results/black_tetra.tsv=.
+
+#+begin_src sh
+python benchmarks/black_tetra.py --rsx rsx --threads 16 \
+    --table ternetzi.tsv --popmap ternetzi.popmap --output black_tetra.tsv
+#+end_src
+
+** What a screen with no marker can miss
+
+/Hippocampus abdominalis/ has an XY region on chromosome 6 (Long et al.
+2023). In the RAD data of Feron et al. (2021), neither test detected a
+marker in 28 males and 30 females of this species. Sequence shared by X
+and Y can differ at many bases without giving a fragment found only in
+males. A screen of these fragments cannot rule out a sex locus.
+
+These are the nine species in PRJNA548074 for which Feron et al. found no
+sex marker. We kept the original column order and the markers from
+=process -d 5=. The depth for =signif= and =triage= was five reads when
+the median of the sample medians reached 20, two otherwise. We ran
+=carriage= at five reads. The two tests counted the same markers in
+their Bonferroni corrections in every comparison. Fish without a sex
+label stayed in the table and took no part in the contrast.
+
+| Species | Males | Females | Unsexed | Depth | Markers tested | Posterior calls | Carriage hits |
+|---------+-------+---------+---------+-------+----------------+-----------------+---------------|
+| /Hippocampus abdominalis/ | 28 | 30 | 0 | 5 | 232743 | 0 | 0 |
+| /Danio aesculapii/ | 26 | 17 | 15 | 5 | 1622534 | 0 | 0 |
+| /Danio albolineatus/ | 37 | 12 | 9 | 2 | 1135230 | 714 | 0 |
+| /Danio choprae/ | 23 | 29 | 7 | 5 | 1052541 | 1 | 0 |
+| /Danio kyathit/ | 28 | 36 | 5 | 5 | 1242980 | 0 | 0 |
+| /Lepisosteus oculatus/ | 43 | 38 | 0 | 2 | 316354 | 1 | 0 |
+| /Notothenia rossii/ | 17 | 25 | 0 | 5 | 482520 | 1 | 0 |
+| /Gymnocorymbus ternetzi/ | 22 | 29 | 0 | 2 | 1491130 | 291 | 0 |
+| /Sander vitreus/ | 40 | 37 | 0 | 5 | 1188392 | 2 | 19 |
+
+No marker passed =signif= at 0.05. Posterior calls in =triage= are
+exploratory. For example, eight of 20 permutations of the known sex
+labels in /D. albolineatus/ gave at least the observed 714 calls.
+
+Three of the 19 markers in walleye (/S. vitreus/) also passed 0.05/18,
+allowing for two tests in nine species. They occurred in 9, 12 and 12
+of the 12 females in one group of libraries and in at most two of the
+other 65 fish. Within those 65 fish the screen found no marker. Of 180
+permutations across species, two gave one carriage hit each in black
+tetra and neither passed 0.05/18. Permuting labels across libraries can
+break the association of sex with the library. It cannot settle which
+of them accounts for the original signal.
+
+Use the species epithet as the argument to =--species=. The file
+=benchmarks/results/fish_screen_runs.tsv= contains all 189 comparisons,
+including the depth checks and counts of models fitted.
+
+#+begin_src sh
+python benchmarks/fish_screen.py --species abdominalis --threads 16 \
+    --table abdominalis.tsv --popmap abdominalis.popmap --output abdominalis.tsv.out
+#+end_src
 
 * When libraries, families and populations differ
 
@@ -643,6 +782,7 @@ takes far too long. Three things to know before you read the range:
 - Beliefs for a marker that separates the sexes fully: Gelman et al. (2008),
   https://doi.org/10.1214/08-AOAS191
 - The public panels: Feron et al. (2021), https://doi.org/10.1111/1755-0998.13360
+- The XY region in seahorses, Long et al. (2023), https://doi.org/10.1093/molbev/msac279
 
 The options of the commands are in :doc:`../reference/commands`, and the citations of the methods for
 a paper are in :doc:`citation`.

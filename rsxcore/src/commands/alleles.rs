@@ -196,6 +196,7 @@ pub fn run_with_source<S: MarkerStream>(
         group2: params.group2.clone(),
     };
     popmap.resolve_groups(&mut groups)?;
+    popmap.check_compared_samples(&groups, &source.header().columns[2..])?;
 
     let n_ind = source.header().n_individuals;
     let mask_g1 = GroupMask::from_columns(source.groups(), &groups.group1, n_ind);

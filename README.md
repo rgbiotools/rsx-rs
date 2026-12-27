@@ -27,7 +27,7 @@ The paper is open access: Goswami and Goswami, *BMC Bioinformatics* (2026), http
 
 ## Install
 
-Rust 1.89 or newer (edition 2024). The published binary is 0.5.0.
+Rust 1.89 or newer (edition 2024). The published binary is 0.6.0.
 
 ### HPC (EESSI 2026.06 & EasyBuild)
 
@@ -227,10 +227,11 @@ Markers: 469
 Individuals: 10
 Components: 2
 Total variance: 55294.83
+Significant PCs (broken-stick): 0
 
 Top components:
-  PC1: 0.1890 variance (18.9% cumulative)
-  PC2: 0.1187 variance (30.8% cumulative)
+  PC1: 0.1890 variance (18.9% cumulative, broken-stick null 0.2929)
+  PC2: 0.1187 variance (30.8% cumulative, broken-stick null 0.1929)
 ```
 
 `pca/eigenvalues.tsv`:
@@ -295,23 +296,23 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `process` | TSV | Marker depth table. Comment `#Number of markers : N`, then `id`, `sequence`, one column per individual. |
 | `freq` | TSV | `#source:rsx-freq;min_depth:N`, then `Frequency` and `Count`. Frequency 0 is omitted. |
 | `distrib` | TSV | Comment, then `<group1>`, `<group2>`, `Markers`, `P`, `CorrectedP`, `Signif`, `Bias`. `--bayes` appends `Bayes_Factor` and `Posterior_SexLinked` (four decimals). |
-| `signif` | TSV or FASTA | Comment, then the input header and the rows that pass the corrected threshold. `--bayes` appends the same two columns. FASTA headers are `>id_<group1>:<count>_<group2>:<count>_p:<p>_pcorr:<pcorr>_mindepth:<d>`. `--output-fasta` with `--correction fdr` is an error. |
+| `signif` | TSV or FASTA | The table gives the input header and the hits. `--bayes` appends the same two columns as in `distrib`. FASTA lists group names in sorted order. With `-G M,F` the header is `>id_F:<count>_M:<count>_p:<p>_pcorr:<pcorr>_mindepth:<d>`. Use table output for FDR. |
 | `triage` | TSV | One row per retained marker: group counts, penetrance, bias, p, corrected p, Bayes factor, posterior, three boolean calls, and `Candidate_Class` (`strict+posterior`, `strict_only`, `posterior_only`, `bayes_factor_only`, `exploratory`). The strict call uses `signif_threshold / n_markers`. |
 | `depth` | TSV | `Sample`, `Group`, `Reads`, `Markers`, `Retained`, `Min_depth`, `Max_depth`, `Median_depth`, `Average_depth`. |
-| `subset` | TSV or FASTA | Depth table with a `#source:rsx-subset` comment, or FASTA in the `signif` header shape. Default maxima of 9999 leave those bounds unset for typical cohorts. |
-| `merge` | TSV or parquet | Depth tables concatenated in the order given. Equal sequences have depths added with saturation at 65535. Progress is written to stderr and is not part of the table. `--output-parquet` needs the `parquet-io` feature. |
+| `subset` | TSV or FASTA | Depth table with a `#source:rsx-subset` comment, or FASTA as for `signif`. The default maxima are 9999, including for the total across all groups. Raise them for larger cohorts. |
+| `merge` | TSV or Parquet | Each sample has one column, in order of first appearance. Depths for the same sample and sequence add up to a maximum of 65535. `--output-parquet` needs the `parquet-io` feature. |
 | `pca` | directory | `eigenvalues.tsv`, `loadings.tsv`, `sample_scores.tsv` (same rows as `loadings.tsv`), and `summary.txt` (with broken-stick dimensionality). |
 | `map` | TSV | Comment with the number of markers tested, placed, identical with the reference, and left out by reason, then `Contig`, `Position`, `Length`, `Marker_id`, `Bias`, `P`, `CorrectedP`, `Signif`. `--differences` appends `Differences`, the number of bases in which marker and reference differ. One row per marker with a single best alignment of mapping quality at least `--min-quality` (default 20). Minimum allele frequency default is 0.1. A table from `signif` or `subset` is corrected for all markers tested before its rows were chosen. |
 | `dosage` | TSV | X/Z 2:1 depth-ratio & hemizygosity scan: `id`, `sequence`, `<group>_Present` and `<group>_MeanNormDepth` for both groups, `Log2FC`, `Welch_T`, `Welch_P`, `Welch_Q`, `MWU_P`, `LogBF_2to1`, `Dosage_Class`. |
 | `cmh` | TSV | Population-stratified Cochran–Mantel–Haenszel test across strata (3rd column of the popmap, or `--strata`): `id`, `sequence`, `<group>_Present` for both groups, `Informative_Strata`, `CMH_Chi2`, `CMH_P`, `CMH_Q`, `Common_OR`, `BreslowDay_Stat`, `BreslowDay_DF`, `BreslowDay_P`, `Heterogeneous`. |
 | `carriage` | TSV | Association with who *carries* a marker, for libraries that differ in depth or lose fragments: `{G}_Present`, `{G}_Carriers`, `Unsure`, `Depth`, `Log_OR`, `LR`, `P`, `CorrectedP`, `Q`, `Signif`, `Complete_LR`, `Complete_P`. |
 | `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `id`, `sequence`, `<group>_Present` for both groups, `Bias`, `Score_U`, `Score_Var`, `Score_Chi2`, `Score_P`, `Score_Q`, `Unadjusted_P`, `Log10P_Delta`. |
-| `sexcheck` | TSV | 3-component Directional Empirical Bayes EM. The system (`XY`, `ZW`, `<group>-heterogametic`, `bidirectional_sex_linked` or `undifferentiated`) goes to stderr and into the first line. One row per individual: `Sample`, `Reported_Group`, `Inferred_Group`, `Status` (`concordant`, `discordant_swap`, `ambiguous`, `undetermined` or `unassigned`), `<group>_Markers_Present` for both groups, `LogLR_<group1>_vs_<group2>`, `Posterior_<group1>`, `One_Copy_Rate` (how often the individual shows a sequence of which it has one copy). |
+| `sexcheck` | TSV | 3-component Directional Empirical Bayes EM. The system (`XY`, `ZW`, `<group>-heterogametic`, `bidirectional_sex_linked` or `undifferentiated`) goes to stderr and into the first line. `opposite_depths` lists cutoffs where the same samples support the other group. Check those warnings before interpreting `Status`. Each sample has one row with `Sample`, `Reported_Group`, `Inferred_Group`, `Status` (`concordant`, `discordant_swap`, `ambiguous`, `undetermined` or `unassigned`), `<group>_Markers_Present` for both groups, `LogLR_<group1>_vs_<group2>`, `Posterior_<group1>`, `One_Copy_Rate` (how often the individual shows a sequence of which it has one copy). |
 | `windows` | TSV | `O(M)` sliding-window genomic SDR scanner over `map.tsv`: `Contig`, `Start`, `End`, `N_Markers`, `Mean_Abs_Bias`, `Max_Abs_Bias`, `Min_P`, `ACAT_P`, `ACAT_Q`, `Fisher_Stat`, `Fisher_P`, `Fisher_Q`, `Sum_Log10BF`, `Signif`. Comment lines hold the Kadane SDR peak of each contig. |
 | `alleles` | TSV | Exact Hamming-1 pigeonhole gametolog SNP clustering: `Marker_A`, `Marker_B`, `Length`, `SNP_Pos`, `Allele_A`, `Allele_B`, `<group>_OnlyA`, `<group>_HetAB` and `<group>_OnlyB` for both groups, `Het_Bias`, `Het_P`, `Het_Q`, `Min_Allele_P`, `Pair_Class`. |
 | `classify` | TSV | What kind of marker each sex-linked marker is, one row per marker: `id`, `sequence`, `<group>_Present` for both groups, `P`, `CorrectedP`, `Locus`, `Kind` (`YW-only`, `YW-version`, `YW-repeat`, `XZ-shared`, `XZ-linked`, `unlinked` or `unresolved`), `Kind_Posterior` and the probability of every kind, then the shares of the X and the Y that carry the marker, copies elsewhere, the nearest other version, and how many individuals of each group show which version. The [command reference](https://rsx.rgoswami.me/reference/commands.html) names every column. |
 | `discover` | TSV | Unsupervised popmap-free parallel bitset LD sex-cluster discovery: `Sample`, `Inferred_Group`, `Score`, `Confidence`, `Cluster_Markers_Present`. `--markers-out` adds a table with `id`, `sequence`, `N_Present`, `Sign`, `Phi_To_Hub`. |
-| `cite` | stdout / file | Method-aware citations for any command or `--all` in `text`, `bibtex`, or `json` (24 [OokCite](https://ookcite.turtletech.us/)-verified references; synced with root `citations.toml`). |
+| `cite` | stdout or file | References for one command or `--all`, in `text` or `bibtex` format. The entries come from `citations.toml`. |
 | `mcp` | stdio | Zero-dependency JSON-RPC 2.0 Model Context Protocol server exposing 19 tools, 4 docs resources, and 2 guided workflow prompts. |
 
 Tests: `chisq` (aliases `chi-squared`, `chi2`; default), `fisher` (`fisher-exact`), `gtest` (`g-test`, `g`). Corrections: `bonferroni` (`bonf`; default), `fdr` (`bh`, `benjamini-hochberg`), `none` (`disabled`). Backend: `cpu` (default) or `cuda` (`gpu`).
@@ -395,7 +396,7 @@ Reproducibility package (data and workflow, not the software), version cited in 
 }
 ```
 
-For the software itself (v0.5.0) cite the paper and name the [release tag](https://github.com/rgbiotools/rsx-rs/releases). Method-level citations for every command (24 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility package (data and workflow) has its own DOI on Zenodo.
+For the software itself (v0.6.0) cite the paper and name the [release tag](https://github.com/rgbiotools/rsx-rs/releases). Method-level citations for every command (24 [OokCite](https://ookcite.turtletech.us/)-verified references) are declared in `citations.toml` and exported via `rsx cite --all --format bibtex` (suppress runtime notices with `--no-cite`, `RSX_NO_CITE=1`, `NO_CITE=1`, or `RG_NO_CITE=1`). The reproducibility package (data and workflow) has its own DOI on Zenodo.
 
 ## Contributing
 

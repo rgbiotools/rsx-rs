@@ -4,7 +4,7 @@
 //! Marker source abstraction.
 //!
 //! A `MarkerStream` is anything that can hand a stream of markers to the
-//! analysis commands, regardless of where the data physically lives (mmap'd
+//! analysis commands, regardless of where the data physically lives (buffered
 //! TSV, in-memory Arrow RecordBatches, or a spilled Parquet temp file).
 //!
 //! The existing TSV reader (`crate::markers_table::MarkersTableStream`) gets
@@ -18,6 +18,8 @@ use crate::marker::Marker;
 #[cfg(feature = "arrow-input")]
 pub mod arrow_source;
 #[cfg(feature = "arrow-input")]
+mod columns;
+#[cfg(feature = "arrow-input")]
 pub mod estimator;
 #[cfg(feature = "arrow-input")]
 pub mod parquet_source;
@@ -28,6 +30,9 @@ mod tests;
 /// In-memory Arrow marker source.
 #[cfg(feature = "arrow-input")]
 pub use arrow_source::ArrowMarkerSource;
+/// Text of an Arrow column of any string, number or dictionary type.
+#[cfg(feature = "arrow-input")]
+pub use columns::text_column;
 /// Working-set estimate and the Arrow or Parquet source selected from it.
 #[cfg(feature = "arrow-input")]
 pub use estimator::{
@@ -88,8 +93,8 @@ pub trait MarkerStream {
 
     /// Collect `filter_map` hits in table order.
     ///
-    /// The default walks the stream serially. The TSV reader overrides this and
-    /// parses line-aligned chunks in parallel, then concatenates them in order.
+    /// The default walks the stream serially. The TSV reader and the Arrow and Parquet
+    /// sources read pieces of the table in parallel and join the results in order.
     #[cfg(feature = "parallel")]
     fn par_filter_map_collect<T, F>(&self, filter_map: F) -> std::io::Result<Vec<T>>
     where
@@ -106,8 +111,8 @@ pub trait MarkerStream {
     }
 
     /// Lazy presence-filtered parallel collect: checks `pred(&presence, n_individuals)`
-    /// before materializing `id`, `sequence`, or `individual_depths` on mmap TSV
-    /// streams, preserving table order.
+    /// before materializing `id`, `sequence`, or `individual_depths`, preserving table
+    /// order. An Arrow source knows the depths already and saves id and sequence.
     #[cfg(feature = "parallel")]
     fn par_filter_map_presence<K, T, P, M>(
         &self,
@@ -160,7 +165,7 @@ impl MarkerStream for crate::markers_table::MarkersTableStream {
         &self.header
     }
 
-    // freq_histogram_columnar: default (TSV path stays mmap + bitset stream)
+    // freq_histogram_columnar: default (TSV path stays a buffered bitset stream)
 
     fn groups(&self) -> &[String] {
         &self.groups

@@ -184,6 +184,7 @@ pub fn run(params: &MapParams) -> Result<(), Box<dyn std::error::Error>> {
         min_depth: params.min_depth,
     };
     let stream1 = MarkersTableStream::open(table_path, Some(&popmap), config1)?;
+    popmap.check_compared_samples(&groups, &stream1.header.columns[2..])?;
     let n_rows = stream1.count_markers()?;
     let n_markers = stream1.n_tests(n_rows);
     log::info!("map pass 1: {n_rows} markers in the table, {n_markers} tested");

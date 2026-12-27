@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import narwhals as nw
 
-from pyrsx._adapters import from_narwhals, is_dataframe_like, to_narwhals
+from pyrsx._adapters import (
+    from_narwhals,
+    is_dataframe_like,
+    table_columns,
+    to_narwhals,
+)
 
 if TYPE_CHECKING:
     from .params import TriageParams
@@ -19,13 +24,17 @@ if TYPE_CHECKING:
     )
 
 
+# Rows of a table that are read at a time. A batch is freed when its depths are converted.
+_ROWS_PER_BATCH = 65_536
+
+
 def _table_to_ipc_bytes(table: Any) -> bytes:
     """Serialise a pyarrow.Table to Arrow IPC stream bytes (RAM only)."""
     import pyarrow as pa
 
     buf = io.BytesIO()
     with pa.ipc.new_stream(buf, table.schema) as writer:
-        writer.write_table(table)
+        writer.write_table(table, max_chunksize=_ROWS_PER_BATCH)
     return buf.getvalue()
 
 
@@ -105,13 +114,14 @@ def _arrow_bytes_from(obj: Any) -> bytes:
     """Coerce a DataFrame-like or file path into Arrow IPC bytes.
 
     A DataFrame (any narwhals-compatible) goes through pyarrow → IPC.
-    A str/Path is read as a TSV (`individual\tgroup` for popmaps,
-    `id\tsequence\t...` for markers) and converted via pyarrow.csv.
+    A str/Path is read as a popmap TSV (`individual\tgroup`) via pyarrow.csv, with both
+    columns as text, so that a group such as `01`, `1.5` or `true` keeps its name.
     """
+    import pyarrow as pa
     import pyarrow.csv as pa_csv
 
     if is_dataframe_like(obj):
-        table = from_narwhals(to_narwhals(obj), backend="pyarrow")
+        table = from_narwhals(table_columns(obj), backend="pyarrow")
         return _table_to_ipc_bytes(table)
 
     if isinstance(obj, (str, Path)):
@@ -127,6 +137,9 @@ def _arrow_bytes_from(obj: Any) -> bytes:
             str(obj),
             read_options=read_options,
             parse_options=parse_options,
+            convert_options=pa_csv.ConvertOptions(
+                column_types={"f0": pa.string(), "f1": pa.string()}
+            ),
         )
         return _table_to_ipc_bytes(table)
 
@@ -186,7 +199,7 @@ class MarkerTable:
         if data is not None:
             if not is_dataframe_like(data):
                 raise TypeError(f"Expected DataFrame-like, got {type(data)}")
-            self._df = to_narwhals(data)
+            self._df = table_columns(data)
 
     # ------------------------------------------------------------------ #
     # Constructors
@@ -209,7 +222,21 @@ class MarkerTable:
         *,
         backend: Literal["pandas", "polars", "pyarrow", "auto"] = "auto",
     ) -> MarkerTable:
-        """Create a MarkerTable directly from a DataFrame."""
+        """Create a MarkerTable directly from a DataFrame.
+
+        The first two columns are the id and the sequence of each marker: strings, whole
+        numbers or categories. Each other column has the depths of one individual: whole
+        numbers of any integer or floating-point type, or text that spells one, such as `12`,
+        `12.0` or `1e3`. A depth above 65535 counts as 65535. A missing depth (null, NaN or
+        blank text) counts as 0.
+
+        An index of pandas without a name has row labels and is dropped. An index with a name
+        gives the first columns, so `df.set_index("id")` is the same table as `df`.
+
+        The analysis methods raise `PyrsxError` with the name of the column for any other type,
+        such as `bool`, and also with the row for a depth that is negative, fractional or
+        infinite and for text that is no number, such as `NA`.
+        """
         return cls(data=df, backend=backend)
 
     # ------------------------------------------------------------------ #
@@ -320,19 +347,24 @@ class MarkerTable:
         """
         Run the hybrid strict + Bayesian triage.
 
-        Supports both the ergonomic kwarg style and passing a TriageParams
-        dataclass (more idiomatic when you want to version/share configs).
+        Specify either TriageParams or individual keyword arguments. Triage
+        combines a chi-squared test with Bonferroni correction and Bayesian
+        evidence. Use signif for other tests and corrections.
         """
         from .results import TriageResult
         from .params import TriageParams
         import pyrsx as _pyrsx
 
-        if params is None:
-            p = TriageParams(
-                **{k: v for k, v in kwargs.items() if hasattr(TriageParams, k)}
+        if params is not None and kwargs:
+            raise TypeError("triage accepts either params or keyword options")
+        p = TriageParams(**kwargs) if params is None else params
+        if p.test != "chisq" or p.correction != "bonferroni":
+            raise ValueError(
+                "triage requires test='chisq' and correction='bonferroni'. "
+                "Use signif for other tests or corrections."
             )
-        else:
-            p = params
+        if p.output_fasta:
+            raise ValueError("triage returns a candidate table and cannot write FASTA")
 
         if self._df is not None:
             markers_bytes = _table_to_ipc_bytes(
@@ -610,9 +642,12 @@ class MarkerTable:
         bayes: bool = False,
         **kwargs: Any,
     ) -> "TableResult":
-        """Extract significantly associated markers (requires a popmap)."""
+        """Return significant markers as a table. Use pyrsx.signif for FASTA."""
         from .results import TableResult
         import pyrsx as _pyrsx
+
+        if output_fasta:
+            raise ValueError("Use pyrsx.signif with an output file to write FASTA")
 
         if self._df is not None:
             markers_bytes = _table_to_ipc_bytes(

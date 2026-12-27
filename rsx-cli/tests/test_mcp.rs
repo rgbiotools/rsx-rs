@@ -646,3 +646,19 @@ fn mcp_handles_unknown_method_and_parse_errors() {
     assert_eq!(lines[0]["error"]["code"], -32700);
     assert_eq!(lines[1]["error"]["code"], -32601);
 }
+
+#[test]
+fn sexcheck_describes_the_range_of_each_cutoff() {
+    let (_, schema) = run_tools()
+        .into_iter()
+        .find(|(name, _)| name == "sexcheck")
+        .unwrap();
+    let p = &schema["properties"];
+    assert_eq!(p["min_depth"]["minimum"], 1);
+    assert_eq!(p["min_depth"]["maximum"], 65535);
+    assert_eq!(p["min_informative"]["minimum"], 1);
+    assert_eq!(p["posterior_threshold"]["exclusiveMinimum"], 0.5);
+    assert_eq!(p["posterior_threshold"]["maximum"], 1.0);
+    assert_eq!(p["linked_probability"]["exclusiveMinimum"], 0.5);
+    assert_eq!(p["linked_probability"]["exclusiveMaximum"], 1.0);
+}

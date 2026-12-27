@@ -1212,15 +1212,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "memmap2"
-version = "0.9.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1585,13 +1576,13 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rgsafemath-core"
-version = "0.12.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cc4efdfba0fa86351d364f5c4a5f55ec799bef11985ba9276b6e434c4eda981"
+checksum = "6697aef6ae1679c45673a920f6a286d97a3c67dafb6097d8db5ed8dcba58d1c1"
 
 [[package]]
 name = "rsxcore"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ahash",
  "arrow",
@@ -1604,7 +1595,6 @@ dependencies = [
  "log",
  "lz4_flex",
  "memchr",
- "memmap2",
  "minimap2",
  "mpi",
  "needletail 0.6.3",

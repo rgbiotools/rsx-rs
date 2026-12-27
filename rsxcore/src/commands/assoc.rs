@@ -204,6 +204,7 @@ pub fn run_with_covariates<S: MarkerStream>(
     params: &AssocParams,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let n_ind = source.header().n_individuals as usize;
+    popmap.check_compared_samples(groups, &source.header().columns[2..])?;
     let mask_g1 = GroupMask::from_columns(source.groups(), &groups.group1, n_ind as u16);
     let mask_g2 = GroupMask::from_columns(source.groups(), &groups.group2, n_ind as u16);
     popmap.check_compared_columns(

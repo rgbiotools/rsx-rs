@@ -25,6 +25,11 @@ See `pixi.toml` for all environments and tasks.
 
 - `cargo fmt --check`
 - `cargo clippy -- -D warnings`
+- Run `python3 scripts/check_maintenance.py` with Python 3.11 or newer,
+  then `cargo deny check advisories bans sources`. Both lockfiles pin
+  transitive dependencies with maintenance notices. Review each notice
+  when a version changes. Remove its exception when the dependency goes
+  away.
 - All tests must pass (`cargo nextest run -p rsxcore`, or `pixi run -e dev test`)
 - New commands or public API surface need docs + a test (unit or integration in `rsxcore/tests/`).
 - CLI changes should update the org docs under `docs/orgmode/` (they are the source of truth; Sphinx + rustdocgen export).

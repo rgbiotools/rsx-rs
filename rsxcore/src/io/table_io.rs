@@ -22,7 +22,12 @@ impl TableHeader {
     /// The file starts with an optional comment line `#Number of markers : N`
     /// followed by a tab-separated header line `id\tsequence\tind1\t...\tindN`.
     pub fn from_file(path: &Path) -> io::Result<Self> {
-        let file = std::fs::File::open(path).map_err(|error| {
+        let file = Self::open_file(path)?;
+        Self::read_from(path, &mut io::BufReader::new(file), |_| {})
+    }
+
+    pub(crate) fn open_file(path: &Path) -> io::Result<std::fs::File> {
+        std::fs::File::open(path).map_err(|error| {
             io::Error::new(
                 error.kind(),
                 format!(
@@ -30,8 +35,15 @@ impl TableHeader {
                     path.display()
                 ),
             )
-        })?;
-        let mut reader = io::BufReader::new(file);
+        })
+    }
+
+    /// Leave the reader at the first data row and expose each leading comment.
+    pub(crate) fn read_from(
+        path: &Path,
+        reader: &mut impl BufRead,
+        mut comment: impl FnMut(&str),
+    ) -> io::Result<Self> {
         let mut line = String::new();
 
         // Read first line
@@ -48,6 +60,7 @@ impl TableHeader {
         let mut n_markers = 0u64;
 
         while line.starts_with('#') {
+            comment(&line);
             // Parse marker count from comment: "#Number of markers : 12345"
             if let Some(count_str) = line.split(" : ").nth(1)
                 && let Ok(parsed) = count_str.trim().parse::<u64>()

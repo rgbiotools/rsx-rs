@@ -465,17 +465,17 @@ fn tool_definitions() -> Value {
         {
             "name": "rsx_run_sexcheck",
             "title": "Infer XY/ZW System & Flag Sex-Reversed Samples",
-            "description": "Run `rsx sexcheck` (3-component Directional Empirical Bayes EM + per-sample LLR) to infer an XY or ZW system, or undifferentiated when too few markers follow the groups, and flag mislabelled or sex-reversed individuals. Individuals with too few reads for a decision come out as ambiguous (One_Copy_Rate).",
+            "description": "Estimate sex linkage, flag disagreements with reported labels and check whether the same samples support the opposite group at another read depth.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "markers_table": { "type": "string" },
                     "popmap": { "type": "string" },
                     "output_file": { "type": "string" },
-                    "min_depth": { "type": "integer", "minimum": 0, "default": defaults::MIN_DEPTH },
-                    "posterior_threshold": { "type": "number", "default": defaults::POSTERIOR_THRESHOLD },
-                    "linked_probability": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 1.0, "default": defaults::sexcheck::LINKED_PREVALENCE, "description": "Expected prevalence of sex-linked markers in the heterogametic group" },
-                    "min_informative": { "type": "integer", "minimum": 0, "default": defaults::sexcheck::MIN_INFORMATIVE_MARKERS, "description": "Minimum informative markers required for sex assignment calls" },
+                    "min_depth": { "type": "integer", "minimum": 1, "maximum": 65535, "default": defaults::MIN_DEPTH },
+                    "posterior_threshold": { "type": "number", "exclusiveMinimum": 0.5, "maximum": 1.0, "default": defaults::POSTERIOR_THRESHOLD },
+                    "linked_probability": { "type": "number", "exclusiveMinimum": 0.5, "exclusiveMaximum": 1.0, "default": defaults::sexcheck::LINKED_PREVALENCE, "description": "Expected prevalence of sex-linked markers in the heterogametic group" },
+                    "min_informative": { "type": "integer", "minimum": 1, "default": defaults::sexcheck::MIN_INFORMATIVE_MARKERS, "description": "Minimum informative markers required for sex assignment calls" },
                     "groups": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }
                 },
                 "required": ["markers_table", "popmap", "output_file"]
@@ -1224,8 +1224,14 @@ fn call_run_sexcheck(args: &Value) -> Result<String, String> {
 
     let (total, preview) = preview_file(&output_file, 30)?;
     let cite = rsx_core::citations::for_methods("sexcheck", None, None, false).format_notice();
+    let mut warning = String::new();
+    if let Some(depths) = summary.opposite_depths.filter(|ds| !ds.is_empty()) {
+        warning = format!(
+            "\nWarning: the same panel supports the opposite group at read depths {depths:?}. Treat assignments as depth-sensitive."
+        );
+    }
     Ok(format!(
-        "Wrote sexcheck results ({total} lines) to {output_file}.\nInferred system: {} (g1_markers={}, g2_markers={}, pi_g1={:.4}, pi_g2={:.4}).\n\n{preview}\n\n{cite}",
+        "Wrote sexcheck results ({total} lines) to {output_file}.\nInferred system: {} (g1_markers={}, g2_markers={}, pi_g1={:.4}, pi_g2={:.4}).{warning}\n\n{preview}\n\n{cite}",
         summary.system, summary.n_g1_markers, summary.n_g2_markers, summary.pi_g1, summary.pi_g2
     ))
 }

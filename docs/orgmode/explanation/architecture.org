@@ -14,8 +14,10 @@ rsx-rs/
     src/
       lib.rs          Module declarations
       status.rs       C API error handling (status codes, thread-local errors)
-      stats.rs        Chi-squared, Fisher (lfact LUT), G-test, weighted BH FDR,
+      stats.rs        Chi-squared, Fisher, G-test, weighted BH FDR,
                       Bayesian models, broken-stick PCA diagnostics, Cg formatter
+      special.rs      Gamma tail, hypergeometric and beta-binomial probabilities
+                      that keep their digits for large arguments
       test_method.rs  Test/correction enums and precomputed AssociationLattice
       eft.rs          Compensated sums and dot products (rgsafemath-core)
       ozaki_exact.rs  Exact slice arithmetic for Fisher and integer-prior Bayes factors
@@ -26,7 +28,7 @@ rsx-rs/
       read_model.rs   Spread of depth, shares and strata, measured from a depth table
       copy_model.rs   Which versions of a sequence the two sex chromosomes carry
       marker.rs       Marker struct (sequence + depths + bitset presence)
-      markers_table.rs  Streaming mmap + memchr parser (parallel per-thread fold/reduce)
+      markers_table.rs  Streaming buffered memchr parser (parallel per-thread fold/reduce)
       io/
         seq_reader.rs   FASTQ/FASTA reader (needletail) + 2-bit packed DNA keys
         table_io.rs     TSV read/write, strict fast integer parsing
@@ -101,38 +103,43 @@ other commands consume the markers depth table (TSV).
 
 * Streaming parser
 
-The markers table parser memory-maps the TSV and walks it with =memchr=
-(no per-line channel handoff):
+The TSV parser reads whole rows into a reusable byte buffer. It keeps the
+file open from the header through the last pass.
 
-- =MarkersTableStream::open= maps the file, skips =#= / header lines, builds
-  optional group masks from the popmap.
-- Specialized paths (=for_each_fast_d1=, skip-sequence, full) parse depth
-  fields in place and reuse a single =Marker= buffer (bitset presence).
-- With the =parallel= feature, large tables split into line-aligned ~1 MiB
-  chunks and reduce via =par_fold_reduce= / =par_for_each=.
-
-An early crossbeam producer-consumer design was removed: inline mmap parsing
-won on cache locality and avoided queue overhead (see benchmarks notes).
+- =MarkersTableStream::open= reads the header, checks leading comments for
+  a test count and builds optional group masks from the popmap.
+- Two paths, with and without id and sequence, parse the depth fields in place and
+  reuse a single =Marker= buffer (bitset presence).
+- One function visits the individuals above depth 0 for all paths. It compares runs of
+  absent individuals (=0= and a tab) eight bytes at a time. Property tests compare it
+  with a plain split and parse of random rows.
+- A batch holds up to 32 MiB in parallel builds or 4 MiB in serial builds,
+  plus the rest of the last row. A row can be longer than the batch target.
+- A truncated file produces an I/O error. The reader also checks file size
+  and modification time between batches. A writer that preserves both can
+  escape detection, so keep the input unchanged throughout an analysis.
 
 * Parallelism
 
-=process= uses =rayon::par_iter()= over input files. Each file is processed
-independently (count sequences with =needletail=, accumulate in =ahash::AHashMap=
-with 2-bit packed DNA keys — 4x key compression: 100bp -> 26 bytes). For >= 8
+=process= uses =rayon::par_iter()= over input files, so one file is the smallest
+piece of work. A FASTQ file with four lines for each read, plain or gzipped, goes
+through a line scanner that makes no record object. FASTA, wrapped FASTQ, and every
+file that the scanner rejects are read with =needletail=, with the same counts.
+Both add to an =ahash::AHashMap= with 2-bit packed DNA keys (100 bases take 26
+bytes). Keys of reads up to 188 bases are stored in the map entry, so a read that
+repeats a tag allocates nothing. For >= 8
 individuals, =merge_counts_sharded= merges per-file hash maps across disjoint
 hash shards deterministically (model-checked in =formal/tla/ShardMerge.tla=).
 
-Streaming table commands (=depth=, =distrib=, =freq=, =pca=, =signif=) partition
-the memory-mapped TSV into line-aligned ~1 MiB chunks and use per-thread Rayon
-=.fold().reduce()= so accumulators are allocated once per worker thread rather
-than per chunk:
+Streaming commands split batches above 4 MiB into chunks of about 1 MiB.
+Each chunk ends at a row boundary. Rayon can process the chunks in parallel.
+Commands that keep marker rows concatenate the results in input order.
 
 - =depth= accumulates a flat contiguous two-tier =u16= histogram (512 dense
   bins + =BTreeMap= overflow) per individual, delivering exact mathematical
   medians in =O(n_individuals)= RAM with zero temporary files.
-- =signif=, =subset=, =triage=, and =map= use =par_filter_map_presence= with
-  =MADV_SEQUENTIAL= mmap hints and zero-fast-path depth parsing, materializing
-  sequences and depth arrays *only* for rows passing the association cutoff.
+- =par_filter_map_presence= skips absent individuals and reads sequences
+  and depth arrays only for rows that pass the filter.
 - =signif --correction fdr= accumulates a 2D =(g1, g2)= contingency histogram in
   a presence-only Pass 1 and runs =benjamini_hochberg_weighted= over at most
   =(n_g1 + 1)(n_g2 + 1)= cells (=O(n_individuals^2)= RAM, zero =O(M log M)= sort).
@@ -145,7 +152,8 @@ than per chunk:
   unpacks 2-bit packed DNA via a 256-entry =BYTE_TO_4BASES= table (~10.8x faster).
 - =process= shards per-file counts across power-of-2 =ahash= buckets and
   applies =min_depth= directly inside each shard, skipping global map rebuilds
-  when k-mer deduplication is disabled.
+  when k-mer deduplication is disabled. The threads format one window of the table
+  while the window before it is written, so only the text of two windows is in memory.
 - =ozaki_exact= provides exact integer/slice Fisher and Bayes-factor arithmetic
   (verified in =formal/=), and =ozaki_ii= passes on the Ozaki Scheme II modular
   Gram kernels of =rgsafemath-core=.
@@ -170,13 +178,12 @@ All commands operate in bounded memory regardless of input size.
 
 ** Two-pass streaming (signif, subset, map)
 
-Commands requiring Bonferroni correction use two passes over the
-mmap'd table:
+For a Bonferroni correction the two passes share the same file descriptor.
 
-1. *Pass 1*: count =n_markers= (fast path, no sequence parsing)
-2. Compute =corrected_threshold = threshold / n_markers=
-3. *Pass 2*: re-mmap same file (kernel page cache, zero I/O),
-   compute p-values, write qualifying markers directly to output
+1. Count visible rows. Retain a larger test count inherited from =subset= or
+   =signif= so that filtering cannot make the correction less stringent.
+2. Compute the cutoff from the chosen significance level and the test count.
+3. Read the rows again, compute p-values and write qualifying markers.
 
 Memory: O(n_individuals) for bitset masks + output buffer.
 No =Vec<Marker>= accumulation.
@@ -199,11 +206,11 @@ are inherently streaming.
 
 * Statistics
 
-- The elementary and special functions (logarithm, exponential, =erfc=, log-gamma,
-  incomplete beta, Student's /t/) and the compensated sums come from
-  [[https://github.com/OmniPotentRPC/rgsafemath][rgsafemath-core]]. A result has the same bits on every platform, which the
-  mathematics library of the platform does not promise. =clippy.toml= refuses the
-  methods of =f64= that call that library.
+- The natural logarithm, exponential, =erfc=, log-gamma, incomplete beta,
+  Student's /t/ and the compensated sums come from
+  [[https://github.com/OmniPotentRPC/rgsafemath][rgsafemath-core]] 0.13. The logarithms to bases 2 and 10 come from =libm=.
+  =rsxcore= evaluates the upper incomplete gamma ratio for chi-squared
+  tails and inverts the incomplete beta function for copy-number intervals.
 - Chi-squared with Yates continuity correction (exact port of C++ =stats.cpp=)
 - P-value via =erfc(sqrt(chi2/2))= (SymPy-derived identity, replaces gamma CDF),
   evaluated as =erfcx(sqrt(chi2/2)) exp(-chi2/2)=, so that rounding the root does

@@ -1,0 +1,37 @@
+commit,dataset,path,lines_per_second_low,lines_per_second,lines_per_second_high
+f91b7e1,dense,presence at depth 1,5251000,5295200,5316900
+f91b7e1,dense,presence at depth 10,4967200,5273600,5439000
+f91b7e1,dense,depths,4649000,4871300,4988000
+f91b7e1,dense,full rows,4320400,4471600,4548800
+f91b7e1,dense,count_markers at depth 1,43037000,43050000,43064000
+f91b7e1,dense,count_markers at depth 10,31725000,31737000,31751000
+f91b7e1,dense,par_fold_reduce at depth 1,5209800,5211100,5211900
+f91b7e1,dense,par_fold_reduce at depth 10,5445100,5447000,5448600
+f91b7e1,dense,par_filter_map_presence at depth 10,4524400,4536900,4543200
+f91b7e1,plecoglossus_altivelis,presence at depth 1,8939700,8941400,8943100
+f91b7e1,plecoglossus_altivelis,presence at depth 10,8640500,8744700,8846100
+f91b7e1,plecoglossus_altivelis,depths,7569700,7606700,7629400
+f91b7e1,plecoglossus_altivelis,full rows,6334300,6339400,6343000
+f91b7e1,plecoglossus_altivelis,count_markers at depth 1,16861000,16868000,16873000
+f91b7e1,plecoglossus_altivelis,count_markers at depth 10,9815600,9819300,9822500
+f91b7e1,plecoglossus_altivelis,par_fold_reduce at depth 1,8974700,8987700,8996700
+f91b7e1,plecoglossus_altivelis,par_fold_reduce at depth 10,9586200,9590000,9593400
+f91b7e1,plecoglossus_altivelis,par_filter_map_presence at depth 10,8786100,8788000,8789700
+6e56bfc,dense,presence at depth 1,5289100,5380900,5426400
+6e56bfc,dense,presence at depth 10,4935000,5233800,5394800
+6e56bfc,dense,depths,4257300,4397800,4468800
+6e56bfc,dense,full rows,3425600,3779400,4102500
+6e56bfc,dense,count_markers at depth 1,42216000,42273000,42344000
+6e56bfc,dense,count_markers at depth 10,31896000,31919000,31943000
+6e56bfc,dense,par_fold_reduce at depth 1,4508600,4511200,4514000
+6e56bfc,dense,par_fold_reduce at depth 10,4554300,4556000,4557200
+6e56bfc,dense,par_filter_map_presence at depth 10,4990600,4992600,4994300
+6e56bfc,plecoglossus_altivelis,presence at depth 1,15727000,15731000,15734000
+6e56bfc,plecoglossus_altivelis,presence at depth 10,15787000,15830000,15855000
+6e56bfc,plecoglossus_altivelis,depths,12806000,13659000,14168000
+6e56bfc,plecoglossus_altivelis,full rows,10260000,10572000,10744000
+6e56bfc,plecoglossus_altivelis,count_markers at depth 1,26559000,26566000,26574000
+6e56bfc,plecoglossus_altivelis,count_markers at depth 10,17368000,17428000,17490000
+6e56bfc,plecoglossus_altivelis,par_fold_reduce at depth 1,14769000,14812000,14843000
+6e56bfc,plecoglossus_altivelis,par_fold_reduce at depth 10,14999000,15008000,15014000
+6e56bfc,plecoglossus_altivelis,par_filter_map_presence at depth 10,15289000,15324000,15358000

@@ -6,17 +6,13 @@
 //! sex-reversed sample detector. `undifferentiated` means that too few markers follow the
 //! groups. It is not evidence of environmental sex determination.
 //!
-//! Operates in two bounded-memory streaming passes:
-//! 1. **Pass 1 (parallel fold/reduce)**: accumulates the compressed `(g1, g2)`
-//!    presence count histogram across all markers and fits a 3-component
-//!    Directional Empirical Bayes EM mixture (`autosomal`, `group1-specific`,
-//!    `group2-specific`) to estimate `pi_g1`, `pi_g2`, and identify the
-//!    sex-determination system (`XY`, `ZW`, `<g1>-heterogametic`,
-//!    `<g2>-heterogametic`, `bidirectional_sex_linked` or `undifferentiated`).
-//! 2. **Pass 2 (parallel fold/reduce)**: scores every individual using the
-//!    log-likelihood ratio summed across all high-posterior sex-linked
-//!    markers, inferring genetic sex and flagging discordant / sex-reversed
-//!    samples (`XX male`, `XY female`, `ZZ female`, `ZW male`, or sample swaps).
+//! Operates in bounded memory. The first pass counts markers and estimates
+//! library sizes. When depth tracks the groups, a further pass counts markers
+//! on samples of comparable depth. These counts feed a 3-component
+//! directional empirical Bayes mixture (autosomal, specific to group 1,
+//! specific to group 2) to estimate the shares of the three classes.
+//! The final pass scores every individual using the log-likelihood ratio
+//! across the selected markers. Discordance alone cannot identify its cause.
 //!
 //! An individual with few reads lacks many markers that it carries. The first
 //! pass therefore also measures how often each individual shows a sequence of
@@ -88,6 +84,9 @@ pub struct SexSystemSummary {
     /// Zero when the table has too few of them, and every individual then counts
     /// alike.
     pub n_common_tags: u64,
+    /// Other read cutoffs where the same panel supports the opposite group.
+    /// None when the requested cutoff gives no directional call.
+    pub opposite_depths: Option<Vec<u16>>,
 }
 
 /// Cell of the presence count table.
@@ -155,7 +154,12 @@ impl CellInfo {
 struct Counts {
     /// Markers in each cell of the `(g1, g2)` table.
     cells: Vec<u64>,
-    markers: u64,
+    /// Reads at tags observed in at least one quarter of each group.
+    library: Vec<u64>,
+    /// Expected number of those tags visible at one copy, scaled by WHOLE.
+    visible: Vec<u64>,
+    /// A stream must supply depths to distinguish absence from shallow sequencing.
+    missing_depths: bool,
     /// For each entry of [`COMMON`] and each individual, the tags which this share
     /// of the others carries, but not the share of the entry before it. Its own
     /// reads have no say, or they would seem deeper than they are.
@@ -168,23 +172,62 @@ impl Counts {
     fn new(cells: usize, individuals: usize) -> Self {
         Counts {
             cells: vec![0; cells],
-            markers: 0,
+            library: vec![0; individuals],
+            visible: vec![0; individuals],
+            missing_depths: false,
             common: vec![0; COMMON.len() * individuals],
             shown: vec![0; COMMON.len() * individuals],
         }
     }
 
-    fn add_common(&mut self, marker: &Marker, min_depth: u16, chances: &[u64]) {
+    fn add_depths(&mut self, marker: &Marker, labels: &[usize], totals: [u32; 2], chances: &[u64]) {
         let depths = &marker.individual_depths;
-        let others = depths.len() as f64 - 1.0;
-        let level = |carriers: f64| COMMON.iter().position(|&share| carriers >= share * others);
-        let carriers = f64::from(marker.n_individuals);
-        let [if_absent, if_present] = [level(carriers), level(carriers - 1.0)];
+        if depths.len() != labels.len() {
+            self.missing_depths = true;
+            return;
+        }
+        // Measure effort before the presence cutoff. Group-specific tags
+        // would otherwise make even equal libraries look unbalanced.
+        let mut seen = [0u32; 3];
+        for (&depth, &group) in depths.iter().zip(labels) {
+            seen[group] += u32::from(depth > 0);
+        }
+        if 4 * seen[0] >= totals[0] && 4 * seen[1] >= totals[1] {
+            for (i, &depth) in depths.iter().enumerate() {
+                self.library[i] += u64::from(depth);
+                self.visible[i] += chances
+                    .get(usize::from(depth))
+                    .copied()
+                    .unwrap_or(WHOLE as u64);
+            }
+        }
+    }
+
+    fn add_common(
+        &mut self,
+        marker: &Marker,
+        min_depth: u16,
+        chances: &[u64],
+        labels: &[usize],
+        size: usize,
+        hits: usize,
+    ) {
+        let depths = &marker.individual_depths;
+        let level = |carriers: usize, others: usize| {
+            COMMON
+                .iter()
+                .position(|&share| carriers as f64 >= share * others as f64)
+        };
+        let if_absent = level(hits, size - 1);
+        let if_present = level(hits - 1, size - 1);
+        let outside = level(hits, size);
         if if_absent.is_none() {
             return;
         }
         for (individual, &depth) in depths.iter().enumerate() {
-            let level = if depth >= min_depth {
+            let level = if labels[individual] == 2 {
+                outside
+            } else if depth >= min_depth {
                 if_present
             } else {
                 if_absent
@@ -209,7 +252,9 @@ impl Counts {
         add(&mut self.cells, &other.cells);
         add(&mut self.common, &other.common);
         add(&mut self.shown, &other.shown);
-        self.markers += other.markers;
+        add(&mut self.library, &other.library);
+        add(&mut self.visible, &other.visible);
+        self.missing_depths |= other.missing_depths;
         self
     }
 }
@@ -232,6 +277,123 @@ fn one_copy_chances(min_depth: u16) -> Vec<u64> {
     chances
 }
 
+/// Select the samples that can distinguish a group effect from a difference
+/// in sequencing effort. Index vectors refer to the original sample columns.
+struct Panel {
+    members: [Vec<usize>; 2],
+    check: &'static str,
+}
+
+impl Panel {
+    fn new(counts: &Counts, names: &[String], labels: &[usize]) -> Self {
+        let library = &counts.library;
+        let mut members = [Vec::new(), Vec::new()];
+        for (i, &group) in labels.iter().enumerate() {
+            if group < 2 && library[i] > 0 {
+                members[group].push(i);
+            }
+        }
+        let no_overlap = || Self {
+            members: [Vec::new(), Vec::new()],
+            check: "no_overlap",
+        };
+        if members.iter().any(Vec::is_empty) {
+            return no_overlap();
+        }
+        // Copy number can change the ranks of deep libraries even when
+        // every tag is detectable. Match only if individual expectations
+        // differ by at least one shared tag at the requested cutoff.
+        let visible = members.iter().flatten().map(|&i| counts.visible[i]);
+        if visible.clone().max().unwrap_or(0) - visible.min().unwrap_or(0) < WHOLE as u64 {
+            return Self {
+                members,
+                check: "balanced",
+            };
+        }
+        let imbalanced = |members: &[Vec<usize>; 2]| {
+            let [x, y] = members.each_ref().map(|indices| {
+                indices
+                    .iter()
+                    .map(|&i| library[i] as f64)
+                    .collect::<Vec<_>>()
+            });
+            crate::stats::mann_whitney_u_test(&x, &y).1 < 0.05
+        };
+        for group in &mut members {
+            group.sort_unstable_by_key(|&i| (library[i], &names[i]));
+        }
+        let [left, right] = &members;
+        // A rank test has little power in a small panel. Check disjoint
+        // ranges directly, using the same caliper as for pairs below.
+        let far = |a: usize, b: usize| 11 * u128::from(library[a]) < 10 * u128::from(library[b]);
+        if !far(left[left.len() - 1], right[0])
+            && !far(right[right.len() - 1], left[0])
+            && !imbalanced(&members)
+        {
+            return Self {
+                members,
+                check: "balanced",
+            };
+        }
+
+        // Match from the shallow end. An unmatched smaller library cannot
+        // match any remaining larger one either. No sample is reused.
+        let (mut i, mut j) = (0, 0);
+        let mut pairs = [Vec::new(), Vec::new()];
+        while i < left.len() && j < right.len() {
+            let (a, b) = (left[i], right[j]);
+            if far(a, b) {
+                i += 1;
+            } else if far(b, a) {
+                j += 1;
+            } else {
+                pairs[0].push(a);
+                pairs[1].push(b);
+                i += 1;
+                j += 1;
+            }
+        }
+        if pairs[0].is_empty() || imbalanced(&pairs) {
+            return no_overlap();
+        }
+        Self {
+            members: pairs,
+            check: "matched",
+        }
+    }
+}
+
+/// Recount presence on a reduced discovery panel. A marker found only in
+/// the excluded libraries must not change the estimated mixture weights.
+fn recount<S: MarkerStream>(
+    source: &S,
+    first: &GroupMask,
+    second: &GroupMask,
+) -> std::io::Result<Vec<u64>> {
+    let cols = second.count() as usize + 1;
+    let cells = (first.count() as usize + 1) * cols;
+    if first.count() == 0 || second.count() == 0 {
+        return Ok(vec![0; cells]);
+    }
+    fold_markers(
+        source,
+        vec![0; cells],
+        |dist, marker| {
+            let i = marker.presence.count_masked(first) as usize;
+            let j = marker.presence.count_masked(second) as usize;
+            if i + j != 0 {
+                dist[i * cols + j] += 1;
+            }
+        },
+        |mut a, b| {
+            for (cell, extra) in a.iter_mut().zip(b) {
+                *cell += extra;
+            }
+            a
+        },
+    )
+}
+
 /// How often each individual shows a sequence of which it has one copy.
 struct Detection {
     /// Fewest common tags behind the rate of an individual, zero when every
@@ -244,9 +406,8 @@ struct Detection {
 }
 
 impl Detection {
-    fn new(counts: &Counts, column_groups: &[String], groups: &GroupConfig) -> Self {
-        let column_groups = column_groups.get(2..).unwrap_or_default();
-        let individuals = column_groups.len();
+    fn new(counts: &Counts, panel: &Panel) -> Self {
+        let individuals = counts.library.len();
         let (mut common, mut shown) = (vec![0u64; individuals], vec![0u64; individuals]);
         let mut tags = 0;
         for level in 0..COMMON.len() {
@@ -260,7 +421,9 @@ impl Detection {
                 break;
             }
         }
-        let rates: Vec<f64> = if tags < MIN_COMMON_TAGS as u64 {
+        // At the lowest occupancy boundary a tag can qualify only for
+        // noncarriers. Zero detections across the panel give no rate.
+        let rates: Vec<f64> = if tags < MIN_COMMON_TAGS as u64 || shown.iter().all(|&x| x == 0) {
             tags = 0;
             vec![1.0; individuals]
         } else {
@@ -268,12 +431,13 @@ impl Detection {
                 .map(|(&shown, &tags)| (shown as f64 / WHOLE / tags as f64).max(LEAST_RATE))
                 .collect()
         };
-        let means = [&groups.group1, &groups.group2].map(|group| {
-            let members: Vec<f64> = (rates.iter().zip(column_groups))
-                .filter(|(_, of)| *of == group)
-                .map(|(&rate, _)| rate)
-                .collect();
-            sum2(&members) / members.len().max(1) as f64
+        let means = panel.members.each_ref().map(|members| {
+            let rates: Vec<_> = members.iter().map(|&i| rates[i]).collect();
+            if rates.is_empty() {
+                1.0
+            } else {
+                sum2(&rates) / rates.len() as f64
+            }
         });
         let relative = rates
             .iter()
@@ -284,6 +448,74 @@ impl Detection {
             rates,
             relative,
         }
+    }
+}
+
+/// Counts at the other cutoffs on the same individuals. Only occupied cells
+/// need a count in each worker. Reuse the dense table when fitting each depth.
+#[derive(Clone)]
+struct OtherDepths {
+    tables: Vec<(u16, ahash::AHashMap<usize, u64>)>,
+}
+
+impl OtherDepths {
+    fn new(requested: u16, directional: bool) -> Self {
+        Self {
+            tables: [1, 2, 5, 10]
+                .into_iter()
+                .filter(|&d| directional && d != requested)
+                .map(|d| (d, ahash::AHashMap::new()))
+                .collect(),
+        }
+    }
+
+    fn count(&mut self, depths: &[u16], panel: &Panel, cols: usize) {
+        for (cutoff, table) in &mut self.tables {
+            let [g1, g2] = panel
+                .members
+                .each_ref()
+                .map(|indices| indices.iter().filter(|&&i| depths[i] >= *cutoff).count());
+            if g1 + g2 > 0 {
+                *table.entry(g1 * cols + g2).or_default() += 1;
+            }
+        }
+    }
+
+    fn merge(&mut self, other: Self) {
+        for ((_, target), (_, source)) in self.tables.iter_mut().zip(other.tables) {
+            for (index, count) in source {
+                *target.entry(index).or_default() += count;
+            }
+        }
+    }
+
+    fn opposite(
+        self,
+        group: Option<usize>,
+        totals: [u32; 2],
+        params: &SexCheckParams,
+        dist: &mut [u64],
+    ) -> Option<Vec<u16>> {
+        let group = group?;
+        let mut result = Vec::new();
+        for (cutoff, counts) in self.tables {
+            dist.fill(0);
+            for (index, count) in counts {
+                dist[index] = count;
+            }
+            let (_, _, _, n1, n2) = fit_directional_em(
+                dist,
+                totals[0],
+                totals[1],
+                dist.iter().sum(),
+                params.linked_prevalence,
+                params.posterior_threshold,
+            );
+            if linked_group(n1, n2, params.min_informative_markers) == Some(1 - group) {
+                result.push(cutoff);
+            }
+        }
+        Some(result)
     }
 }
 
@@ -308,11 +540,21 @@ pub fn run_with_source<S: MarkerStream>(
     popmap: &Popmap,
     params: &SexCheckParams,
 ) -> Result<SexSystemSummary, Box<dyn std::error::Error>> {
+    if params.min_depth == 0 || params.min_informative_markers == 0 {
+        return Err("sexcheck: --min-depth and --min-informative must be positive".into());
+    }
+    if !(params.posterior_threshold > 0.5 && params.posterior_threshold <= 1.0) {
+        return Err("sexcheck: --posterior-threshold must be in (0.5, 1]".into());
+    }
+    if !(params.linked_prevalence > 0.5 && params.linked_prevalence < 1.0) {
+        return Err("sexcheck: --linked-probability must be in (0.5, 1)".into());
+    }
     let mut groups = GroupConfig {
         group1: params.group1.clone(),
         group2: params.group2.clone(),
     };
     popmap.resolve_groups(&mut groups)?;
+    popmap.check_compared_samples(&groups, &source.header().columns[2..])?;
 
     let total_g1 = popmap.get_count(&groups.group1);
     let total_g2 = popmap.get_count(&groups.group2);
@@ -327,6 +569,18 @@ pub fn run_with_source<S: MarkerStream>(
         mask_g2.count(),
     )?;
 
+    let labels: Vec<usize> = source.groups()[2..]
+        .iter()
+        .map(|group| {
+            if *group == groups.group1 {
+                0
+            } else if *group == groups.group2 {
+                1
+            } else {
+                2
+            }
+        })
+        .collect();
     let rows = (total_g1 + 1) as usize;
     let cols = (total_g2 + 1) as usize;
 
@@ -336,30 +590,63 @@ pub fn run_with_source<S: MarkerStream>(
         source,
         Counts::new(rows * cols, n_ind),
         |counts, marker| {
+            counts.add_depths(marker, &labels, [total_g1, total_g2], &chances);
             if marker.n_individuals == 0 {
                 return;
             }
             let g1 = marker.presence.count_masked(&mask_g1) as usize;
             let g2 = marker.presence.count_masked(&mask_g2) as usize;
+            if g1 + g2 == 0 {
+                return;
+            }
             counts.cells[g1 * cols + g2] += 1;
-            counts.markers += 1;
             if marker.individual_depths.len() == n_ind {
-                counts.add_common(marker, params.min_depth, &chances);
+                counts.add_common(
+                    marker,
+                    params.min_depth,
+                    &chances,
+                    &labels,
+                    (total_g1 + total_g2) as usize,
+                    g1 + g2,
+                );
             }
         },
         Counts::merge,
     )?;
-    let detection = Detection::new(&counts, source.groups(), &groups);
-    let (dist, n_markers) = (counts.cells, counts.markers);
+    if counts.missing_depths {
+        return Err("sexcheck needs a depth for each sample in each marker".into());
+    }
+    let panel = Panel::new(&counts, &source.header().columns[2..], &labels);
+    let [mask_g1, mask_g2] = panel
+        .members
+        .each_ref()
+        .map(|members| GroupMask::from_indices(members, n_ind as u16));
+    let detection = Detection::new(&counts, &panel);
+    let mut dist = if mask_g1.count() == total_g1 && mask_g2.count() == total_g2 {
+        counts.cells
+    } else {
+        recount(source, &mask_g1, &mask_g2)?
+    };
+    let (total_g1, total_g2) = (mask_g1.count(), mask_g2.count());
+    let cols = total_g2 as usize + 1;
+    let n_markers = dist.iter().sum();
+    if panel.check != "balanced"
+        || total_g1 + total_g2
+            != popmap.get_count(&groups.group1) + popmap.get_count(&groups.group2)
+    {
+        eprintln!(
+            "warning: sexcheck: library depth check {}, fitting on {total_g1} {} and {total_g2} {} samples",
+            panel.check, groups.group1, groups.group2
+        );
+    }
 
     // Fit 3-component Directional Empirical Bayes EM over compressed cells.
-    let p_linked = params.linked_prevalence.clamp(0.55, 0.999);
     let (pi_g1, pi_g2, cell_table, n_g1_markers, n_g2_markers) = fit_directional_em(
         &dist,
         total_g1,
         total_g2,
         n_markers,
-        p_linked,
+        params.linked_prevalence,
         params.posterior_threshold,
     );
 
@@ -372,21 +659,24 @@ pub fn run_with_source<S: MarkerStream>(
         params.min_informative_markers,
     );
 
-    // Pass 2: accumulate per-individual marker hits and log-likelihood ratios
-    // using compensated Sum2 accumulators (associative under parallel fold-reduce).
-    // Note: every individual starts from the sum over all informative markers as if
-    // it lacked them, which the histogram of the first pass gives. A marker then
-    // changes only the individuals with their bit set in `marker.presence`
+    let group = linked_group(n_g1_markers, n_g2_markers, params.min_informative_markers);
+
+    // Score every sample, including those outside the discovery panel.
+    // The histogram gives the sum for an individual lacking every marker.
+    // Each marker changes only the scores of individuals with its bit set
     // (`O(nnz)` per marker).
     let least = [total_g1, total_g2].map(|total| 1.0 / (f64::from(total) + 2.0));
-    let (g1_hits, g2_hits, llr_delta) = fold_markers(
+    let (g1_hits, g2_hits, llr_delta, other_depths) = fold_markers(
         source,
         (
             vec![0u64; n_ind],
             vec![0u64; n_ind],
             vec![crate::eft::Sum2::new(); n_ind],
+            OtherDepths::new(params.min_depth, group.is_some()),
         ),
-        |(g1_hits, g2_hits, llr_delta), marker| {
+        |(g1_hits, g2_hits, llr_delta, other), marker| {
+            // An empty row at the requested depth can have carriers at another cutoff.
+            other.count(&marker.individual_depths, &panel, cols);
             if marker.n_individuals == 0 {
                 return;
             }
@@ -417,7 +707,7 @@ pub fn run_with_source<S: MarkerStream>(
                 }
             }
         },
-        |(mut h1a, mut h2a, mut la), (h1b, h2b, lb)| {
+        |(mut h1a, mut h2a, mut la, mut a), (h1b, h2b, lb, b)| {
             for (d, s) in h1a.iter_mut().zip(h1b) {
                 *d += s;
             }
@@ -427,13 +717,27 @@ pub fn run_with_source<S: MarkerStream>(
             for (d, s) in la.iter_mut().zip(lb) {
                 d.merge(s);
             }
-            (h1a, h2a, la)
+            a.merge(b);
+            (h1a, h2a, la, a)
         },
     )?;
     let informative: Vec<(&CellInfo, f64)> = (cell_table.iter().zip(&dist))
         .filter(|(info, count)| info.direction != 0 && **count > 0)
         .map(|(info, &count)| (info, count as f64))
         .collect();
+
+    let opposite_depths = other_depths.opposite(group, [total_g1, total_g2], params, &mut dist);
+    let warning = match &opposite_depths {
+        None => "NA".to_string(),
+        Some(ds) if ds.is_empty() => "none".to_string(),
+        Some(ds) => {
+            let depths = ds.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
+            eprintln!(
+                "warning: sexcheck: the same panel supports the opposite group at read depths {depths}. Treat the system and individual assignments as depth-sensitive."
+            );
+            depths
+        }
+    };
 
     let prior_log_odds = ln_certified((total_g1 as f64).max(1.0) / (total_g2 as f64).max(1.0));
     let header_cols = &source.header().columns;
@@ -444,7 +748,7 @@ pub fn run_with_source<S: MarkerStream>(
     );
     writeln!(
         output,
-        "#source:rsx-sexcheck;sex_system:{};group1:{};group2:{};pi_g1:{};pi_g2:{};n_g1_markers:{};n_g2_markers:{};n_markers:{};n_common_tags:{}",
+        "#source:rsx-sexcheck;sex_system:{};group1:{};group2:{};pi_g1:{};pi_g2:{};n_g1_markers:{};n_g2_markers:{};n_markers:{};n_common_tags:{};depth_check:{};fit_g1:{};fit_g2:{};opposite_depths:{warning}",
         system,
         groups.group1,
         groups.group2,
@@ -453,7 +757,10 @@ pub fn run_with_source<S: MarkerStream>(
         n_g1_markers,
         n_g2_markers,
         n_markers,
-        detection.tags
+        detection.tags,
+        panel.check,
+        total_g1,
+        total_g2
     )?;
     writeln!(
         output,
@@ -468,9 +775,10 @@ pub fn run_with_source<S: MarkerStream>(
         for (info, count) in &informative {
             llr_acc.add_prod(*count, info.log_ratios(detection.relative[i], least).1);
         }
-        let llr = llr_acc.value();
+        let no_coverage = counts.library[i] == 0 || llr_acc.value() == 0.0;
+        let llr = if no_coverage { 0.0 } else { llr_acc.value() };
         let log_post_odds = llr + prior_log_odds;
-        let post_g1 = if total_informative < params.min_informative_markers {
+        let post_g1 = if no_coverage || total_informative < params.min_informative_markers {
             0.5
         } else if log_post_odds > 35.0 {
             1.0
@@ -532,6 +840,7 @@ pub fn run_with_source<S: MarkerStream>(
         n_g2_markers,
         n_markers,
         n_common_tags: detection.tags,
+        opposite_depths,
     })
 }
 
@@ -655,6 +964,20 @@ fn fit_directional_em(
     (pi_1, pi_2, cell_table, n_g1_markers, n_g2_markers)
 }
 
+/// Group with the excess of informative markers, given enough evidence for
+/// a directional call. Group indices agree with the two entries in the panel.
+fn linked_group(n1: u64, n2: u64, minimum: u64) -> Option<usize> {
+    if n1 + n2 < minimum {
+        None
+    } else if n1 >= 3 * n2.max(1) || (n1 >= minimum && n2 == 0) {
+        Some(0)
+    } else if n2 >= 3 * n1.max(1) || (n2 >= minimum && n1 == 0) {
+        Some(1)
+    } else {
+        None
+    }
+}
+
 fn infer_sex_system(
     group1: &str,
     group2: &str,
@@ -675,27 +998,17 @@ fn infer_sex_system(
         u == "F" || u == "FEMALE" || u == "FEMALES"
     };
 
-    if n_g1_markers >= 3 * n_g2_markers.max(1) || (n_g1_markers >= min_markers && n_g2_markers == 0)
-    {
-        if is_male(group1) {
-            "XY".to_string()
-        } else if is_female(group1) {
-            "ZW".to_string()
-        } else {
-            format!("{group1}-heterogametic")
-        }
-    } else if n_g2_markers >= 3 * n_g1_markers.max(1)
-        || (n_g2_markers >= min_markers && n_g1_markers == 0)
-    {
-        if is_male(group2) {
-            "XY".to_string()
-        } else if is_female(group2) {
-            "ZW".to_string()
-        } else {
-            format!("{group2}-heterogametic")
-        }
+    let group = match linked_group(n_g1_markers, n_g2_markers, min_markers) {
+        Some(0) => group1,
+        Some(_) => group2,
+        None => return "bidirectional_sex_linked".to_string(),
+    };
+    if is_male(group) {
+        "XY".to_string()
+    } else if is_female(group) {
+        "ZW".to_string()
     } else {
-        "bidirectional_sex_linked".to_string()
+        format!("{group}-heterogametic")
     }
 }
 
@@ -851,6 +1164,168 @@ mod tests {
                     assert!(name == "f0" || rate > 0.9, "{line}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn opposite_depths_hold_the_panel_fixed_in_both_directions() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut p = params(folder.path(), 1);
+        let mut table = "id\tsequence".to_string();
+        let mut pop = String::new();
+        for i in 0..32 {
+            let group = if i < 16 { "M" } else { "F" };
+            pop += &format!("s{i}\t{group}\n");
+            table += &format!("\ts{i}");
+        }
+        // Both groups have the same depth summed over shared tags. At two
+        // reads the first row is confined to M. At five only F shows the
+        // second row. The first row then has no carriers in either group.
+        for (i, (m, f)) in [(2, 0), (2, 10), (18, 10)]
+            .into_iter()
+            .cycle()
+            .take(45)
+            .enumerate()
+        {
+            table += &format!(
+                "\n{i}\tACGT{}{}",
+                format!("\t{m}").repeat(16),
+                format!("\t{f}").repeat(16)
+            );
+        }
+        std::fs::write(&p.markers_table_path, &table).unwrap();
+        std::fs::write(&p.popmap_file_path, pop).unwrap();
+        for _ in 0..2 {
+            for (d, expected, other) in [
+                (1, "XY", vec![5, 10]),
+                (2, "XY", vec![5, 10]),
+                (3, "ZW", vec![1, 2]),
+                (10, "ZW", vec![1, 2]),
+            ] {
+                p.min_depth = d;
+                let fit = run(&p).unwrap();
+                assert_eq!(fit.system, expected);
+                let field = format!(";opposite_depths:{},{}", other[0], other[1]);
+                assert_eq!(fit.opposite_depths, Some(other));
+                let body = std::fs::read_to_string(&p.output_file_path).unwrap();
+                assert!(body.lines().next().unwrap().contains(&field));
+            }
+            std::mem::swap(&mut p.group1, &mut p.group2);
+        }
+
+        p.min_informative_markers = 16;
+        assert_eq!(run(&p).unwrap().opposite_depths, None);
+        p.min_informative_markers = 3;
+        p.min_depth = 2;
+        // Keep equal shared depths but remove all tags specific to F at five reads.
+        let shared = format!("ACGT{}{}", "\t2".repeat(16), "\t10".repeat(16));
+        let stable = table
+            .replace(&shared, &format!("ACGT{}", "\t10".repeat(32)))
+            .replace("\t18", "\t10");
+        std::fs::write(&p.markers_table_path, stable).unwrap();
+        let fit = run(&p).unwrap();
+        assert_eq!(fit.system, "XY");
+        assert_eq!(fit.opposite_depths, Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_depth_threshold_cannot_turn_shared_tags_into_a_sex_system() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut p = params(folder.path(), 5);
+        let mut table = "id\tsequence".to_string();
+        let mut pop = String::new();
+        for i in 0..20 {
+            let group = if i < 10 { "M" } else { "F" };
+            pop += &format!("s{i}\t{group}\n");
+            table += &format!("\ts{i}");
+        }
+        for row in 0..200 {
+            table += &format!("\n{row}\tACGT{}{}", "\t30".repeat(10), "\t2".repeat(10));
+        }
+        std::fs::write(&p.markers_table_path, table).unwrap();
+        std::fs::write(&p.popmap_file_path, pop).unwrap();
+        for _ in 0..2 {
+            let summary = run(&p).unwrap();
+            assert_eq!(summary.system, "undifferentiated");
+            assert_eq!((summary.n_g1_markers, summary.n_g2_markers), (0, 0));
+            let body = std::fs::read_to_string(&p.output_file_path).unwrap();
+            assert!(body.contains(";depth_check:no_overlap;fit_g1:0;fit_g2:0"));
+            assert!(
+                body.lines()
+                    .skip(2)
+                    .all(|row| row.contains("\tundetermined\t"))
+            );
+            std::mem::swap(&mut p.group1, &mut p.group2);
+        }
+    }
+
+    #[test]
+    fn comparable_libraries_recover_a_signal_despite_unequal_depth() {
+        let folder = tempfile::tempdir().unwrap();
+        let p = params(folder.path(), 5);
+        let mut table = "id\tsequence\tempty".to_string();
+        let mut pop = "empty\tF\n".to_string();
+        for i in 0..40 {
+            let group = if i < 20 { "M" } else { "F" };
+            pop += &format!("s{i}\t{group}\n");
+            table += &format!("\ts{i}");
+        }
+        // Twelve shallow males and twelve deep females cannot contribute
+        // to discovery. Eight of each sex share the same sequencing effort.
+        for row in 0..120 {
+            table += &format!("\n{row}\tACGT\t0");
+            if row < 100 {
+                table += &format!(
+                    "{}{}{}",
+                    "\t2".repeat(12),
+                    "\t20".repeat(16),
+                    "\t40".repeat(12)
+                );
+            } else {
+                table += &format!("{}{}", "\t10".repeat(20), "\t0".repeat(20));
+            }
+        }
+        std::fs::write(&p.markers_table_path, table).unwrap();
+        std::fs::write(&p.popmap_file_path, pop).unwrap();
+        let summary = run(&p).unwrap();
+        assert_eq!(summary.system, "XY");
+        assert_eq!((summary.n_g1_markers, summary.n_g2_markers), (20, 0));
+        let body = std::fs::read_to_string(&p.output_file_path).unwrap();
+        assert!(body.contains(";depth_check:matched;fit_g1:8;fit_g2:8"));
+        assert!(
+            body.contains("empty\tF\tambiguous\tambiguous\t0\t0\t0\t0.5\t"),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn only_the_two_compared_groups_contribute_markers() {
+        let folder = tempfile::tempdir().unwrap();
+        let p = params(folder.path(), 1);
+        std::fs::write(&p.popmap_file_path, "a\tM\nb\tF\nc\tother\n").unwrap();
+        std::fs::write(
+            &p.markers_table_path,
+            "id\tsequence\ta\tb\tc\n0\tACGT\t0\t0\t9\n",
+        )
+        .unwrap();
+        let summary = run(&p).unwrap();
+        assert_eq!(summary.n_markers, 0);
+        assert_eq!((summary.pi_g1, summary.pi_g2), (0.0, 0.0));
+        assert_eq!(summary.system, "undifferentiated");
+
+        let mut invalid = p.clone();
+        invalid.min_depth = 0;
+        assert!(run(&invalid).is_err());
+        invalid = p.clone();
+        invalid.min_informative_markers = 0;
+        assert!(run(&invalid).is_err());
+        for x in [0.5, 0.1, 1.1, f64::INFINITY, f64::NAN] {
+            invalid = p.clone();
+            invalid.posterior_threshold = x;
+            assert!(run(&invalid).is_err());
+            invalid = p.clone();
+            invalid.linked_prevalence = x;
+            assert!(run(&invalid).is_err());
         }
     }
 

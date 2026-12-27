@@ -20,6 +20,33 @@ fn output_of(args: &[&str]) -> Output {
         .expect("spawn rsx")
 }
 
+#[test]
+fn process_rejects_excessive_thread_counts_before_starting_workers() {
+    let directory = tempfile::tempdir().unwrap();
+    let table = directory.path().join("markers.tsv");
+    for requested in ["5000", "100000"] {
+        let result = output_of(&[
+            "process",
+            "-i",
+            path_str(&fixture("panel/reads")),
+            "-o",
+            path_str(&table),
+            "-T",
+            requested,
+        ]);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            result.status.code().is_some_and(|code| code != 0),
+            "{result:?}"
+        );
+        assert!(
+            error.contains(requested) && error.contains("maximum"),
+            "{error}"
+        );
+        assert!(!table.exists());
+    }
+}
+
 fn succeed(args: &[&str]) -> Output {
     let output = output_of(args);
     assert!(
@@ -73,6 +100,17 @@ fn assert_marker_count(body: &str, rows: &BTreeMap<String, Vec<u16>>) {
 
 fn path_str(path: &Path) -> &str {
     path.to_str().expect("utf-8 path")
+}
+
+#[test]
+fn triage_help_distinguishes_calls_from_the_exploratory_row() {
+    let output = succeed(&["triage", "--help"]);
+    let help = String::from_utf8(output.stdout).unwrap();
+    let words = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("Calls follow input order"));
+    assert!(words.contains("highest posterior as exploratory"));
+    assert!(words.contains("must exceed this value for Posterior_Call"));
+    assert!(words.contains("must exceed this value for Bayes_Factor_Call"));
 }
 
 #[test]
@@ -783,4 +821,36 @@ fn map_appends_the_differences_on_request() {
             .any(|c| c == format!("n_identical:{identical}")),
         "{counts}"
     );
+}
+
+#[test]
+fn classify_warns_when_a_sexcheck_call_reverses_at_another_depth() {
+    let dir = tempfile::tempdir().unwrap();
+    let (markers, popmap) = common::write_kinds_panel(dir.path());
+    let checked = common::write_checked_sexes(dir.path());
+    let body = std::fs::read_to_string(&checked).unwrap();
+    let classified = dir.path().join("classified.tsv");
+    for depths in ["5,10", "NA", "none"] {
+        let file = format!("#source:rsx-sexcheck;opposite_depths:{depths}\n{body}");
+        std::fs::write(&checked, file).unwrap();
+        let output = succeed(&[
+            "classify",
+            "-t",
+            path_str(&markers),
+            "-p",
+            path_str(&popmap),
+            "-G",
+            "M,F",
+            "-o",
+            path_str(&classified),
+            "--sexcheck",
+            path_str(&checked),
+        ]);
+        let messages = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            messages.contains("opposite group at read depths"),
+            depths == "5,10",
+            "{messages}"
+        );
+    }
 }

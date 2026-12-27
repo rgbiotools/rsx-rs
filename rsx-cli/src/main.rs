@@ -259,7 +259,7 @@ Accepted read extensions: .fq .fq.gz .fastq .fastq.gz .fa .fa.gz .fasta .fasta.g
         /// Marker depth table to write
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
-        /// Worker threads. Must be at least 1
+        /// Worker threads (at least 1, at most four per available CPU with a minimum limit of 64 and maximum of 1024)
         #[arg(short = 'T', long = "threads", default_value_t = defaults::THREADS, value_name = "N")]
         threads: u32,
         /// Keep a marker when at least one individual has depth >= this value
@@ -392,9 +392,10 @@ FASTA records look like:
         bayes_model: BayesModelArgs,
     },
 
-    /// Rank markers by a strict test and by Bayesian sex-linkage evidence.
+    /// Report markers passing a strict, posterior or Bayes factor cutoff.
     ///
-    /// Every marker with at least one individual above `--min-depth` is written.
+    /// Calls follow input order. If no marker passes, report the marker with
+    /// the highest posterior as exploratory. An empty screen gives no rows.
     #[command(after_help = "\
 Writes one row per retained marker. Columns:
   id sequence Group1 Group1_Present Group1_Total Group1_Penetrance
@@ -411,7 +412,7 @@ Strict calls use a Bonferroni threshold (signif_threshold / n_markers).")]
         /// Population map: one `individual<TAB>group` row per line
         #[arg(short = 'p', long = "popmap", value_name = "FILE")]
         popmap: String,
-        /// Ranked-candidate table to write
+        /// Candidate table to write
         #[arg(short = 'o', long = "output-file", value_name = "FILE")]
         output_file: String,
         /// Depth at or above which an individual counts as carrying the marker
@@ -433,13 +434,13 @@ Strict calls use a Bonferroni threshold (signif_threshold / n_markers).")]
             value_name = "P"
         )]
         signif_threshold: f32,
-        /// Posterior P(sex-linked) at or above which Posterior_Call is true
+        /// Posterior P(sex-linked) must exceed this value for Posterior_Call
         #[arg(long = "posterior-threshold", default_value_t = defaults::POSTERIOR_THRESHOLD, value_name = "P")]
         posterior_threshold: f64,
         /// Where the p-value and Bayesian evidence are computed: cpu (default) or cuda
         #[arg(long = "backend", default_value = defaults::BACKEND.name(), value_name = "BACKEND")]
         backend: String,
-        /// Bayes factor at or above which Bayes_Factor_Call is true
+        /// Bayes factor must exceed this value for Bayes_Factor_Call
         #[arg(
             long = "bayes-factor-threshold",
             default_value_t = defaults::triage::BAYES_FACTOR_THRESHOLD,
@@ -653,7 +654,7 @@ The default maxima leave those bounds open for typical cohorts.")]
             value_name = "N"
         )]
         max_group2: u32,
-        /// Minimum number of individuals, from either group, that must carry the marker
+        /// Minimum number of carriers across all samples, including other groups
         #[arg(
             short = 'i',
             long = "min-individuals",
@@ -661,7 +662,7 @@ The default maxima leave those bounds open for typical cohorts.")]
             value_name = "N"
         )]
         min_individuals: u32,
-        /// Maximum number of individuals, from either group, that may carry the marker
+        /// Maximum number of carriers across all samples, including other groups
         #[arg(
             short = 'I',
             long = "max-individuals",
@@ -671,11 +672,11 @@ The default maxima leave those bounds open for typical cohorts.")]
         max_individuals: u32,
     },
 
-    /// Merge marker depth tables by sequence, concatenating individuals.
+    /// Merge marker depth tables by sequence and sample name.
     #[command(after_help = "\
-Input tables are marker depth tables. Individuals are appended in the order
-the files are given. Equal sequences have their depths added with saturation
-at 65535. The output is a marker depth table unless --output-parquet is set.
+Each sample has one column, in order of first appearance. Give distinct
+samples distinct names. Depths for the same sequence and sample add up to
+a maximum of 65535. Use --output-parquet to write Parquet instead of TSV.
 Progress messages are written to stderr and are not part of the table.")]
     Merge {
         /// Marker depth tables to merge, in individual-column order
@@ -864,10 +865,11 @@ with or without --strata <FILE>.")]
             value_name = "P"
         )]
         threshold: f64,
-        /// Fit only markers for which a plain test gives a lower p-value; 1 fits all
+        /// Fit tags with reads in at least four individuals and a lower plain p-value.
+        /// Use 1 to fit every tag shown by either group, including singletons.
         #[arg(long = "screen", default_value_t = defaults::carriage::SCREEN, value_name = "P")]
         screen: f64,
-        /// Most axes of exposure to learn; 0 uses size factors alone
+        /// Most axes of exposure to learn (0 to 10). Use 0 for size factors alone
         #[arg(long = "max-axes", default_value_t = defaults::carriage::MAX_AXES, value_name = "N")]
         max_axes: usize,
         /// Most markers from which the exposure is learned
@@ -938,13 +940,15 @@ structure confounding without discrete stratum labels.")]
         groups: Option<Vec<String>>,
     },
 
-    /// Infer an XY or ZW system via EM and flag sex-reversed samples.
+    /// Estimate sex linkage and flag samples that disagree with the population map.
     #[command(after_help = "\
-Fits a 3-component Directional Empirical Bayes EM mixture to infer the sex
-system (XY or ZW, or undifferentiated when too few markers follow the groups,
-which is not evidence of environmental sex determination), then computes per-individual
-log-likelihood ratios across high-posterior sex-linked markers to flag
-mislabelled or sex-reversed individuals (XX male / XY female / sample swaps).
+Estimate how many markers follow each group and how strongly the markers of
+each sample support its label. An undifferentiated result means too few markers
+clear the cutoff. A disagreement alone cannot establish sex reversal.
+
+For a directional call, opposite_depths lists the other read cutoffs among
+1, 2, 5 and 10 that point to the opposite group on the same samples. Check
+coverage and population structure before using a depth-sensitive call.
 
 Writes one row per individual. Columns:
   Sample Reported_Group Inferred_Group Status
@@ -1150,7 +1154,7 @@ versions are looked up in it. --groups takes exactly two names, for example M,F.
         )]
         groups: Option<Vec<String>>,
         /// Group with two different sex chromosomes: M for XY, F for ZW.
-        /// Default: the group in which most of the markers are more common
+        /// Defaults to the group favoured by more markers. Required for a tie.
         #[arg(long = "heterogametic", value_name = "GROUP")]
         heterogametic: Option<String>,
         /// P-value cutoff before correction. Bonferroni divides it by the marker count

@@ -43,23 +43,21 @@
 
 use crate::commands::cmh::load_popmap_and_strata;
 use crate::eft::{Sum2, dot2, sum_of};
-use crate::exposure::{
-    Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve, exp_of,
-};
+use crate::exposure::{Exposure, ExposureOptions, LoadPrior, SIZES, cholesky, cholesky_solve};
 use crate::markers_table::{MarkersTableStream, ParserConfig};
 use crate::popmap::{GroupConfig, Popmap};
 use crate::source::MarkerStream;
 use crate::stats::{self, Cg};
 use rgsafemath_core::{
-    SpdFactor, StorageOrder, exp_certified, ln_certified, ln_gamma_certified, ln1p_certified,
-    log_sum_exp_certified,
+    SpdFactor, StorageOrder, exp_certified, exp_certified_slice, ln_certified, ln_gamma_certified,
+    ln1p_certified, log_sum_exp_certified,
 };
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Stray reads of an individual without the marker, as a share of the reads of a carrier.
+/// Mean share of reads that spill over to a non-carrier.
 const STRAY_SHARE: f64 = 0.004;
 /// Stray reads that do not depend on the depth of the marker.
 const STRAY_FLOOR: f64 = 0.003;
@@ -83,14 +81,57 @@ const GUESSES: [f64; 2] = [2.0, 0.0];
 const ENTANGLED: f64 = 0.8;
 /// A p-value below this is rare enough that few markers of a table have it by chance.
 const RARE: f64 = 1e-3;
-/// When markers that are no hits have a rare p-value this many times as often as by chance, the
-/// groups differ in more than one trait, and the command says so.
+/// Warn when enough rare p-values remain after Bonferroni hits are set aside.
+/// Either library structure or genuine differences can cause an excess.
 const MANY_RARE: f64 = 6.0;
 /// Fewer markers than this say nothing about how often a rare p-value occurs.
 const LEAST_RARE: u64 = 10;
 const SETTLE_ROUNDS: usize = 12;
 const MAX_ROUNDS: usize = 80;
 const TOLERANCE: f64 = 1e-6;
+
+/// Log probability, score and observed and complete-data information for a
+/// non-carrier. At ordinary depths spillover is a rare read in a Poisson
+/// background. When even one read is expected, allow a library to be free
+/// of spillover. Give both states equal weight and preserve the mean.
+fn stray_terms(y: f64, log_factorial: f64, mean: f64, bulk: bool) -> (f64, f64, f64, f64) {
+    if !bulk {
+        let extra = STRAY_SHARE * mean;
+        let rate = extra + STRAY_FLOOR;
+        let mut log_p = -rate;
+        if y > 0.0 {
+            log_p += y * ln_certified(rate) - log_factorial;
+        }
+        let slope = (y / rate - 1.0) * extra;
+        let share = extra / rate;
+        return (log_p, slope, y * share * share - slope, extra * share);
+    }
+    let extra = 2.0 * STRAY_SHARE * mean;
+    let rate = STRAY_FLOOR + extra;
+    let mut clean = -STRAY_FLOOR;
+    let mut exposed = -rate;
+    if y > 0.0 {
+        clean += y * ln_certified(STRAY_FLOOR) - log_factorial;
+        exposed += y * ln_certified(rate) - log_factorial;
+    }
+    let (weight, log_sum) = match exposed - clean {
+        gap if gap > 37.0 => (1.0, exposed),
+        gap if gap < -37.0 => (0.0, clean),
+        gap => {
+            let odds = exp_certified(-gap);
+            (1.0 / (1.0 + odds), exposed + ln1p_certified(odds))
+        }
+    };
+    let share = extra / rate;
+    let slope = (y - rate) * share;
+    let bend = y * share * share - slope;
+    (
+        log_sum - std::f64::consts::LN_2,
+        weight * slope,
+        weight * (bend - (1.0 - weight) * slope * slope),
+        0.5 * extra * share,
+    )
+}
 
 /// Arguments for `carriage`.
 #[derive(Clone, Debug)]
@@ -243,6 +284,29 @@ fn ridge(state: &State) -> f64 {
     0.5 * (WEAK * state.theta[0] * state.theta[0] + RIDGE * (shares + state.beta * state.beta))
 }
 
+/// A trial step changes the predictor and means, but keeps the same cells and
+/// distribution of stray reads. Reuse the storage across line searches.
+struct Trial {
+    log_size: f64,
+    bulk: bool,
+    shares: Vec<(f64, f64, f64)>,
+    log_means: Vec<f64>,
+    means: Vec<f64>,
+}
+
+impl Trial {
+    fn new(design: &Design, reads: &Reads) -> Self {
+        Self {
+            log_size: ln_certified(reads.size),
+            // Choose the regime from observed depths under both hypotheses.
+            bulk: reads.depth.iter().any(|&y| y * STRAY_SHARE >= 1.0),
+            shares: vec![(0.0, 0.0, 0.0); 2 * design.n_strata],
+            log_means: vec![0.0; design.len()],
+            means: vec![0.0; design.len()],
+        }
+    }
+}
+
 /// Terms of the likelihood that do not change during the fit.
 struct Reads<'a> {
     depth: &'a [f64],
@@ -325,10 +389,11 @@ impl Design {
         if solved.is_err() {
             return 0.0;
         }
-        if free <= r {
-            return 1.0;
-        }
         let explained = dot2(&cross, &slopes);
+        if free <= r {
+            // There are no residual degrees of freedom for an adjusted R squared.
+            return (explained / total).clamp(0.0, 1.0);
+        }
         let rest = (1.0 - explained / total) * free as f64 / (free - r) as f64;
         (1.0 - rest).clamp(0.0, 1.0)
     }
@@ -468,25 +533,32 @@ impl Design {
     }
 
     /// Logarithm of the likelihood with its penalties, and its derivatives for each individual.
-    fn terms(
+    fn evaluate(
         &self,
         reads: &Reads,
         prior: &LoadPrior,
         model: Model,
         state: &mut State,
         terms: &mut [Term],
+        trial: &mut Trial,
     ) -> f64 {
-        let ln_size = ln_certified(reads.size);
-        // Probability of carriage and the logarithms of it and of its complement in each cell
-        let shares: Vec<(f64, f64, f64)> = (0..2 * self.n_strata)
-            .map(|cell| {
-                let logit = self.logit(cell, state, model);
-                let (up, down) = (exp_certified(-logit), exp_certified(logit));
-                (1.0 / (1.0 + up), -ln1p_certified(up), -ln1p_certified(down))
-            })
-            .collect();
-        let log_means: Vec<f64> = (0..self.len()).map(|i| self.log_mean(i, state)).collect();
-        let means = exp_of(&log_means);
+        let Trial {
+            log_size,
+            bulk,
+            shares,
+            log_means,
+            means,
+        } = trial;
+        let (ln_size, bulk) = (*log_size, *bulk);
+        for (cell, share) in shares.iter_mut().enumerate() {
+            let logit = self.logit(cell, state, model);
+            let (up, down) = (exp_certified(-logit), exp_certified(logit));
+            *share = (1.0 / (1.0 + up), -ln1p_certified(up), -ln1p_certified(down));
+        }
+        for (i, log_mean) in log_means.iter_mut().enumerate() {
+            *log_mean = self.log_mean(i, state);
+        }
+        exp_certified_slice(log_means, means);
         let mut total = Sum2::new();
         for (i, term) in terms.iter_mut().enumerate() {
             let y = reads.depth[i];
@@ -495,12 +567,9 @@ impl Design {
             let (share, ln_share, ln_rest) = shares[self.cell[i]];
             let with =
                 reads.constant[i] - reads.size * spread + y * (eta - ln_size - spread) + ln_share;
-            let of_mean = STRAY_SHARE * mean;
-            let stray = of_mean + STRAY_FLOOR;
-            let mut without = ln_rest - stray;
-            if y > 0.0 {
-                without += y * ln_certified(stray) - reads.factorial[i];
-            }
+            let (stray, slope_without, bend_without, info_without) =
+                stray_terms(y, reads.factorial[i], mean, bulk);
+            let without = ln_rest + stray;
             // Beyond this difference the smaller term is lost in rounding
             let (carriage, own) = match with - without {
                 gap if gap > 37.0 => (1.0, with),
@@ -516,12 +585,9 @@ impl Design {
             let rest = 1.0 - carriage;
             let over = 1.0 + mean / reads.size;
             let slope_with = (y - mean) / over;
-            let slope_without = (y / stray - 1.0) * of_mean;
-            let strayed = of_mean / stray;
             let apart = slope_with - slope_without;
             let both = carriage * rest;
             let bend_with = mean * (1.0 + y / reads.size) / (over * over);
-            let bend_without = y * strayed * strayed - slope_without;
             term.depth = carriage * slope_with + rest * slope_without;
             term.share = carriage - share;
             term.exact = [
@@ -530,7 +596,7 @@ impl Design {
                 share * (1.0 - share) - both,
             ];
             term.expected = [
-                carriage * mean / over + rest * of_mean * strayed,
+                carriage * mean / over + rest * info_without,
                 0.0,
                 share * (1.0 - share),
             ];
@@ -672,6 +738,11 @@ impl Design {
     /// The state after a step. A long step is shortened as a whole, so it still leads upwards.
     fn moved(&self, reads: &Reads, state: &State, step: &[f64], part: f64) -> State {
         let mut next = state.clone();
+        self.advance(reads, &mut next, step, part);
+        next
+    }
+
+    fn advance(&self, reads: &Reads, next: &mut State, step: &[f64], part: f64) {
         let (depth, shares) = step.split_at(self.q);
         for (value, step) in next.theta.iter_mut().zip(depth) {
             *value += part * step;
@@ -685,7 +756,6 @@ impl Design {
         {
             *value += part * step;
         }
-        next
     }
 
     /// Climb to the next peak of the likelihood, by Newton's method. Returns the logarithm of
@@ -693,7 +763,9 @@ impl Design {
     fn fit(&self, reads: &Reads, prior: &LoadPrior, model: Model, state: &mut State) -> f64 {
         let mut terms = vec![Term::default(); self.len()];
         let mut tried = terms.clone();
-        let mut like = self.terms(reads, prior, model, state, &mut terms);
+        let mut next = state.clone();
+        let mut trial = Trial::new(self, reads);
+        let mut like = self.evaluate(reads, prior, model, state, &mut terms, &mut trial);
         'climb: for _ in 0..MAX_ROUNDS {
             let Some(step) = self.step(reads, prior, model, state, &terms) else {
                 break;
@@ -702,12 +774,17 @@ impl Design {
             let longest = |part: &[f64]| part.iter().fold(0.0f64, |top, s| top.max(s.abs()));
             let mut part = 1.0 / (longest(depth)).max(longest(shares) / 3.0).max(1.0);
             loop {
-                let mut next = self.moved(reads, state, &step, part);
-                let value = self.terms(reads, prior, model, &mut next, &mut tried);
+                // The likelihood overwrites every carriage probability. Only the
+                // fitted parameters have to be restored for the next trial.
+                next.theta.copy_from_slice(&state.theta);
+                next.alpha.copy_from_slice(&state.alpha);
+                next.beta = state.beta;
+                self.advance(reads, &mut next, &step, part);
+                let value = self.evaluate(reads, prior, model, &mut next, &mut tried, &mut trial);
                 if value >= like {
                     let gain = value - like;
                     like = value;
-                    *state = next;
+                    std::mem::swap(state, &mut next);
                     std::mem::swap(&mut terms, &mut tried);
                     if gain < TOLERANCE {
                         break 'climb;
@@ -784,8 +861,14 @@ impl Design {
         found.map(Peaks::distinct)
     }
 
-    /// The best fits of a marker for every size and prior.
-    fn parts(&self, depth: &[f64], exposure: &Exposure) -> Vec<Part> {
+    /// Keep the p-value of every fit for correction. The complete-linkage
+    /// model and the individual posteriors are needed only for the output.
+    fn select(
+        &self,
+        depth: &[f64],
+        exposure: &Exposure,
+        threshold: Option<f64>,
+    ) -> (f64, Option<Vec<Part>>) {
         let factorial: Vec<f64> = depth.iter().map(|&y| ln_gamma_certified(y + 1.0)).collect();
         let constants = SIZES.map(|size| {
             let base = ln_gamma_certified(size);
@@ -827,8 +910,16 @@ impl Design {
             })
             .collect();
 
-        // Complete linkage means the group with the higher odds of carriage, over all parts
         let free = over_parts(&parts, |part| part.free);
+        let null = over_parts(&parts, |part| part.null);
+        let p = stats::chi2_sf((2.0 * (free - null)).max(0.0), 1);
+        // Neither correction can lower p. Keep values within rounding
+        // distance of the cutoff for the final weighted BH comparison.
+        if threshold.is_some_and(|limit| p - limit > 4.0 * f64::EPSILON) {
+            return (p, None);
+        }
+
+        // Complete linkage means the group with the higher odds of carriage, over all parts
         let log_odds = sum_of(
             parts
                 .iter()
@@ -846,15 +937,23 @@ impl Design {
                 }
             }
         }
-        parts
+        (p, Some(parts))
     }
 
-    /// Test one marker.
+    #[cfg(test)]
+    fn parts(&self, depth: &[f64], exposure: &Exposure) -> Vec<Part> {
+        self.select(depth, exposure, None).1.unwrap()
+    }
+
+    #[cfg(test)]
     fn test(&self, depth: &[f64], exposure: &Exposure) -> CarriageFit {
-        let parts = self.parts(depth, exposure);
-        let free = over_parts(&parts, |part| part.free);
-        let null = over_parts(&parts, |part| part.null);
-        let complete = over_parts(&parts, |part| part.complete);
+        self.combine(&self.parts(depth, exposure))
+    }
+
+    fn combine(&self, parts: &[Part]) -> CarriageFit {
+        let free = over_parts(parts, |part| part.free);
+        let null = over_parts(parts, |part| part.null);
+        let complete = over_parts(parts, |part| part.complete);
         let mut fit = CarriageFit {
             statistic: (2.0 * (free - null)).max(0.0),
             log_odds: 0.0,
@@ -862,7 +961,7 @@ impl Design {
             complete: (2.0 * (free - complete)).max(0.0),
             carriage: vec![0.0; self.len()],
         };
-        for part in &parts {
+        for part in parts {
             let share = exp_certified(part.free - free);
             fit.log_odds += share * part.state.beta;
             fit.depth += share * exp_certified(part.state.theta[0]);
@@ -877,8 +976,24 @@ impl Design {
     /// strata together and within strata. None of them has a correction for continuity.
     fn screen(&self, depths: &[u16], min_depth: u16) -> f64 {
         let mut lowest = 1.0f64;
-        for least in [1, min_depth] {
-            let all = self.n_compared_strata;
+        let all = self.n_compared_strata;
+        let cutoffs = std::iter::once(1).chain((min_depth != 1).then_some(min_depth));
+        for least in cutoffs {
+            if all == 1 {
+                // The pooled and stratified tables coincide.
+                let mut counts = [[0u32; 2]; 2];
+                for (i, &column) in self.compared().enumerate() {
+                    let row = &mut counts[usize::from(self.contrast[i] < 0.0)];
+                    row[0] += u32::from(depths[column] >= least);
+                    row[1] += 1;
+                }
+                let [[a, n1], [b, n2]] = counts;
+                let result = stats::cochran_mantel_haenszel(&[(a, b, n1, n2)], false);
+                if result.n_informative_strata > 0 {
+                    lowest = lowest.min(result.p_value);
+                }
+                continue;
+            }
             let mut strata = vec![[0u32; 4]; all + 1];
             for (i, &column) in self.compared().enumerate() {
                 let group = usize::from(self.contrast[i] < 0.0);
@@ -948,7 +1063,14 @@ struct CarriageRow {
     id: String,
     sequence: String,
     shows: [u32; 2],
+    carry: [f64; 2],
+    unsure: f64,
     fit: CarriageFit,
+}
+
+struct Association {
+    p: f64,
+    row: Option<Box<CarriageRow>>,
 }
 
 /// The individuals of both groups, and after them those of neither unless they are left out.
@@ -974,12 +1096,14 @@ fn compared_and_others(
     let mut compared = Vec::new();
     let mut others = Vec::new();
     for (column, name) in names.iter().enumerate() {
+        if exposure.size[column] == 0.0 {
+            continue;
+        }
         match (contrast(name), label(name)) {
             (contrast, Some(label)) if contrast != 0.0 => compared.push((column, contrast, label)),
-            (_, label) if exposure.size[column] > 0.0 => {
+            (_, label) => {
                 others.push((column, 0.0, label.unwrap_or("")));
             }
-            _ => {}
         }
     }
     if params.tested_only {
@@ -1046,86 +1170,171 @@ pub fn run_with_source<S: MarkerStream>(
         group2: params.group2.clone(),
     };
     popmap.resolve_groups(&mut groups)?;
+    popmap.check_compared_samples(&groups, &source.header().columns[2..])?;
     let names = &source.header().columns[2..];
+    if params.min_depth == 0 {
+        return Err("carriage: min-depth must be positive".into());
+    }
+    if !(params.threshold > 0.0 && params.threshold <= 1.0) {
+        return Err("carriage: threshold must be in (0, 1]".into());
+    }
+    if !(params.screen > 0.0 && params.screen <= 1.0) {
+        return Err("carriage: screen must be in (0, 1]".into());
+    }
+    if params.exposure.panel_size == 0 || params.exposure.max_axes > 10 {
+        return Err("carriage: use a positive panel size and 0 to 10 exposure axes".into());
+    }
 
-    let exposure = Exposure::learn(source, &params.exposure)?;
+    let mut members = [Vec::new(), Vec::new()];
+    for (i, name) in names.iter().enumerate() {
+        for (g, group) in [&groups.group1, &groups.group2].into_iter().enumerate() {
+            if popmap.get_group(name) == Some(group.as_str()) {
+                if strata.is_some_and(|strata| !strata.contains_key(name)) {
+                    return Err(format!("carriage: missing stratum for {name}").into());
+                }
+                members[g].push(i);
+            }
+        }
+    }
+    let exposure = Exposure::learn_for(source, &params.exposure, &members)?;
+    for (i, name) in names.iter().enumerate() {
+        if exposure.size[i] == 0.0 {
+            eprintln!("warning: carriage: excluding {name}, no reads in the table");
+        }
+    }
     if exposure.n_axes == 0 {
-        eprintln!("warning: carriage: no axes of exposure, only the size factors are in use");
+        eprintln!(
+            "warning: carriage: no exposure axes from {} shared markers. Only library sizes are in use",
+            exposure.n_panel
+        );
     }
 
     let design = compared_and_others(names, popmap, &groups, strata, &exposure, params);
     let totals = [0.5, -0.5].map(|sign| design.contrast.iter().filter(|&&g| g == sign).count());
     if totals.contains(&0) {
-        return Err("carriage: the depth table needs individuals of both groups".into());
+        return Err("carriage: both groups need individuals with reads".into());
+    }
+    let mut present = vec![[false; 2]; design.n_compared_strata];
+    for (i, _) in design.compared().enumerate() {
+        present[design.stratum[i]][usize::from(design.contrast[i] < 0.0)] = true;
+    }
+    if !present.contains(&[true, true]) {
+        return Err("carriage: no stratum contains both groups with reads".into());
+    }
+
+    if totals.iter().any(|&n| n < 20) {
+        eprintln!(
+            "warning: carriage: group sizes {} and {}. With fewer than 20 individuals in a group the chi-squared approximation can give too many small p-values. Check hits with independent samples",
+            totals[0], totals[1]
+        );
     }
 
     let explained = design.explained_by_axes();
     if explained > ENTANGLED {
         eprintln!(
-            "warning: carriage: the libraries explain {:.0}% of the difference between {} and {}, so a lost marker can hardly be told from a missing one. Individuals of neither group from the same libraries help when they are in the table. Check hits in other individuals",
+            "warning: carriage: exposure axes explain {:.0}% of the difference between {} and {}. Library effects and biological dosage can both give this pattern. Check the result with --max-axes 0 and in independent libraries",
             100.0 * explained,
             groups.group1,
             groups.group2
         );
     }
 
-    let tested = AtomicU64::new(0);
-    let evaluate = |marker: &crate::marker::Marker| -> Option<CarriageRow> {
-        let depths = &marker.individual_depths;
-        let own = design.compared().map(|&column| depths[column]);
-        let shown = own.clone().filter(|&d| d >= params.min_depth).count();
-        if shown == 0 {
+    let visible = AtomicU64::new(0);
+    let eligible = AtomicU64::new(0);
+    let fitted = AtomicU64::new(0);
+    let evaluate = |marker: &crate::marker::Marker| -> Option<Association> {
+        // Match the first pass of signif, including rows shown only by a third group.
+        if marker.n_individuals == 0 {
             return None;
         }
-        tested.fetch_add(1, Ordering::Relaxed);
-        if own.clone().filter(|&d| d > 0).count() < LEAST_CARRIERS
-            || design.screen(depths, params.min_depth) >= params.screen
+        visible.fetch_add(1, Ordering::Relaxed);
+        let depths = &marker.individual_depths;
+        let own = design.compared().map(|&column| depths[column]);
+        if !own.clone().any(|d| d >= params.min_depth) {
+            return None;
+        }
+        if params.screen < 1.0
+            && own.clone().filter(|&d| d > 0).take(LEAST_CARRIERS).count() < LEAST_CARRIERS
         {
+            return None;
+        }
+        // Count before the contrast screen. The fit count depends on the
+        // labels, even when depth and sample membership stay fixed.
+        eligible.fetch_add(1, Ordering::Relaxed);
+        if params.screen < 1.0 && design.screen(depths, params.min_depth) >= params.screen {
             return None;
         }
         let columns = design.columns.iter();
         let depth: Vec<f64> = columns.map(|&column| f64::from(depths[column])).collect();
-        let mut shows = [0; 2];
-        for (d, &g) in own.zip(&design.contrast) {
-            shows[usize::from(g < 0.0)] += u32::from(d >= params.min_depth);
+        let limit = (!params.emit_all).then_some(params.threshold);
+        let (p, parts) = design.select(&depth, &exposure, limit);
+        let done = fitted.fetch_add(1, Ordering::Relaxed) + 1;
+        if done.is_multiple_of(50_000) {
+            eprintln!(
+                "carriage: {done} markers fitted, {} visible so far",
+                visible.load(Ordering::Relaxed)
+            );
         }
-        Some(CarriageRow {
-            id: marker.id.clone(),
-            sequence: marker.sequence.clone(),
-            shows,
-            fit: design.test(&depth, &exposure),
-        })
+        let row = parts.map(|parts| {
+            let mut fit = design.combine(&parts);
+            let mut shows = [0; 2];
+            let mut carry = [0.0; 2];
+            let mut unsure = 0.0;
+            for ((d, &g), &value) in own.zip(&design.contrast).zip(&fit.carriage) {
+                let group = usize::from(g < 0.0);
+                shows[group] += u32::from(d >= params.min_depth);
+                carry[group] += value;
+                unsure += 4.0 * value * (1.0 - value);
+            }
+            if params.carriers_file_path.is_none() {
+                fit.carriage = Vec::new();
+            }
+            Box::new(CarriageRow {
+                id: marker.id.clone(),
+                sequence: marker.sequence.clone(),
+                shows,
+                carry,
+                unsure,
+                fit,
+            })
+        });
+        Some(Association { p, row })
     };
     #[cfg(feature = "parallel")]
-    let rows: Vec<CarriageRow> = source.par_filter_map_collect(evaluate)?;
+    let rows: Vec<Association> = source.par_filter_map_collect(evaluate)?;
     #[cfg(not(feature = "parallel"))]
-    let rows: Vec<CarriageRow> = {
+    let rows: Vec<Association> = {
         let mut rows = Vec::new();
         source.for_each(|marker| rows.extend(evaluate(marker)))?;
         rows
     };
-    let tested = tested.into_inner();
+    let visible = visible.into_inner();
+    let eligible = eligible.into_inner();
+    let tested = source.n_tests(visible);
 
     // Markers that were not fitted count as tested, with a p-value of one.
-    let mut p_values: Vec<(f64, u64)> = rows
-        .iter()
-        .map(|row| (stats::chi2_sf(row.fit.statistic, 1), 1))
-        .collect();
+    let mut p_values: Vec<(f64, u64)> = rows.iter().map(|row| (row.p, 1)).collect();
     p_values.push((1.0, tested - rows.len() as u64));
     let q_values = stats::benjamini_hochberg_weighted(&p_values);
 
     let (rare, excess) = excess_of_rare(&p_values, tested, params.threshold);
-    if rare >= LEAST_RARE && excess > MANY_RARE {
+    // The original test count belongs in both corrections. For a diagnostic
+    // also use the rows that have enough reads to enter the screen.
+    let excess_eligible = rare as f64 / (RARE * eligible.max(1) as f64);
+    if tested as f64 * RARE <= params.threshold || eligible == 0 {
         eprintln!(
-            "warning: carriage: {rare} markers that are no hits have a p-value below {RARE}, {excess:.0} times as many as by chance. {} and {} differ in more than one trait, such as the library or the family, and hits can come from that. Check where they lie in a genome",
-            groups.group1, groups.group2
+            "warning: carriage: no rare non-hit can be counted with {tested} tests, {eligible} eligible markers and this threshold. A zero excess is uninformative"
+        );
+    } else if rare >= LEAST_RARE && excess_eligible > MANY_RARE {
+        eprintln!(
+            "warning: carriage: {rare} markers below p = {RARE} miss the Bonferroni cutoff. This is {excess_eligible:.1} times the baseline among {eligible} eligible markers ({excess:.1} across all tests). Check families, libraries and genomic positions"
         );
     }
 
     let mut output = std::io::BufWriter::new(std::fs::File::create(&params.output_file_path)?);
     writeln!(
         output,
-        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};axes_explain:{:.2};excess:{:.2};group1:{};group2:{};n_group1:{};n_group2:{};n_others:{};n_tested:{};n_fitted:{}",
+        "#source:rsx-carriage;min_depth:{};n_strata:{};threshold:{};screen:{};n_axes:{};n_panel:{};axes_explain:{:.2};excess:{:.2};group1:{};group2:{};n_group1:{};n_group2:{};n_others:{};n_tested:{};n_fitted:{};n_visible:{visible};n_eligible:{eligible};n_rare:{rare};excess_eligible:{excess_eligible:.2};n_markers:{tested}",
         params.min_depth,
         design.n_compared_strata,
         Cg(params.threshold),
@@ -1166,14 +1375,13 @@ pub fn run_with_source<S: MarkerStream>(
         if !params.emit_all && q >= params.threshold {
             continue;
         }
+        let row = row
+            .row
+            .as_ref()
+            .ok_or("carriage: adjusted p-value below its raw bound")?;
         let fit = &row.fit;
-        let mut carry = [0.0; 2];
-        let mut unsure = 0.0;
-        let compared = &fit.carriage[..totals[0] + totals[1]];
-        for (value, &g) in compared.iter().zip(&design.contrast) {
-            carry[usize::from(g < 0.0)] += value;
-            unsure += 4.0 * value * (1.0 - value);
-        }
+        let carry = row.carry;
+        let unsure = row.unsure;
         writeln!(
             output,
             "{}\t{}\t{}\t{}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{:.2}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
@@ -1237,6 +1445,26 @@ fn write_exposure(path: &str, names: &[String], exposure: &Exposure) -> std::io:
 mod tests {
     use super::*;
 
+    impl Design {
+        fn terms(
+            &self,
+            reads: &Reads,
+            prior: &LoadPrior,
+            model: Model,
+            state: &mut State,
+            terms: &mut [Term],
+        ) -> f64 {
+            self.evaluate(
+                reads,
+                prior,
+                model,
+                state,
+                terms,
+                &mut Trial::new(self, reads),
+            )
+        }
+    }
+
     fn design(groups: &[f64], strata: &[usize]) -> Design {
         Design {
             columns: (0..groups.len()).collect(),
@@ -1259,6 +1487,45 @@ mod tests {
             x: vec![1.0; groups.len()],
             products: vec![1.0; groups.len()],
             q: 1,
+        }
+    }
+
+    #[test]
+    fn spillover_derivatives_agree_with_the_likelihood() {
+        let step = 1e-4;
+        for bulk in [false, true] {
+            for y in [0.0, 1.0, 4.0, 80.0] {
+                for mean in [10.0, 250.0, 2000.0, 20_000.0] {
+                    let log_f = ln_gamma_certified(y + 1.0);
+                    let at = |t: f64| stray_terms(y, log_f, mean * t.exp(), bulk);
+                    let (_, slope, bend, info) = at(0.0);
+                    let (plus, dp, _, _) = at(step);
+                    let (minus, dm, _, _) = at(-step);
+                    assert!(info.is_finite() && info >= 0.0);
+                    let numerical = (plus - minus) / (2.0 * step);
+                    assert!((numerical - slope).abs() < 1e-6 * (1.0 + slope.abs()));
+                    let numerical = (dm - dp) / (2.0 * step);
+                    assert!((numerical - bend).abs() < 1e-6 * (1.0 + bend.abs()));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_clean_library_can_lack_even_the_deepest_marker() {
+        let groups = [0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5, -0.5];
+        let design = design(&groups, &[0; 8]);
+        for y in [2000.0, 20_000.0, f64::from(u16::MAX)] {
+            let mut reads = [0.0; 8];
+            reads[..4].fill(y);
+            let fit = design.test(&reads, &Exposure::flat(vec![1.0; 8]));
+            assert!(fit.carriage[..4].iter().all(|&p| p > 0.999));
+            assert!(fit.carriage[4..].iter().all(|&p| p < 0.001));
+            assert!((fit.depth / y - 1.0).abs() < 0.01, "{fit:?}");
+            assert!(
+                (fit.statistic - 16.0 * std::f64::consts::LN_2).abs() < 0.1,
+                "{fit:?}"
+            );
         }
     }
 

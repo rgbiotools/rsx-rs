@@ -114,6 +114,7 @@ pub fn run_with_sources<S1: MarkerStream, S2: MarkerStream>(
         group2: params.group2.clone(),
     };
     popmap.resolve_groups(&mut groups)?;
+    popmap.check_compared_samples(&groups, &score_source.header().columns[2..])?;
 
     let n_ind = score_source.header().n_individuals as usize;
     let mask_g1 = GroupMask::from_columns(score_source.groups(), &groups.group1, n_ind as u16);

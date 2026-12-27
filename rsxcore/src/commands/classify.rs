@@ -220,13 +220,23 @@ fn columns_of(path: &Path) -> Result<usize, String> {
 
 /// Lines of a file without comments and empty lines.
 fn lines_of(path: &Path, what: &str) -> Result<Vec<String>, String> {
+    lines_with_comments(path, what, |_| {})
+}
+
+fn lines_with_comments(
+    path: &Path,
+    what: &str,
+    mut comment: impl FnMut(&str),
+) -> Result<Vec<String>, String> {
     let file = std::fs::File::open(path)
         .map_err(|error| format!("cannot open {what} {}: {error}", path.display()))?;
     let mut lines = Vec::new();
     for line in std::io::BufReader::new(file).lines() {
         let line = line.map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let line = line.trim_end_matches('\r');
-        if !line.is_empty() && !line.starts_with('#') {
+        if line.starts_with('#') {
+            comment(line);
+        } else if !line.is_empty() {
             lines.push(line.to_string());
         }
     }
@@ -246,6 +256,7 @@ pub fn run_with_source<S: MarkerStream>(
         group2: params.group2.clone(),
     };
     popmap.resolve_groups(&mut groups)?;
+    popmap.check_compared_samples(&groups, &source.header().columns[2..])?;
 
     log::info!("classify pass 1: counting markers");
     let n_markers = source.count_markers()?;
@@ -277,7 +288,11 @@ pub fn run_with_source<S: MarkerStream>(
         );
     }
     let mut summary = ClassifySummary {
-        heterogametic: heterogametic.to_string(),
+        heterogametic: if chosen.is_empty() && params.heterogametic.is_empty() {
+            "undetermined".to_string()
+        } else {
+            heterogametic.to_string()
+        },
         n_individuals: people.members.len(),
         n_markers,
         kinds: [0; 6],
@@ -301,6 +316,9 @@ pub fn run_with_source<S: MarkerStream>(
 
 /// Reject values that no run can use before the table is read.
 fn check(params: &ClassifyParams) -> Result<(), String> {
+    if !(params.signif_threshold > 0.0 && params.signif_threshold <= 1.0) {
+        return Err("classify: --signif-threshold must be in (0, 1]".to_string());
+    }
     if matches!(params.correction, CorrectionMethod::Fdr) {
         return Err(
             "classify: --correction fdr is not supported; run signif with --correction fdr \
@@ -354,6 +372,12 @@ fn heterogametic_group<'a>(
     }
     let in_first = chosen.iter().filter(|marker| marker.bias > 0.0).count();
     let in_second = chosen.iter().filter(|marker| marker.bias < 0.0).count();
+    if !chosen.is_empty() && in_first == in_second {
+        return Err(format!(
+            "classify: {in_first} markers favour each group. Specify --heterogametic {} or --heterogametic {}",
+            both[0], both[1]
+        ));
+    }
     Ok(both[usize::from(in_second > in_first)])
 }
 
@@ -739,7 +763,18 @@ fn warn_of(names: &[&str], what: &str) {
 /// of `sexcheck`. Individuals that it calls `undetermined` are left out, because
 /// their posterior is a placeholder.
 fn read_sexcheck(path: &Path, groups: &GroupConfig) -> Result<HashMap<String, f64>, String> {
-    let lines = lines_of(path, "sexcheck table")?;
+    let lines = lines_with_comments(path, "sexcheck table", |line| {
+        if line.starts_with("#source:rsx-sexcheck;")
+            && let Some(depths) = line
+                .split(';')
+                .find_map(|s| s.strip_prefix("opposite_depths:"))
+            && !matches!(depths, "none" | "NA" | "")
+        {
+            eprintln!(
+                "warning: classify: the sexcheck panel supports the opposite group at read depths {depths}. Treat assignments from this table as depth-sensitive."
+            );
+        }
+    })?;
     let mut rows = lines
         .iter()
         .map(|line| line.split('\t').collect::<Vec<_>>());
@@ -1617,6 +1652,29 @@ mod tests {
     }
 
     #[test]
+    fn a_tie_cannot_identify_the_heterogametic_group() {
+        let marker = |bias| Chosen {
+            id: String::new(),
+            sequence: String::new(),
+            depths: Vec::new(),
+            present: [0, 0],
+            p: 1.0,
+            bias,
+        };
+        let mut groups = GroupConfig {
+            group1: "F".into(),
+            group2: "M".into(),
+        };
+        let tied = [marker(-0.8), marker(0.8)];
+        for _ in 0..2 {
+            let err = heterogametic_group(&tied, &groups, "").unwrap_err();
+            assert!(err.contains("--heterogametic"));
+            assert_eq!(heterogametic_group(&tied, &groups, "M").unwrap(), "M");
+            std::mem::swap(&mut groups.group1, &mut groups.group2);
+        }
+    }
+
+    #[test]
     fn classifies_the_markers_of_a_list() {
         let folder = tempfile::tempdir().unwrap();
         let mut params = params(folder.path(), &Table::with_sex_chromosomes(13));
@@ -1752,6 +1810,12 @@ mod tests {
                 "--markers",
             ),
             (error(&|p| p.label_error = 0.5), "--label-error"),
+            (error(&|p| p.signif_threshold = 0.0), "--signif-threshold"),
+            (
+                error(&|p| p.signif_threshold = f32::NAN),
+                "--signif-threshold",
+            ),
+            (error(&|p| p.signif_threshold = 1.1), "--signif-threshold"),
             (error(&|p| p.sexcheck_error = 0.0), "--sexcheck-error"),
             (error(&|p| p.min_posterior = 1.5), "--min-posterior"),
             (error(&|p| p.limits.max_gap = 101), "at most 100 bases"),

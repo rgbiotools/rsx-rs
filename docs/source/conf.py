@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.abspath("../../subprojects/doxyrest/sphinx"))
 project = "rsx-rs"
 copyright = "2024--present, rsx-rs developers"
 author = "Rohit Goswami, Ruhila Goswami"
-release = "0.5.0"
+release = "0.6.0"
 
 extensions = [
     "doxyrest",
@@ -111,6 +111,7 @@ html_theme_options = {
                 {"title": "Usage stats", "url": "stats", "summary": "Downloads, citations & ecosystem"},
                 {"title": "Architecture", "url": "explanation/architecture"},
                 {"title": "Benchmarks", "url": "explanation/benchmarks"},
+                {"title": "Power", "url": "explanation/power", "summary": "What the commands find, and when they fail"},
                 {"title": "Citation", "url": "explanation/citation"},
             ],
         },

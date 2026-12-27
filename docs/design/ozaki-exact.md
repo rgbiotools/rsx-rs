@@ -1,6 +1,6 @@
 # Exact slice arithmetic for association tests
 
-The only matrix product in this analysis is the Gram matrix of a marker-by-individual depth table, and that product is already an integer. Re-running an Ozaki scheme on it does not help. The same splitting idea does apply to the association tests, where a probability is a ratio of integers that the current kernels evaluate with logarithms of the gamma function. This note records what that generalisation is, what it costs on a CPU, and which pieces are machine-checked.
+The only matrix product in this analysis is the Gram matrix of a marker-by-individual depth table, and that product is already an integer. Re-running an Ozaki scheme on it does not help. The same splitting idea does apply to the association tests, where a probability is a ratio of integers that the current kernels evaluate in binary64. This note records what that generalisation is, what it costs on a CPU, and which pieces are machine-checked.
 
 ## The Gram is already an integer
 
@@ -14,17 +14,17 @@ Ozaki scheme II rebuilds that same integer from several residue products and the
 | 20000 | 128 | 29.4 ms | 78.9 ms | 693 ms | 8.8 |
 | 4096 | 64 | 1.86 ms | 4.76 ms | 29.0 ms | 6.1 |
 
-Every one of those products was exact in binary64. A binary32 accumulator was exact on the two smaller shapes and was off by as much as \(4.7 \times 10^{4}\) on the \(10^{5} \times 40\) table, which is the expected overflow past \(2^{24}\). The paper's tensor-core figures, 7.4–9.8 TFLOPS on an RTX 4090 and 56.6–80.2 TFLOPS on a GH200, are the authors' measurements, not ours. This machine has no GPU. The device Gram still adds binary64 products with an atomic add, and the device Fisher and Bayes factor still call `lgamma`.
+Every one of those products was exact in binary64. A binary32 accumulator was exact on the two smaller shapes and was off by as much as \(4.7 \times 10^{4}\) on the \(10^{5} \times 40\) table, which is the expected overflow past \(2^{24}\). The paper's tensor-core figures, 7.4–9.8 TFLOPS on an RTX 4090 and 56.6–80.2 TFLOPS on a GH200, are the authors' measurements, not ours. This machine has no GPU. The device Gram still adds binary64 products with an atomic add, and the device Fisher and Bayes factor work in binary64.
 
 Scheme I (Ozaki, Ogita, Oishi, and Rump 2012) splits a floating-point matrix so that each slice product is exact in working precision. The later integer-unit papers (Ootomo, Ozaki, and Yokota 2024; Uchino, Ozaki, and Imamura 2025) speed that split up on INT8 units. Those are different algorithms from the CRT scheme, and neither one is a faster CPU Gram for a 40-column depth matrix.
 
 ## Where a ratio of integers is being approximated
 
-Fisher's exact test for a \(2 \times 2\) table (Fisher 1922, 1935) sums hypergeometric probabilities of every table at least as unlikely as the observed one. The implementation evaluates each probability as a compensated sum of logarithms of factorials, which come from the log-gamma function of `rgsafemath-core`, and keeps a table when its log probability sits within \(10^{-9}\) of the observed value, then clamps the result to \([10^{-16}, 1]\).
+Fisher's exact test for a \(2 \times 2\) table (Fisher 1922, 1935) sums hypergeometric probabilities of every table at least as unlikely as the observed one. The implementation evaluates the observed probability from its deviance from the expected table and the Stirling corrections of the factorials, and walks outwards from there with the exact ratio of two neighbouring tables. A table counts when it is at most as likely as the observed one. Where rounding could hide which of the two is more likely, the ratio of their weights decides, formed in twice the precision. The default test reports a minimum of \(10^{-16}\). With `--correction none`, `signif` and `distrib` retain smaller representable probabilities.
 
-The Bayes factor with a Beta prior is a ratio of beta functions, whose logarithms come from the same crate. For the uniform prior \(\mathrm{Beta}(1,1)\) the marginal does not include the binomial coefficient of the likelihood, so the factor still depends on the counts. The Yates chi-squared statistic (Yates 1934) is a short floating-point expression, and its p-value is an `erfc`. Benjamini–Hochberg adjustment (Benjamini and Hochberg 1995) is a rank scaling of whatever p-values it is given. Sharded table merges add integer counts.
+The Bayes factor with a Beta prior is a ratio of beta functions, evaluated with logarithms and rising factorials in `rsxcore`. The elementary functions come from `rgsafemath-core`. For the uniform prior \(\mathrm{Beta}(1,1)\) the marginal does not include the binomial coefficient of the likelihood, so the factor still depends on the counts. The Yates chi-squared statistic (Yates 1934) is a short floating-point expression, and its p-value is an `erfc`. Benjamini–Hochberg adjustment (Benjamini and Hochberg 1995) is a rank scaling of whatever p-values it is given. Sharded table merges add integer counts.
 
-The \(10^{-9}\) band and the sum of logarithms are the accuracy question. The Gram is not.
+The question for the association tests is how closely the binary64 calculation agrees with a single rounding of the rational result.
 
 ## Slices and residues, without a matrix
 
@@ -38,7 +38,7 @@ The low and high halves of that sum are therefore an exact split: no rounding an
 
 Scheme II's reconstruction is the Chinese Remainder Theorem. If the moduli are pairwise coprime and two integers both lie strictly below their product and agree modulo every modulus, the two integers are equal. A reconstruction that meets the congruences and the range bound is the integer it claims to be.
 
-Both statements are proved in Lean 4 with Mathlib, from the binomial recurrence and the existing CRT lemmas, with no unfinished proof. A SymPy suite checks the same bounds on concrete integers, checks that the scaled quotient used for rounding falls in \((2^{53}, 2^{55})\), rebuilds a product from the scheme II moduli, and checks the Fisher step and the two closed forms of the uniform Bayes factor.
+Both statements are proved in Lean 4 with Mathlib, from the binomial recurrence and the existing CRT lemmas, with no unfinished proof. A SymPy suite checks the same bounds on concrete integers, checks that the scaled quotient used for rounding falls in \([2^{53}, 2^{55})\), rebuilds a product from the scheme II moduli, and checks the Fisher step and the two closed forms of the uniform Bayes factor.
 
 ## Fisher's probability as one rounding
 
@@ -58,21 +58,21 @@ k = 54 + b(\mathrm{den}) - b(\mathrm{num}),
 \]
 the scaled quotient \(q = \lfloor \mathrm{num}\cdot 2^{k} / \mathrm{den}\rfloor\) lies in \([2^{53}, 2^{55})\). One extra bit is the round bit. Anything below it, including a nonzero remainder, is sticky. A subnormal result shifts relative to the least subnormal unit \(2^{-1074}\). The tie between 0 and that unit, \(2^{-1075}\), rounds to 0. A ratio whose bit lengths already place it strictly below that tie returns 0, and one strictly above \(2^{1024}\) returns infinity.
 
-Invalid margins return 1. The value reported as a p-value is then clamped to \([10^{-16}, 1]\), which is the range the association commands already use. The unclamped probability is available separately.
+Invalid margins return 1. The function `ozaki_exact::fisher_probability` returns the rounded quotient. The comparison uses `ozaki_exact::fisher_p_value` and `stats::fisher_exact`, which both apply the same reporting floor of \(10^{-16}\).
 
-On every \(2 \times 2\) table whose two group sizes run from 1 through 40 (23 820 tables), the clamped integer p-value and the p-value from the logarithms differ in their bits for 22 125 tables, and the worst relative gap is \(5.0 \times 10^{-14}\). At these sizes the \(10^{-9}\) admission band does not move a probability by a visible amount. The integer value is the correctly rounded rational; the other value is already very close to it.
+For equal groups of sizes 1 through 40, the two values differ in their last bits on 21,398 of 23,820 tables. Allowing the two group sizes to vary independently from 1 through 40 gives 670,674 differences in 739,600 tables. The largest relative difference in each set is \(1.491 \times 10^{-14}\).
 
-It is also slower. Both groups of size \(n\), with \(n/2\) and \(n/5\) individuals carrying the marker, release build, the same processor, the smallest time of seven runs:
+The example `benchmark_ozaki_exact` times two groups of size \(n\), with \(n/2\) and \(n/5\) carriers. The tables give the shortest of seven runs per kernel, in microseconds per call, on an Intel Xeon Platinum 8358. The ratio divides the integer time by the binary64 time before rounding.
 
-| \(n\) | Fisher from logarithms | integer Fisher | ratio |
+| \(n\) | binary64 Fisher | integer Fisher | ratio |
 | ---: | ---: | ---: | ---: |
-| 10 | 0.27 µs | 1.44 µs | 5.3 |
-| 20 | 0.41 µs | 2.94 µs | 7.1 |
-| 40 | 0.69 µs | 14.8 µs | 21 |
-| 80 | 1.24 µs | 30.7 µs | 25 |
-| 200 | 2.90 µs | 114 µs | 39 |
+| 10 | 0.534 | 0.829 | 1.553 |
+| 20 | 0.439 | 1.721 | 3.917 |
+| 40 | 0.488 | 8.755 | 17.929 |
+| 80 | 0.575 | 19.664 | 34.224 |
+| 200 | 0.714 | 58.796 | 82.405 |
 
-The integer kernel is the one to call when the p-value has to be that rounded rational. It is not a faster Fisher test, and the command path keeps the logarithms, so the CPU and the device evaluate one formula.
+The integer kernel gives a single rounding of the probability. The commands use the faster binary64 calculation.
 
 ## Integer priors for the Bayes factor
 
@@ -84,25 +84,25 @@ with \(K = k_1+k_2\) and \(N = n_1+n_2\), which is the same rational as the fact
 
 Priors that are not integers in \(1,\ldots,4096\) return no value. Every such integer is an exact binary64 value. A Jeffreys prior \(\mathrm{Beta}(\tfrac12,\tfrac12)\) is outside this set and stays on the logarithm of the beta function.
 
-The uniform integer kernel is slower from 20 individuals per group on, and the gap opens once the binomial coefficient no longer fits in 128 bits:
+The uniform integer kernel took less time at 10 and 20 individuals per group and more at 40, 80 and 200. The change is largest when the binomial coefficient no longer fits in 128 bits.
 
 | \(n\) | Bayes factor from logarithms | integer Bayes factor | ratio |
 | ---: | ---: | ---: | ---: |
-| 10 | 0.99 µs | 0.61 µs | 0.6 |
-| 20 | 0.66 µs | 1.18 µs | 1.8 |
-| 40 | 0.49 µs | 2.67 µs | 5.4 |
-| 80 | 0.49 µs | 115 µs | 230 |
-| 200 | 0.49 µs | 691 µs | 1400 |
+| 10 | 0.844 | 0.344 | 0.407 |
+| 20 | 0.698 | 0.675 | 0.968 |
+| 40 | 0.661 | 1.342 | 2.029 |
+| 80 | 0.633 | 45.057 | 71.124 |
+| 200 | 0.630 | 229.612 | 364.175 |
 
-The logarithm of the beta function does not walk the factorial, so its time does not grow. The integer path walks it. Exactness is inexpensive only while the coefficient fits in one machine word; for these group sizes it does not. The log of the same rational is available for callers who want a log Bayes factor without subtracting two logarithms.
+The integer path walks the factorial. Its cost grows with both the number of factors and the number of limbs in each product. The logarithmic calculation took between 0.630 and 0.844 microseconds in these five cases.
 
 ## Chi-squared, FDR, and sharded counts
 
-The Yates statistic is a rational: \(N y^{2}\) over the four margins when \(N\) is even, and \(N(2\Delta-N)^{2}/(4\cdot\mathrm{margins})\) when \(N\) is odd, with \(\Delta = |ad-bc|\) and \(y = \Delta - N/2\). For every table with margins below 12, that rational rounds to the same binary64 value as the current expression. The unbalanced table with present counts \(9\,045\,414\) and \(2\,988\,579\,416\) and margins \(3\,273\,968\,006\) and \(3\,294\,916\,954\) differs by one unit in the last place. A much larger table whose cross-product is almost balanced, present counts \(3 \times 10^{9}\) and \(1\) out of two groups of \(4 \times 10^{9}\), rounds to the same value either way. The rational evaluation takes 2.4–3.0 µs. The floating-point expression takes 3–4 ns. The rational form should not replace it. The p-value is still an `erfc` of the statistic.
+Write \(D\) for the product of the four margins, \(N\) for the number of observations and \(\Delta = |ad-bc|\). For positive margins the Yates statistic is \(N\,\max(2\Delta-N,0)^2/(4D)\). For every table with margins below 12 the rational and binary64 calculations agree after rounding. With present counts 9,045,414 and 2,988,579,416 in groups of 3,273,968,006 and 3,294,916,954 they differ by one unit in the last place. The rational evaluation took 1.992 to 2.580 microseconds and the binary64 expression about 3 to 4 nanoseconds. The p-value still requires an `erfc`.
 
-Benjamini–Hochberg adjustment multiplies a p-value by an integer rank ratio and takes a running minimum. Its residual error is the error of the p-value.
+Benjamini-Hochberg adjustment multiplies each p-value by the ratio of the test count to its rank and takes a running minimum. The multiplication and division can also round.
 
-Count shards are vectors of natural numbers. Addition of values that fit in 64 bits is a commutative monoid, and a coordinate sum that does not fit is rejected rather than wrapped. Every parenthesization therefore agrees with the left fold: a parallel reduction does not drop a count and does not count one twice. The chunks that feed that reduction are cut on newlines. A chunk ends on a newline or at the end of the buffer, chunks are non-empty, and their concatenation is the whole buffer. TLC checked every newline mask of a buffer of length 5, and every parenthesization of vectors of length at most 3 with entries in \(\{0,1,2\}\): 32 distinct states, no counterexample. Floating-point addition is not a monoid, and the specification does not claim that it is.
+Count shards are vectors of natural numbers. Natural number addition is associative and commutative with identity zero. Checked 64-bit addition gives the same result when the sum fits and rejects overflow. Since all entries are nonnegative, every intermediate sum then fits too. The chunks that feed that reduction are cut on newlines. A chunk ends on a newline or at the end of the buffer, chunks are non-empty, and their concatenation is the whole buffer. TLC checked every newline mask of a buffer of length 5, and every parenthesization of vectors of length at most 3 with entries in \(\{0,1,2\}\): 32 distinct states, no counterexample. Floating-point addition is not a monoid, and the specification does not claim that it is.
 
 ## The logarithm of a rational
 
@@ -120,9 +120,9 @@ TLC checks the newline partition and the natural-number reduction on the finite 
 
 The logarithm is checked in `rgsafemath-core`, whose tests compare it with values of 256 bits at the arguments where random searches found its largest errors. A test here compares it with `libm` at 2048 points of \([1, 2)\).
 
-## What remains open
+## Limits of the checks
 
-There is no tensor-core timing in this work. The device kernels are unchanged. Non-integer priors stay on the logarithm of the gamma function. The correctly rounded division is tested, including the ties at \(2^{53}+1\) and at \(2^{-1075}\) and the minimum subnormal, and it is not proved in Lean. The error of the logarithm is measured and not proved. The TLC model is one finite instance. None of the integer kernels replaces the command-path implementation.
+The device kernels use binary64. The measurements cover CPU kernels. Tests of the rounding step include the ties at \(2^{53}+1\) and \(2^{-1075}\) and the smallest positive subnormal. The Lean proofs cover the integer identities. The logarithm has an empirical error bound, and the TLC result covers the stated finite instance.
 
 ## References
 
