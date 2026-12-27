@@ -1171,7 +1171,11 @@ impl<'a> Row<'a> {
             fit,
             versions: versions.real,
             nearest: versions.nearest.clone(),
-            read_share: (at_place > 0.0).then(|| of_tag / at_place),
+            read_share: if at_place > 0.0 {
+                Some(of_tag / at_place)
+            } else {
+                None
+            },
             shown,
         }
     }

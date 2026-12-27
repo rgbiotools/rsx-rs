@@ -211,8 +211,10 @@ All notable changes to rsx-rs are documented here.
   `set_index("id")` moved the ids to the end of the table. An index without a name is now
   dropped, and an index with a name, also each named level of a `MultiIndex`, gives the first
   columns, so `df.set_index("id")` is the same table as `df`. The same holds for a pyarrow table
-  made from a pandas DataFrame. A polars DataFrame does not record which columns were an index:
-  there the row labels are dropped, and a named index stays where it is.
+  made from a pandas DataFrame, including a named range stored only in the schema.
+  To preserve those identifiers when slicing an Arrow table, set
+  `preserve_index=True` in `pyarrow.Table.from_pandas` before slicing. In a polars
+  DataFrame, row labels are dropped and a named index stays where it is.
 - **`pyrsx`:** other Python threads run while a DataFrame is read, and during `triage` and `pca`.
 - **`pyrsx`:** a DataFrame is read in batches of 65536 rows, and the memory of a batch is freed
   when its depths are converted. For 1,000,000 markers of 60 individuals with `float64` depths the

@@ -1,0 +1,8 @@
+# Match .editorconfig on every checkout. The CLI checks read the same section
+# headings and binding signatures on Windows, macOS and Linux.
+*.org text eol=lf
+*.rs text eol=lf
+*.py text eol=lf
+*.pyi text eol=lf
+*.R text eol=lf
+*.Rd text eol=lf
