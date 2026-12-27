@@ -266,9 +266,12 @@ def _rsx_page_meta(app, pagename, templatename, context, doctree):
     ``/<pagename>.html``, the same loc ``_write_sitemap`` publishes.
     """
     raw = ""
+    if pagename == "rust-items":
+        context["title"] = "Index of Rust items"
+        raw = "Browse the rsx-rs Rust API by name and follow each entry to its reference page."
     meta = context.get("meta")
     if isinstance(meta, dict):
-        raw = str(meta.get("description") or "").strip()
+        raw = str(meta.get("description") or raw).strip()
     if not raw and doctree is not None:
         from docutils import nodes
 
