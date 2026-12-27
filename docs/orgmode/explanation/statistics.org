@@ -643,6 +643,56 @@ python benchmarks/black_tetra.py --rsx rsx --threads 16 \
     --table ternetzi.tsv --popmap ternetzi.popmap --output black_tetra.tsv
 #+end_src
 
+** What a screen with no marker can miss
+
+/Hippocampus abdominalis/ has an XY region on chromosome 6 (Long et al.
+2023). In the RAD data of Feron et al. (2021), neither test detected a
+marker in 28 males and 30 females of this species. Sequence shared by X
+and Y can differ at many bases without giving a fragment found only in
+males. A screen of these fragments cannot rule out a sex locus.
+
+These are the nine species in PRJNA548074 for which Feron et al. found no
+sex marker. We kept the original column order and the markers from
+=process -d 5=. The depth for =signif= and =triage= was five reads when
+the median of the sample medians reached 20, two otherwise. We ran
+=carriage= at five reads. The two tests counted the same markers in
+their Bonferroni corrections in every comparison. Fish without a sex
+label stayed in the table and took no part in the contrast.
+
+| Species | Males | Females | Unsexed | Depth | Markers tested | Posterior calls | Carriage hits |
+|---------+-------+---------+---------+-------+----------------+-----------------+---------------|
+| /Hippocampus abdominalis/ | 28 | 30 | 0 | 5 | 232743 | 0 | 0 |
+| /Danio aesculapii/ | 26 | 17 | 15 | 5 | 1622534 | 0 | 0 |
+| /Danio albolineatus/ | 37 | 12 | 9 | 2 | 1135230 | 714 | 0 |
+| /Danio choprae/ | 23 | 29 | 7 | 5 | 1052541 | 1 | 0 |
+| /Danio kyathit/ | 28 | 36 | 5 | 5 | 1242980 | 0 | 0 |
+| /Lepisosteus oculatus/ | 43 | 38 | 0 | 2 | 316354 | 1 | 0 |
+| /Notothenia rossii/ | 17 | 25 | 0 | 5 | 482520 | 1 | 0 |
+| /Gymnocorymbus ternetzi/ | 22 | 29 | 0 | 2 | 1491130 | 291 | 0 |
+| /Sander vitreus/ | 40 | 37 | 0 | 5 | 1188392 | 2 | 19 |
+
+No marker passed =signif= at 0.05. Posterior calls in =triage= are
+exploratory. For example, eight of 20 permutations of the known sex
+labels in /D. albolineatus/ gave at least the observed 714 calls.
+
+Three of the 19 markers in walleye (/S. vitreus/) also passed 0.05/18,
+allowing for two tests in nine species. They occurred in 9, 12 and 12
+of the 12 females in one group of libraries and in at most two of the
+other 65 fish. Within those 65 fish the screen found no marker. Of 180
+permutations across species, two gave one carriage hit each in black
+tetra and neither passed 0.05/18. Permuting labels across libraries can
+break the association of sex with the library. It cannot settle which
+of them accounts for the original signal.
+
+Use the species epithet as the argument to =--species=. The file
+=benchmarks/results/fish_screen_runs.tsv= contains all 189 comparisons,
+including the depth checks and counts of models fitted.
+
+#+begin_src sh
+python benchmarks/fish_screen.py --species abdominalis --threads 16 \
+    --table abdominalis.tsv --popmap abdominalis.popmap --output abdominalis.tsv.out
+#+end_src
+
 * When libraries, families and populations differ
 
 *The question.* Fish of one family are alike, and libraries lose markers. What do these do to
@@ -732,6 +782,7 @@ takes far too long. Three things to know before you read the range:
 - Beliefs for a marker that separates the sexes fully: Gelman et al. (2008),
   https://doi.org/10.1214/08-AOAS191
 - The public panels: Feron et al. (2021), https://doi.org/10.1111/1755-0998.13360
+- The XY region in seahorses, Long et al. (2023), https://doi.org/10.1093/molbev/msac279
 
 The options of the commands are in :doc:`../reference/commands`, and the citations of the methods for
 a paper are in :doc:`citation`.
