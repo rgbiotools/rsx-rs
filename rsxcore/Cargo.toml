@@ -47,10 +47,9 @@ cuda = ["dep:cudarc"]
 [dependencies]
 needletail = { version = "0.6", default-features = false }
 flate2 = "1"
-# Logarithms to bases 2 and 10 and references for the precision tests.
-libm = "0.2"
-# Natural logarithms, other elementary and special functions, sums and Gram kernels.
-rgsafemath-core = "0.13"
+# Natural logarithms, base-2/base-10 logarithms, elementary and special functions,
+# sums and Gram kernels.
+rgsafemath-core = "0.25"
 cudarc = { version = "0.18", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12020"] }
 # crossbeam removed -- inline parsing is faster than channel-based
 indexmap = "2"
@@ -74,6 +73,8 @@ cbindgen = { version = "0.29", optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
+# Reference values for the precision tests.
+libm = "0.2"
 # The integration test runs the same table in two pools, including in serial builds.
 rayon = "1.10"
 proptest = "1.11"

@@ -418,8 +418,8 @@ pub fn run_with_covariates<S: MarkerStream>(
         if !params.emit_all && q >= params.q_threshold {
             continue;
         }
-        let delta_log10p =
-            libm::log10(row.score_p.max(1e-16)) - libm::log10(row.unadjusted_p.max(1e-16));
+        let delta_log10p = rgsafemath_core::log10_certified(row.score_p.max(1e-16))
+            - rgsafemath_core::log10_certified(row.unadjusted_p.max(1e-16));
         writeln!(
             output,
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",

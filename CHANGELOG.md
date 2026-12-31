@@ -4,6 +4,15 @@ All notable changes to rsx-rs are documented here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
+### Changed
+- Depend on `rgsafemath-core` 0.25 and replace the remaining `libm` base-2
+  and base-10 logarithm calls in `assoc`, `dosage`, and `windows` with
+  certified `rgsafemath_core` elementary kernels.
+- Enforce `clippy.toml` `disallowed-methods` across library code to prevent
+  uncertified host `f64` elementary math regressions.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added
