@@ -16,5 +16,5 @@ The rsx version string the bindings were compiled against.
 
 ``` r
 rsx_version()
-#> [1] "0.6.0"
+#> [1] "0.7.0"
 ```
