@@ -45,7 +45,7 @@ arrow-input = ["dep:arrow", "dep:parquet", "dep:tempfile"]
 cuda = ["dep:cudarc"]
 
 [dependencies]
-needletail = { version = "0.6", default-features = false }
+needletail = { version = "0.7", default-features = false }
 flate2 = "1"
 # Natural logarithms, base-2/base-10 logarithms, elementary and special functions,
 # sums and Gram kernels.
