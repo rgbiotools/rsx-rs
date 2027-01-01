@@ -27,6 +27,6 @@ writeLines(c("#Number of markers: 0", "id\tsequence"), tmp)
 mt <- marker_table(tmp)
 print(mt)
 #> <marker_table>
-#>   path: /tmp/RtmpToTGMe/file1ecc1be3ddd7.tsv 
+#>   path: /tmp/RtmpQtbxEZ/file20dc5c52da44.tsv 
 unlink(tmp)
 ```

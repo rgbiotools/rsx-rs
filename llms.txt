@@ -79,7 +79,7 @@ rsx_signif("markers.tsv", "popmap.tsv", "signif.tsv",
 rsx_triage("markers.tsv", "popmap.tsv", "triage.tsv", min_depth = 10L)
 ```
 
-### High-level (tibbles)
+### Tibble workflow
 
 ``` r
 

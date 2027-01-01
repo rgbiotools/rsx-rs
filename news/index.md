@@ -29,12 +29,11 @@
 
 #### Added
 
-- High-level
-  [`pca_markers()`](https://rsx.rgoswami.me/reference/pca_markers.md)
+- [`pca_markers()`](https://rsx.rgoswami.me/reference/pca_markers.md)
   verb for `marker_table` objects, returning `eigenvalues`, `loadings`,
   and `summary` (including broken-stick significant PC diagnostics from
   `rsx pca`).
-- End-to-end `testthat` tests exercising real marker-table workflows
+- Full-pipeline `testthat` tests exercising real marker-table workflows
   ([`frequencies()`](https://rsx.rgoswami.me/reference/frequencies.md),
   [`depth()`](https://rsx.rgoswami.me/reference/depth.md),
   [`distrib()`](https://rsx.rgoswami.me/reference/distrib.md),
