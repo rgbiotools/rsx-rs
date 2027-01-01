@@ -40,6 +40,8 @@ pixi.lock
 !/docs/source/llms.txt
 !/docs/source/llms-full.txt
 !/docs/source/feed.xml
+!/docs/source/_headers
+!/docs/source/_routes.json
 !/docs/source/_static/
 !/docs/source/_static/**
 !/docs/source/_templates/
