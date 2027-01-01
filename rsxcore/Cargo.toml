@@ -58,7 +58,7 @@ ahash = "0.8"
 rayon = { version = "1.10", optional = true }
 # mpi 0.8.2 uses bindgen 0.72, which exposes OpenMPI 5 status fields.
 mpi = { version = "0.8.2", optional = true }
-lz4_flex = "0.14"
+lz4_flex = "1.0"
 minimap2 = { version = "0.1", optional = true }
 arrow = { version = "60.2", optional = true }
 parquet = { version = "60.2", optional = true, features = ["arrow"] }
