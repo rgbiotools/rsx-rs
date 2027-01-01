@@ -2,10 +2,10 @@
 #+TITLE: Model Context Protocol (MCP) Server
 #+AUTHOR: Rohit Goswami, Ruhila Goswami
 
-=rsx-cli= ships a built-in, zero-dependency
+=rsx-cli= includes a built-in, zero-dependency
 [[https://modelcontextprotocol.io/][Model Context Protocol (MCP)]] server over
 stdio JSON-RPC 2.0 (=rsx mcp=). Because it is compiled directly into the =rsx=
-binary, it works automatically everywhere =rsx= is installed — via
+binary, it works automatically everywhere =rsx= is installed: via
 =cargo install rsx-cli=, GitHub Releases, or *EESSI 2026.06*.
 
 * Client Setup
@@ -59,8 +59,8 @@ printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion
 | =rsx_run_signif= | Extract significant markers (TSV or FASTA, optional Bayesian columns). |
 | =rsx_run_triage= | Rank candidate markers combining Bonferroni strict calls, Bayes factors, and directional posteriors; returns class counts and preview. |
 | =rsx_run_pca= | Run streaming exact-Gram sample-space PCA and return =summary.txt= including broken-stick dimensionality diagnostics. |
-| =rsx_run_dosage= | Detect X/Z 2:1 depth-ratio and hemizygous markers via library-size normalization, Welch /t/, Mann–Whitney /U/, and quasi-Poisson 2:1 log-BF. |
-| =rsx_run_cmh= | Run population-stratified Cochran–Mantel–Haenszel test with common odds ratio and Breslow–Day / Tarone homogeneity testing. |
+| =rsx_run_dosage= | Detect X/Z 2:1 depth-ratio and hemizygous markers via library-size normalization, Welch /t/, Mann-Whitney /U/, and quasi-Poisson 2:1 log-BF. |
+| =rsx_run_cmh= | Run population-stratified Cochran-Mantel-Haenszel test with common odds ratio and Breslow-Day / Tarone homogeneity testing. |
 | =rsx_run_carriage= | Test association with who carries a marker when libraries differ in depth or in the fragments they keep. |
 | =rsx_run_assoc= | Run population-structure-adjusted Rao score test using leading streaming PCs or external covariates. |
 | =rsx_run_sexcheck= | Infer XY/ZW/undifferentiated sex-determination system via 3-component Empirical Bayes EM and flag sex-reversed or mislabelled samples; individuals with too few reads come out as ambiguous. |
@@ -101,13 +101,13 @@ client run RAD-seq analyses and immediately audit DOIs (=audit_bibliography= /
 * Exposed Resources & Prompts
 
 - *Resources* ::
-  - =rsx://docs/overview= — toolkit architecture, bindings, and memory guarantees
-  - =rsx://docs/commands= — CLI command quick reference
-  - =rsx://docs/citation= — *BMC Bioinformatics* (2026) citation & Zenodo DOIs
-  - =rsx://docs/eessi-hpc= — EESSI 2026.06 & EasyBuild HPC module usage
+  - =rsx://docs/overview=: toolkit architecture, bindings, and memory guarantees
+  - =rsx://docs/commands=: CLI command quick reference
+  - =rsx://docs/citation=: *BMC Bioinformatics* (2026) citation & Zenodo DOIs
+  - =rsx://docs/eessi-hpc=: EESSI 2026.06 & EasyBuild HPC module usage
 - *Prompts* ::
-  - =radsex-sex-determination-workflow= — step-by-step QC and sex-marker discovery checklist
-  - =bayesian-triage-interpretation= — interpreting =Candidate_Class= calls (=strict+posterior=, =posterior_only=, =bayes_factor_only=, =strict_only=, =exploratory=)
+  - =radsex-sex-determination-workflow=: ordered QC and sex-marker discovery checklist
+  - =bayesian-triage-interpretation=: interpreting =Candidate_Class= calls (=strict+posterior=, =posterior_only=, =bayes_factor_only=, =strict_only=, =exploratory=)
 
 * Protocol Notes
 

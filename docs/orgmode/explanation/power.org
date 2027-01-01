@@ -7,7 +7,7 @@ Would this sample have revealed a marker of sex? We know the answer for
 simulated fish. We can also add markers with known carriers to the tables
 of six species and see which markers the programs recover.
 
-* In short
+* Summary
 
 - *Count the tests before interpreting an empty result.* With 15 fish of
   each sex the default chi-squared test cannot pass when the table
@@ -35,7 +35,7 @@ each p-value with 0.05 divided by the number of tests. The inequality
 is strict. A marker present in every male and no female gives the
 smallest possible p-value for equal groups. The table gives the last
 test count at which the indicated pattern can pass. The two right
-columns use the nearest whole number of males. For very small p-values
+columns use the nearest whole number of males. For extreme p-values
 the floor of \(10^{-16}\) in corrected tests limits the counts.
 
 # table limits
@@ -185,7 +185,7 @@ with one library. All 150 markers still contribute to the tests.
 # end any-one
 
 A low count for =carriage= warrants checking whether
-[[#x-dosage][the exposure axes explain the markers]].
+[[#x-dosage][the exposure factors explain the markers]].
 
 * Markers that not every male carries
 
@@ -324,7 +324,7 @@ tables. The first class occurs on every Y.
 |                          |               30 |             0 |             0 |             0 |          0 |               0 |                            0 |
 # end types
 
-** When the exposure axes explain the markers
+** When the exposure factors explain the markers
 :PROPERTIES:
 :CUSTOM_ID: x-dosage
 :END:
@@ -362,7 +362,7 @@ false hits across all 20 seeds.
 A marker can have fewer reads in one group because it lies on the X,
 or because a library loses fragments of its length. The exposure fit
 uses shared tags to estimate the latter effect. A check on the support
-for each axis limits how much a small set of tags can influence the fit.
+for each factor limits how much a small set of tags can influence the fit.
 
 In one library with 50 fish of each sex at depth 40, =carriage= found
 all 150 shared markers in all 20 tables. One table also had a false hit.
@@ -370,7 +370,7 @@ The table above lists the designs in which a loss remained. With
 balanced libraries, ten fish of each sex and depth 20, one fit found
 74 markers. The warning at =axes_explain= above 0.8 did not fire.
 In the 80 to 20 design with 20 fish and depth 5, three tables lost
-markers without this warning. Turning off the axes gave false hits
+markers without this warning. Turning off the exposure factors gave false hits
 in all 20 tables of that design.
 
 To compare both fits on the same reads, use one seed and one table.
@@ -382,7 +382,7 @@ rsx carriage -t t/markers.tsv -p t/popmap.tsv -G M,F --max-axes 0 -o size_only.t
 #+end_src
 
 Inspect both =axes_explain= and =excess=. The first asks how well the
-fitted axes separate the groups. The second compares the count of
+fitted factors separate the groups. The second compares the count of
 small p-values with its expectation. Real markers and a library effect
 can both increase that count. A run with =--max-axes 0= is a sensitivity
 check. Choosing the longer list after running both invalidates a test
@@ -475,7 +475,7 @@ and has no information about pedigree.
    copies. The median reported by =rsx depth= also includes single-copy
    tags. In the design with one library and 15 fish of each sex, a nominal
    depth of 20 gave a median of 16.
-3. Check where the enzyme cuts. The calculation for ten markers assumes
+3. Check where the enzyme cuts. The calculation for ten markers requires
    that ten such tags were available. A locus can lie between cut sites,
    or its only distinguishing base can lie beyond the sequence read.
 4. Check the library and family labels. Read the [[#x-dosage][paired fits]] even
@@ -567,7 +567,7 @@ tags. Poorly covered tags are missing from this experiment.
 At one read, =signif= with Bonferroni correction gave hits in none of
 the 120 plain rounds, in 69 with the library difference and in 101
 with shallow males. The corresponding counts for =carriage= were
-2, 5 and 5. Removing the exposure axes raised the library count to 116.
+2, 5 and 5. Removing the exposure factors raised the library count to 116.
 The =triage= posterior rule gave hits in 34 plain rounds. The Bayes
 factor rule gave them in all 120. The two rules answer different
 questions, even though the command writes them to one file.

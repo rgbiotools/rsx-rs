@@ -4,7 +4,7 @@ The only matrix product in this analysis is the Gram matrix of a marker-by-indiv
 
 ## The Gram is already an integer
 
-A principal-component analysis forms \(G = X^{\mathsf T} X\) from marker depths. A typical contrast has a few dozen individuals; the shapes measured here are 40, 64, and 128. Depths are non-negative integers that fit in 16 bits, so each rank-1 update is an integer outer product. Accumulating those products in 64-bit registers is exact. On the tables below, the resulting entries also happened to be exact binary64 values, which is why a SIMD binary64 kernel agreed with the integer product bit for bit.
+A principal-component analysis forms \(G = X^{\mathsf T} X\) from marker depths. A typical contrast has a few dozen individuals; the measured shapes are 40, 64, and 128. Depths are non-negative integers that fit in 16 bits, so each rank-1 update is an integer outer product. Accumulating those products in 64-bit registers is exact. On the tables below, the resulting entries also happened to be exact binary64 values, which is why a SIMD binary64 kernel agreed with the integer product bit for bit.
 
 Ozaki scheme II rebuilds that same integer from several residue products and the Chinese Remainder Theorem (Ozaki, Uchino, and Imamura 2026; preprint arXiv:2504.08009). It is the algorithm that makes an integer matrix product run on INT8 tensor cores. On one core of an Intel Xeon Gold 6248R (3.0 GHz), in a release build, it does not beat the direct product:
 
@@ -14,15 +14,15 @@ Ozaki scheme II rebuilds that same integer from several residue products and the
 | 20000 | 128 | 29.4 ms | 78.9 ms | 693 ms | 8.8 |
 | 4096 | 64 | 1.86 ms | 4.76 ms | 29.0 ms | 6.1 |
 
-Every one of those products was exact in binary64. A binary32 accumulator was exact on the two smaller shapes and was off by as much as \(4.7 \times 10^{4}\) on the \(10^{5} \times 40\) table, which is the expected overflow past \(2^{24}\). The paper's tensor-core figures, 7.4–9.8 TFLOPS on an RTX 4090 and 56.6–80.2 TFLOPS on a GH200, are the authors' measurements, not ours. This machine has no GPU. The device Gram still adds binary64 products with an atomic add, and the device Fisher and Bayes factor work in binary64.
+Every one of those products was exact in binary64. A binary32 accumulator was exact on the two smaller shapes and was off by as much as \(4.7 \times 10^{4}\) on the \(10^{5} \times 40\) table, which is the expected overflow past \(2^{24}\). The paper's tensor-core figures, 7.4 to 9.8 TFLOPS on an RTX 4090 and 56.6 to 80.2 TFLOPS on a GH200, are the authors' measurements, not ours. This machine has no GPU. The device Gram still adds binary64 products with an atomic add, and the device Fisher and Bayes factor work in binary64.
 
 Scheme I (Ozaki, Ogita, Oishi, and Rump 2012) splits a floating-point matrix so that each slice product is exact in working precision. The later integer-unit papers (Ootomo, Ozaki, and Yokota 2024; Uchino, Ozaki, and Imamura 2025) speed that split up on INT8 units. Those are different algorithms from the CRT scheme, and neither one is a faster CPU Gram for a 40-column depth matrix.
 
 ## Where a ratio of integers is being approximated
 
-Fisher's exact test for a \(2 \times 2\) table (Fisher 1922, 1935) sums hypergeometric probabilities of every table at least as unlikely as the observed one. The implementation evaluates the observed probability from its deviance from the expected table and the Stirling corrections of the factorials, and walks outwards from there with the exact ratio of two neighbouring tables. A table counts when it is at most as likely as the observed one. Where rounding could hide which of the two is more likely, the ratio of their weights decides, formed in twice the precision. The default test reports a minimum of \(10^{-16}\). With `--correction none`, `signif` and `distrib` retain smaller representable probabilities.
+Fisher's exact test for a \(2 \times 2\) table (Fisher 1922, 1935) sums hypergeometric probabilities of every table at least as unlikely as the observed one. The implementation evaluates the observed probability from its deviance from the expected table and the Stirling corrections of the factorials, and walks outwards from there with the exact ratio of two neighbouring tables. A table counts when it is at most as likely as the observed one. Where rounding could obscure which of the two is more likely, the ratio of their weights decides, formed in twice the precision. The default test reports a minimum of \(10^{-16}\). With `--correction none`, `signif` and `distrib` retain smaller representable probabilities.
 
-The Bayes factor with a Beta prior is a ratio of beta functions, evaluated with logarithms and rising factorials in `rsxcore`. The elementary functions come from `rgsafemath-core`. For the uniform prior \(\mathrm{Beta}(1,1)\) the marginal does not include the binomial coefficient of the likelihood, so the factor still depends on the counts. The Yates chi-squared statistic (Yates 1934) is a short floating-point expression, and its p-value is an `erfc`. Benjamini–Hochberg adjustment (Benjamini and Hochberg 1995) is a rank scaling of whatever p-values it is given. Sharded table merges add integer counts.
+The Bayes factor with a Beta prior is a ratio of beta functions, evaluated with logarithms and rising factorials in `rsxcore`. The elementary functions come from `rgsafemath-core`. For the uniform prior \(\mathrm{Beta}(1,1)\) the marginal does not include the binomial coefficient of the likelihood, so the factor still depends on the counts. The Yates chi-squared statistic (Yates 1934) is a short floating-point expression, and its p-value is an `erfc`. Benjamini-Hochberg adjustment (Benjamini and Hochberg 1995) is a rank scaling of whatever p-values it is given. Sharded table merges add integer counts.
 
 The question for the association tests is how closely the binary64 calculation agrees with a single rounding of the rational result.
 
@@ -38,7 +38,7 @@ The low and high halves of that sum are therefore an exact split: no rounding an
 
 Scheme II's reconstruction is the Chinese Remainder Theorem. If the moduli are pairwise coprime and two integers both lie strictly below their product and agree modulo every modulus, the two integers are equal. A reconstruction that meets the congruences and the range bound is the integer it claims to be.
 
-Both statements are proved in Lean 4 with Mathlib, from the binomial recurrence and the existing CRT lemmas, with no unfinished proof. A SymPy suite checks the same bounds on concrete integers, checks that the scaled quotient used for rounding falls in \([2^{53}, 2^{55})\), rebuilds a product from the scheme II moduli, and checks the Fisher step and the two closed forms of the uniform Bayes factor.
+Both statements are verified in Lean 4 with Mathlib, from the binomial recurrence and the existing CRT lemmas, with no open goals. A SymPy suite checks the same bounds on explicit integers, checks that the scaled quotient used for rounding falls in \([2^{53}, 2^{55})\), rebuilds a product from the scheme II moduli, and checks the Fisher step and the two closed forms of the uniform Bayes factor.
 
 ## Fisher's probability as one rounding
 
@@ -80,7 +80,7 @@ For positive integers \(\alpha, \beta\), the beta-function ratio behind the Baye
 \[
 \frac{N+1}{(n_1+1)(n_2+1)}\cdot\frac{\binom{N}{K}}{\binom{n_1}{k_1}\binom{n_2}{k_2}},
 \]
-with \(K = k_1+k_2\) and \(N = n_1+n_2\), which is the same rational as the factorial form behind the floating-point kernel. A direct reduction of \(\mathrm{Beta}(2,3)\) on the counts “1 of 2” and “0 of 1” is \(21/20\).
+with \(K = k_1+k_2\) and \(N = n_1+n_2\), which is the same rational as the factorial form behind the floating-point kernel. A direct reduction of \(\mathrm{Beta}(2,3)\) on the counts "1 of 2" and "0 of 1" is \(21/20\).
 
 Priors that are not integers in \(1,\ldots,4096\) return no value. Every such integer is an exact binary64 value. A Jeffreys prior \(\mathrm{Beta}(\tfrac12,\tfrac12)\) is outside this set and stays on the logarithm of the beta function.
 
@@ -106,13 +106,13 @@ Count shards are vectors of natural numbers. Natural number addition is associat
 
 ## The logarithm of a rational
 
-The log of a positive rational is the logarithm of its correctly rounded quotient. `ln_certified` of `rgsafemath-core` takes it: a table of 128 entries reduces the argument exactly to \(|r| \le 2^{-7}\), a short series follows (Tang 1990), and the double-double value is rounded once. The largest error that random searches found against values of 256 bits is 0.501 units in the last place. This is a measurement and not a proof, and the result is not a correctly rounded logarithm. For an argument in \([1, 2)\) the constant `LN_POLY_ABS_BOUND` of the C interface, \(6 \times 10^{-17}\), lies above this error.
+The log of a positive rational is the logarithm of its correctly rounded quotient. `ln_certified` of `rgsafemath-core` takes it: a table of 128 entries reduces the argument exactly to \(|r| \le 2^{-7}\), a short series follows (Tang 1990), and the double-double value is rounded once. The largest error that random searches found against values of 256 bits is 0.501 units in the last place. This bound is empirical; `ln_certified` does not guarantee correct rounding. For an argument in \([1, 2)\) the constant `LN_POLY_ABS_BOUND` of the C interface, \(6 \times 10^{-17}\), lies above this error.
 
 Correctly rounded \(\ln\) is available from CRlibm (de Dinechin, Lauter, and Muller 2007; the library is Daramy-Loirat et al. 2006) and from CORE-MATH (Sibidanov, Zimmermann, and Glondu 2022). A correctly rounded binary64 `lgamma` has since been added to CORE-MATH and to glibc 2.43. Integer arguments of the association tests do not need it: the weight stays an integer until the one division at the end.
 
 ## What was checked
 
-Lean 4.35 and Mathlib prove the 128-bit limb bound, the split identity, the slice-product bit bound, uniqueness of a CRT reconstruction for two moduli and for a pairwise-coprime list, and the exact Fisher step. The build finishes with no unfinished proof.
+Lean 4.35 and Mathlib formalize the 128-bit limb bound, the split identity, the slice-product bit bound, uniqueness of a CRT reconstruction for two moduli and for a pairwise-coprime list, and the exact Fisher step. The build finishes with no open goals.
 
 SymPy checks those bounds, the rounding window, CRT reconstruction on the scheme II moduli, exact division in the Fisher step, agreement of the factorial and binomial forms of the uniform Bayes factor, and the fraction \(21/20\).
 
@@ -126,32 +126,32 @@ The device kernels use binary64. The measurements cover CPU kernels. Tests of th
 
 ## References
 
-Benjamini, Y., and Hochberg, Y. (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society B*, 57(1), 289–300.
+Benjamini, Y., and Hochberg, Y. (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society B*, 57(1), 289-300.
 
 Daramy-Loirat, C., Defour, D., de Dinechin, F., Gallet, M., Gast, N., Lauter, C., and Muller, J.-M. (2006). *CR-LIBM: A library of correctly rounded elementary functions in double-precision*. Technical report, École Normale Supérieure de Lyon.
 
-de Dinechin, F., Lauter, C., and Muller, J.-M. (2007). Fast and correctly rounded logarithms in double-precision. *RAIRO — Theoretical Informatics and Applications*, 41, 85–102. https://doi.org/10.1051/ita:2007003
+de Dinechin, F., Lauter, C., and Muller, J.-M. (2007). Fast and correctly rounded logarithms in double-precision. *RAIRO - Theoretical Informatics and Applications*, 41, 85-102. https://doi.org/10.1051/ita:2007003
 
-Dekker, T. J. (1971). A floating-point technique for extending the available precision. *Numerische Mathematik*, 18, 224–242.
+Dekker, T. J. (1971). A floating-point technique for extending the available precision. *Numerische Mathematik*, 18, 224-242.
 
-Demmel, J., and Hida, Y. (2004). Accurate and efficient floating point summation. *SIAM Journal on Scientific Computing*, 25(4), 1214–1248. https://doi.org/10.1137/S1064827502407627
+Demmel, J., and Hida, Y. (2004). Accurate and efficient floating point summation. *SIAM Journal on Scientific Computing*, 25(4), 1214-1248. https://doi.org/10.1137/S1064827502407627
 
-Fisher, R. A. (1922). On the interpretation of \(\chi^{2}\) from contingency tables, and the calculation of P. *Journal of the Royal Statistical Society*, 85(1), 87–94.
+Fisher, R. A. (1922). On the interpretation of \(\chi^{2}\) from contingency tables, and the calculation of P. *Journal of the Royal Statistical Society*, 85(1), 87-94.
 
-Fisher, R. A. (1935). The logic of inductive inference. *Journal of the Royal Statistical Society*, 98(1), 39–82.
+Fisher, R. A. (1935). The logic of inductive inference. *Journal of the Royal Statistical Society*, 98(1), 39-82.
 
-Ogita, T., Rump, S. M., and Oishi, S. (2005). Accurate sum and dot product. *SIAM Journal on Scientific Computing*, 26(6), 1955–1988. https://doi.org/10.1137/030601818
+Ogita, T., Rump, S. M., and Oishi, S. (2005). Accurate sum and dot product. *SIAM Journal on Scientific Computing*, 26(6), 1955-1988. https://doi.org/10.1137/030601818
 
-Ootomo, H., Ozaki, K., and Yokota, R. (2024). DGEMM on integer matrix multiplication unit. *The International Journal of High Performance Computing Applications*, 38(4), 297–313. https://doi.org/10.1177/10943420241239588
+Ootomo, H., Ozaki, K., and Yokota, R. (2024). DGEMM on integer matrix multiplication unit. *The International Journal of High Performance Computing Applications*, 38(4), 297-313. https://doi.org/10.1177/10943420241239588
 
-Ozaki, K., Ogita, T., Oishi, S., and Rump, S. M. (2012). Error-free transformations of matrix multiplication by using fast routines of matrix multiplication and its applications. *Numerical Algorithms*, 59(1), 95–118. https://doi.org/10.1007/s11075-011-9478-1
+Ozaki, K., Ogita, T., Oishi, S., and Rump, S. M. (2012). Error-free transformations of matrix multiplication by using fast routines of matrix multiplication and its applications. *Numerical Algorithms*, 59(1), 95-118. https://doi.org/10.1007/s11075-011-9478-1
 
 Ozaki, K., Uchino, Y., and Imamura, T. (2026). Ozaki scheme II: a GEMM-oriented emulation of floating-point matrix multiplication using an integer modular technique. *The International Journal of High Performance Computing Applications*. https://doi.org/10.1177/10943420261467787
 
 Sibidanov, A., Zimmermann, P., and Glondu, S. (2022). The CORE-MATH project. In *29th IEEE Symposium on Computer Arithmetic (ARITH)*.
 
-Tang, P. T. P. (1990). Table-driven implementation of the logarithm function in IEEE floating-point arithmetic. *ACM Transactions on Mathematical Software*, 16(4), 378–400. https://doi.org/10.1145/98267.98294
+Tang, P. T. P. (1990). Table-driven implementation of the logarithm function in IEEE floating-point arithmetic. *ACM Transactions on Mathematical Software*, 16(4), 378-400. https://doi.org/10.1145/98267.98294
 
-Uchino, Y., Ozaki, K., and Imamura, T. (2025). Performance enhancement of the Ozaki Scheme on integer matrix multiplication unit. *The International Journal of High Performance Computing Applications*, 39(3), 462–476. https://doi.org/10.1177/10943420241313064
+Uchino, Y., Ozaki, K., and Imamura, T. (2025). Performance enhancement of the Ozaki Scheme on integer matrix multiplication unit. *The International Journal of High Performance Computing Applications*, 39(3), 462-476. https://doi.org/10.1177/10943420241313064
 
-Yates, F. (1934). Contingency tables involving small numbers and the \(\chi^{2}\) test. *Supplement to the Journal of the Royal Statistical Society*, 1(2), 217–235.
+Yates, F. (1934). Contingency tables involving small numbers and the \(\chi^{2}\) test. *Supplement to the Journal of the Royal Statistical Society*, 1(2), 217-235.

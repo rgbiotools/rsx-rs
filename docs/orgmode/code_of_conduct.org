@@ -6,10 +6,10 @@
 
 The ~rsx~ project adopts the
 [[https://www.contributor-covenant.org/version/2/1/code_of_conduct/][Contributor
-Covenant]] (v2.1). All participants in the project's spaces -- issues, pull
-requests, and discussions -- are expected to uphold it.
+Covenant]] (v2.1). All participants in the project's spaces (issues, pull
+requests, and discussions) are expected to uphold it.
 
-In short: be respectful and constructive, assume good faith, and keep the
+Be respectful and constructive, act in good faith, and keep the
 project a welcoming place for contributors of every background. Harassment and
 exclusionary behaviour are not tolerated.
 

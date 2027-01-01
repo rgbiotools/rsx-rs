@@ -4,10 +4,10 @@
 The ~rsx_core~ crate (the core Rust library) provides the full public API for all
 streaming commands, marker tables, C FFI, and supporting types.
 
-The module tree below is generated from the crate source (rustdoc comments)
+This module tree is generated from the crate source (rustdoc comments)
 via ~sphinxcontrib_rust~ and ~sphinx-rustdocgen~. Expand "Crate rsx_core" in the sidebar or follow the toctree for ~commands~, ~c_api~, ~io~, ~source~, and friends.
 
-(The high-level user-facing Command Reference is a separate page in this section.)
+(The user-facing Command Reference is a separate page in this section.)
 
 #+begin_export rst
 See also:

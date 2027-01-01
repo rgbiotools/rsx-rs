@@ -225,8 +225,8 @@ link is not the same in every lake.
 * Many markers at once
 
 *The question.* A table has 100,000 markers. When none is linked, an exact test at
-\(p < 0.05\) still lets up to 5,000 of them look linked. With few fish it is fewer, because a
-count of fish moves in whole steps and so does \(p\). Which hits can you still believe?
+\(p < 0.05\) still lets up to 5,000 of them look linked. With few fish it is fewer: a
+count of fish moves in whole steps and so does \(p\). Which hits can you still trust?
 
 *The mathematics.* Let \(M\) be the number of markers that were tested: those that at
 least one individual carries. There are two ways to be strict.
@@ -260,7 +260,7 @@ least one individual carries. There are two ways to be strict.
 | 0.028 | 0.14 | 0.035 | 0.035 |
 | 0.6 | 1 | 0.6 | 0.6 |
 
-The third marker takes the 0.035 of the fourth, because a marker with a smaller
+The third marker takes the 0.035 of the fourth, since a marker with a smaller
 /p/-value cannot be worse. At 0.05, Bonferroni keeps one marker and Benjamini and
 Hochberg keep four.
 
@@ -322,9 +322,9 @@ four such markers are still false.
 - Never as a list of sex-linked markers. The Bayes factor asks for /any/ difference. A marker
   in 14 of 28 males and 1 of 15 females has a Bayes factor of 23.9, although half of the males
   lack it. In the public table of the tench at depth 10, 443 of 73,592 markers have a Bayes
-  factor above 10, and the model of the next section believes in 11 of them.
+  factor above 10, and the model of the next section retains 11 of them.
 - Never without the odds before the data. In the public table of the marbled rockcod, 400
-  markers have a Bayes factor above 10, and the next section believes in none.
+  markers have a Bayes factor above 10, and the next section retains none.
 
 * How likely is linkage, and to which sex?
 
@@ -345,7 +345,7 @@ follow the female pattern. So
 \[ L_1 = \tfrac{1}{2} \left[ s^k (1 - s)^{N - k} + s^{N - k} (1 - s)^k \right], \qquad L_0 = \left( \tfrac{1}{2} \right)^N \]
 
 are the probabilities of the counts with and without linkage. With \(\pi\) the share of
-linked markers that you believe in before the data (0.01 by default), the /posterior/ is
+linked markers expected before the data (0.01 by default), the /posterior/ is
 
 \[ \mathrm{odds} = \frac{\pi}{1 - \pi} \cdot \frac{L_1}{L_0}, \qquad P(\text{linked} \mid \text{counts}) = \frac{\mathrm{odds}}{1 + \mathrm{odds}} \]
 
@@ -377,7 +377,7 @@ two or three values of \(\pi\), and see which markers stay.
 
 - When the groups have unequal sizes and the marker is rare, do not use the default for
   unlinked markers. One marker of the tench is in none of 28 males and in 7 of 15 females.
-  The posterior is 0.92, because 36 of 43 fish without the marker is very odd when half
+  The posterior is 0.92: seeing 36 of 43 fish without the marker is far from expected when half
   of all fish should carry it. With =--posterior-null-family beta= every frequency is
   equally likely for an unlinked marker, and the same counts give 0.0018.
 - When markers of a sex chromosome are in both sexes, as for a marker of the X or a
@@ -422,7 +422,7 @@ version of the next section.
 For the first kind, \(r = 0.01 \cdot 55.10 / (0.01 \cdot 55.10 + 0.99) = 0.3576\). The new
 share is \((3 \cdot 0.3576 + 12 \cdot 0.00017 + 5 \cdot 0.00077) / 20 = 0.0539\). The second
 step starts from there and gives 0.1154. After 11 steps the share stands still at 0.1396. It
-is a little below the \(3/20\) that you would count, because four males and four females leave
+is a little below the \(3/20\) that you would count: four males and four females leave
 some doubt about each marker: \(r\) of the first kind ends at 0.90.
 
 Take the three markers of the first kind away, and the same steps go down: from 0.01 to
@@ -557,7 +557,7 @@ labels agree with them. For the rockcod both shares sit at the lowest value that
 - The sum treats the markers as independent witnesses. Markers of one sex region are inherited
   together, so they are one witness who speaks six times. Read 0.992 as "probably", and check a
   =discordant_swap= with a PCR test or a second look at the fish.
-- Each fish helped to choose the markers that judge it. In a small panel, a wrong label can hide
+- Each fish helped to choose the markers that judge it. In a small panel, a wrong label can escape detection
   that way.
 
 ** A family with unequal read depth

@@ -15,7 +15,7 @@ Uwe Ligges and additional community QA checks (`goodpractice`, `pkgcheck`,
   self-contained runnable examples using temporary files cleaned up via
   `unlink()`.
 - Added `on.exit(unlink(out), add = TRUE)` temporary-file cleanup in all
-  high-level `marker_table` methods and removed a duplicate `pca_markers()`
+  tibble-returning `marker_table` methods and removed a duplicate `pca_markers()`
   definition in `R/marker_table.R`.
 
 ## Build and vendoring

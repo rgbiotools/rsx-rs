@@ -21,7 +21,7 @@ pixi run -e python test-python
 
 See `pixi.toml` for all environments and tasks.
 
-## Code style & gates
+## Code style and checks
 
 - `cargo fmt --check`
 - `cargo clippy -- -D warnings`
@@ -31,7 +31,7 @@ See `pixi.toml` for all environments and tasks.
   when a version changes. Remove its exception when the dependency goes
   away.
 - All tests must pass (`cargo nextest run -p rsxcore`, or `pixi run -e dev test`)
-- New commands or public API surface need docs + a test (unit or integration in `rsxcore/tests/`).
+- New commands or public API entries need docs + a test (unit or integration in `rsxcore/tests/`).
 - CLI changes should update the org docs under `docs/orgmode/` (they are the source of truth; Sphinx + rustdocgen export).
 
 ## Adding / modifying a command
@@ -49,7 +49,7 @@ The primary docs live in orgmode (`docs/orgmode/`). Edit there, then `pixi run -
 
 ## Releasing
 
-- Update CHANGELOG (move Unreleased → versioned section).
+- Update CHANGELOG (move Unreleased to a versioned section).
 - Bump versions via workspace.package (root Cargo.toml) + pyproject + conf.py.
 - Tag `vX.Y.Z`; cargo-dist + pypi workflows produce the artifacts.
 - The companion `rsx_bmc_repro` (in the reproducibility collection, snakemake + builder profile shape) + rsx-rs `repro/` orgs are the materials for the accompanying paper.
