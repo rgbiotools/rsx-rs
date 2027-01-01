@@ -3,7 +3,7 @@
 #+OPTIONS: toc:nil num:nil ^:nil author:nil
 
 
-Below is the full, auto-generated C FFI header =rsx.h= produced by =cbindgen=.
+The auto-generated C FFI header =rsx.h= produced by =cbindgen=:
 
 #+begin_export rst
 .. literalinclude:: ../../../rsxcore/include/rsx.h

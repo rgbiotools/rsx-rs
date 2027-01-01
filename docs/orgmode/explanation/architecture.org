@@ -136,7 +136,7 @@ Each chunk ends at a row boundary. Rayon can process the chunks in parallel.
 Commands that keep marker rows concatenate the results in input order.
 
 - =depth= accumulates a flat contiguous two-tier =u16= histogram (512 dense
-  bins + =BTreeMap= overflow) per individual, delivering exact mathematical
+  bins + =BTreeMap= overflow) per individual, producing exact mathematical
   medians in =O(n_individuals)= RAM with zero temporary files.
 - =par_filter_map_presence= skips absent individuals and reads sequences
   and depth arrays only for rows that pass the filter.

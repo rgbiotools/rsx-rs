@@ -1,6 +1,6 @@
 # Minimal demo for rsx / pyrsx
 
-This directory contains (or generates) a tiny synthetic RAD-seq-like dataset so you can try the full pipeline in < 30s without downloading real data.
+This directory contains (or generates) a tiny synthetic RAD-seq-like dataset for running the full pipeline in < 30s without downloading real data.
 
 ## CLI demo
 
@@ -21,7 +21,7 @@ rsx signif -t markers.tsv -p popmap.tsv -o signif.tsv -G M,F -d 2 --bayes
 rsx triage -t markers.tsv -p popmap.tsv -o triage.tsv -G M,F
 ```
 
-## Python high-level demo
+## Python API demo
 
 ```python
 import pyrsx

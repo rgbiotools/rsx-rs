@@ -103,7 +103,7 @@ All notable changes to rsx-rs are documented here.
 - `scripts/perf/sample_shares.py` splits a sampling profile by source function, inlined
   functions included.
 - The command reference says how to set the number of threads of each command.
-- **What the commands find when the truth is known** (`docs/orgmode/explanation/power.org`):
+- **What the commands find on known marker tables** (`docs/orgmode/explanation/power.org`):
   power and realised error of `signif`, `triage`, `cmh` and `carriage` by group size, read
   depth, share of carriers and design of the libraries, and in species with several types
   of the Y, relatives, two populations, wrong labels or no sex chromosomes. The page also has
@@ -129,10 +129,10 @@ All notable changes to rsx-rs are documented here.
   same rule: `12`, `12.0` and `1e3` are 12, 12 and 1000, and blank text is a missing depth. Text
   that is no number, such as `NA`, is an error. All text but plain digits counted as 0.
 - **`pyrsx`:** a fractional or infinite number in the column of ids or sequences is an error
-  that names the column and the row. It was changed without a message: 6.5 became 7 and infinity
+  naming the column and the row. It was changed without a message: 6.5 became 7 and infinity
   became empty text. Store such numbers as strings to keep them as text.
-- **`pyrsx`:** a popmap DataFrame with a missing or blank individual or group is an error that
-  names the column and the row. Drop the rows without a group, or name the group.
+- **`pyrsx`:** a popmap DataFrame with a missing or blank individual or group is an error naming
+  the column and the row. Drop the rows without a group, or name the group.
 - The release workflow installs `dist` from an archive with a pinned SHA256 and
   no longer runs a downloaded script.
 - `CITATION.cff` gives the paper as the preferred citation, and lists the Zenodo
@@ -148,9 +148,9 @@ All notable changes to rsx-rs are documented here.
 - **`carriage` takes its numerics from `rgsafemath-core` as well
   (`rsxcore/src/exposure.rs`, `rsxcore/src/commands/carriage.rs`)**: logarithms,
   log-gamma, compensated sums, the factorisation of symmetric matrices and the
-  orthogonal axes.
+  orthogonal exposure factors.
 - **Reanalyse marker tables when comparing with 0.5.0.** The exposure
-  model in `carriage` checks support for an axis after limiting the
+  model in `carriage` checks support for each exposure factor after limiting the
   influence of extreme tags. A small set of tags with different copy
   numbers can otherwise look like a library effect. Individual estimates,
   p-values and membership of the hit list can all change.
@@ -158,7 +158,7 @@ All notable changes to rsx-rs are documented here.
   library sizes, ten fish of each sex and depth 20, one simulation in 20
   lost more than half the shared markers without the warning. Check
   library composition before interpreting an empty result. Turning off
-  the axes in a confounded design can produce many false positives.
+  the exposure factors in a confounded design can produce many false positives.
 - With one stratum for each of four Icelandic lakes, `carriage` has
   260 Bonferroni hits in 432,469 tests at five reads, including all 113
   hits of `signif`. Of 224 placed hits, 222 lie on LG28. With another
@@ -319,7 +319,7 @@ All notable changes to rsx-rs are documented here.
   help to tell a marker that a library lost from a missing one. The first line of the
   result has the share of the difference between the groups that the libraries explain
   (`axes_explain`) and how many times as many markers as by chance have a low p-value
-  without being hits (`excess`). The command warns when one of them is high, because
+  without being hits (`excess`).   The command warns when one of them is high, since
   hits can then come from the library or from a family. Strata, a table of carriers, and
   the learned exposure are optional.
   Also available as the MCP tool `rsx_run_carriage`. The parts of the model come from
@@ -352,9 +352,9 @@ All notable changes to rsx-rs are documented here.
 
 ### Added
 - **Compensated summation & error-free transformations (`rsxcore/src/eft.rs`)**:
-  Knuth `two_sum`, FMA `two_prod_fma`, and Ogita–Rump–Oishi `Sum2` / `Dot2`
+  Knuth `two_sum`, FMA `two_prod_fma`, and Ogita-Rump-Oishi `Sum2` / `Dot2`
   compensated accumulators wired into ACAT, Fisher combination, Fisher exact
-  online log-sum-exp, incomplete gamma series, CMH / Breslow–Day, logistic IRLS,
+  online log-sum-exp, incomplete gamma series, CMH / Breslow-Day, logistic IRLS,
   Rao score tests, Empirical Bayes EM, `sexcheck` EM + parallel LLR fold-reduce,
   and `windows` / Kadane scoring.
 
@@ -381,7 +381,7 @@ All notable changes to rsx-rs are documented here.
     near `OR = 1`.
   - `sexcheck`: computes `llr_absent` directly from integer absent counts
     `(total - g + 1) / (n + 2)` rather than `1.0 - p`.
-  - `pca::jacobi_eigen`: Drmac–Veselic overflow-safe `jacobi_tangent` and
+  - `pca::jacobi_eigen`: Drmac-Veselic overflow-safe `jacobi_tangent` and
     scale-relative stopping tolerance `1e-15 * scale`.
 - **MPI sequence output (`rsxcore/src/commands/process_mpi.rs`)**: unpacks 2-bit
   `PackedDnaKey` bytes via `unpack_2bit_into` and writes the exact filtered
@@ -411,13 +411,13 @@ All notable changes to rsx-rs are documented here.
 ### Fixed
 - **`rsx map` minimap2 DP alignment scoring (`rsxcore/src/commands/map.rs`)**:
   enabled `.with_cigar()` on `Aligner::builder().sr()` so minimap2 computes
-  Smith–Waterman DP `alignment_score` and DP-based short-read MAPQ on every hit,
+  Smith-Waterman DP `alignment_score` and DP-based short-read MAPQ on every hit,
   and extracted `select_best_mapping()` with a `match_len` fallback. Previously,
   `mapping.alignment` was `None` for all hits, collapsing every primary and
-  secondary score to `0` and causing `best_count != 1` to silently drop every
+  secondary score to `0` and causing `best_count != 1` to drop every
   uniquely-mapping marker (`MAPQ = 60`) that also had a lower-scoring secondary
   alignment (such as a diverged paralog or whole-genome duplication homeolog).
-  Added unit and end-to-end minimap2 regression tests verifying that primary hits
+  Added unit and full-pipeline minimap2 regression tests verifying that primary hits
   with weaker secondary paralogs are retained while exact score ties remain
   rejected.
 - **Rust 1.100 Clippy cleanliness**: resolved `clippy::chunks_exact_to_as_chunks`
@@ -428,8 +428,8 @@ All notable changes to rsx-rs are documented here.
 
 ### Added
 - **7 novel sex-genomics analytical commands** (CLI + 17-tool `rsx mcp` server):
-  - `dosage`: X/Z 2:1 depth-ratio and hemizygosity detector (Welch *t*-test, Mann–Whitney *U*, quasi-Poisson Bayes factor, and posterior classification).
-  - `cmh`: population-stratified Cochran–Mantel–Haenszel test across strata (`popmap` 3rd column) with Tarone-corrected Breslow–Day odds-ratio homogeneity test.
+  - `dosage`: X/Z 2:1 depth-ratio and hemizygosity detector (Welch *t*-test, Mann-Whitney *U*, quasi-Poisson Bayes factor, and posterior classification).
+  - `cmh`: population-stratified Cochran-Mantel-Haenszel test across strata (`popmap` 3rd column) with Tarone-corrected Breslow-Day odds-ratio homogeneity test.
   - `assoc`: PC-adjusted Rao efficient score test combining streaming PCA covariates with an IRLS logistic null model to control for cryptic population structure.
   - `sexcheck`: 3-component Directional Empirical Bayes EM inferring `XY`, `ZW`, `ESD`, or `undetermined` sex-determination systems and flagging sample sex swaps.
   - `windows`: `O(M)` sliding-window genomic SDR scanner over `map.tsv` with ACAT Cauchy combination, Fisher's method, and Kadane maximal-subarray peak boundaries.
@@ -468,13 +468,13 @@ All notable changes to rsx-rs are documented here.
 
 ### Performance
 - **HPC Wave 1A/1B (100% bit-exact parity across all 250+ tests)**:
-  - Rolling 2-bit canonical k-mer minimizer LUT in `seq_reader.rs` (**139.8×** speedup on `kmer_hash`).
-  - 256-entry 2-bit DNA unpack LUT (**10.8×** speedup on `unpack_2bit`).
-  - Lazy `par_filter_map_presence` + parallel CPU `triage` (**5.16×** speedup on `triage`, **2.05×** on `signif`, **1.92×** on `subset`, **1.66×** on `distrib`, **1.40×** on `freq`).
-  - Bulk LZ4 sort-merge in `merge` (**2.48×** speedup).
-  - Flat contiguous `Vec<u32>` two-tier histogram in `depth` (**2.30×** speedup).
-  - Sharded pre-filtered `process` pipeline (**2.28×** speedup).
-  - L1-tiled 4-row-unrolled SYRK Gram accumulation in `pca` (**1.60×** speedup).
+  - Rolling 2-bit canonical k-mer minimizer LUT in `seq_reader.rs` (**139.8x** speedup on `kmer_hash`).
+  - 256-entry 2-bit DNA unpack LUT (**10.8x** speedup on `unpack_2bit`).
+  - Lazy `par_filter_map_presence` + parallel CPU `triage` (**5.16x** speedup on `triage`, **2.05x** on `signif`, **1.92x** on `subset`, **1.66x** on `distrib`, **1.40x** on `freq`).
+  - Bulk LZ4 sort-merge in `merge` (**2.48x** speedup).
+  - Flat contiguous `Vec<u32>` two-tier histogram in `depth` (**2.30x** speedup).
+  - Sharded pre-filtered `process` pipeline (**2.28x** speedup).
+  - L1-tiled 4-row-unrolled SYRK Gram accumulation in `pca` (**1.60x** speedup).
 
 ## [0.3.1] - 2026-12-13
 
@@ -509,12 +509,12 @@ All notable changes to rsx-rs are documented here.
 - **PCA broken-stick dimensionality**: `stats::broken_stick_expectations` and
   `stats::broken_stick_significant_pcs` (Frontier 1976 / Jackson 1993), reported
   in `rsx pca` `summary.txt`.
-- **R bindings (`rsxr` 0.2.0)**: high-level `pca_markers()` verb on
-  `marker_table`, real RAD-seq panel end-to-end `testthat` tests,
+- **R bindings (`rsxr` 0.2.0)**: `pca_markers()` verb on
+  `marker_table`, real RAD-seq panel full-pipeline `testthat` tests,
   `RSXR_VENDOR_STAGED=1` CRAN offline vendoring, and updated CRAN/rOpenSci
   metadata (`DESCRIPTION`, `codemeta.json`, `CITATION.cff`, `inst/CITATION`,
   `NEWS.md`, `README.md`, vignette, MSRV `1.88.0`).
-- **Property, CLI, and E2E tests**: `proptest` suites, actionable CLI error
+- **Property, CLI, and E2E tests**: `proptest` suites, clear CLI error
   messages, and `context7.json` / accurate `llms.txt` & `llms-full.txt`.
 
 ### Changed
@@ -566,7 +566,7 @@ All notable changes to rsx-rs are documented here.
   the release version.
 
 ### Changed
-- Citation surfaces now point at the BMC Bioinformatics early-access article
+- Citation files now point at the BMC Bioinformatics early-access article
   (https://doi.org/10.1186/s12859-026-06628-4). arXiv:2606.06434 remains the
   preprint.
 
@@ -583,7 +583,7 @@ A build of the tag prints 0.2.6 for `rsx --version`.
 
 
 - The single degree-40 Sollya fit across [0, 6], its coefficient table, the
-  Horner helper, and the `hexf` dependency. The 8.22e-17 it shipped with bounds
+  Horner helper, and the `hexf` dependency. The 8.22e-17 it carried bounds
   the mathematical polynomial. Fitted in the raw variable across the whole
   interval, its Horner intermediates reach 6^40 ~ 1.3e31, so round-off buried
   the approximation: it left the bound at t ~ 0.36 and returned negative values
@@ -592,7 +592,7 @@ A build of the tag prints 0.2.6 for `rsx --version`.
 ### Changed
 
 
-- `tests/test_precision.rs` asserts the shipped path tracks `erfc` to 1e-15 and
+- `tests/test_precision.rs` asserts the active path tracks `erfc` to 1e-15 and
   stays inside [0, 1] across the same range the polynomial was fitted on.
 
 ## [0.2.8] - 2026-07-29
@@ -693,7 +693,7 @@ change its outputs.
 
 ### Changed
 - Integration tests use unique `tempfile` directories (nextest-safe).
-- k-mer dedup wording: min-hash LSH, not “majority”.
+- k-mer dedup wording: min-hash LSH, not "majority".
 
 ## [0.2.5] - 2026-07-01
 
@@ -723,7 +723,7 @@ yanked and this release is the CI-clean source of truth.
   inline tokens), single frame on `pre` blocks (override theme `display:grid`),
   and readable token colours on dark backgrounds (custom.css after doxyrest;
   inherit doxyrest keyword styles).
-- Docs linkcheck (lychee) and org→RST conversion issues for the published site.
+- Docs linkcheck (lychee) and org-to-RST conversion issues for the published site.
 - `cargo fmt` and `clippy -D warnings` cleanups that landed after the
   mistaken `v0.2.4` tag (`checked_div` in depth averages, infallible `Ok`
   return in frequency, PCA doc/`GramStreamingAcc` type alias, Arrow source
@@ -771,7 +771,7 @@ from it while `rsx-cli` `0.2.4` still depended on `rsxcore` `^0.2.3`.
 - Guarded Python extension rebuilds against stale artifacts when switching Pixi
   environments.
 - Aligned the Python package metadata with the `0.2.1` release version.
-- Rejected malformed `--groups` CLI values instead of silently falling back to
+- Rejected malformed `--groups` CLI values instead of falling back without notice to
   popmap group auto-detection.
 - Made benchmark manifests tolerant of comments and added ENA FASTQ retry logic
   for literature benchmark downloads.
@@ -789,10 +789,10 @@ from it while `rsx-cli` `0.2.4` still depended on `rsxcore` `^0.2.3`.
   depth matrix. Computes Gram matrix X^T X streaming (O(n_ind^2) memory),
   eigendecomposes for exact Tucker mode-2 factors. Use cases: sex signal
   detection, sample QC, population structure analysis.
-  SymPy proof: `scripts/sympy/tucker_covariance_proof.py`.
+  SymPy derivation: `scripts/sympy/tucker_covariance_proof.py`.
 - **Sparse external sort for depth**: only non-zero depths sorted (zeros
   tracked by count), 3.3x I/O reduction for 70% sparse RAD-seq data.
-  SymPy proof: `scripts/sympy/sparse_median_proof.py`.
+  SymPy derivation: `scripts/sympy/sparse_median_proof.py`.
 - **Bounded-memory streaming for ALL commands.** No command accumulates
   O(n_markers) data in memory regardless of input size.
   - signif/subset: two-pass streaming with Bonferroni count in pass 1
@@ -827,7 +827,7 @@ from it while `rsx-cli` `0.2.4` still depended on `rsxcore` `^0.2.3`.
 
 ### Added
 - All 7 RADSex commands: process, distrib, signif, depth, freq, map, subset.
-- Byte-identical TSV output to C++ RADSex (when groups specified explicitly).
+- Exact matching TSV output to C++ RADSex (when groups specified explicitly).
 - 2.6x faster than C++ RADSex across all benchmarks.
 - Bitset + popcount group counting (no HashMap in hot path).
 - mmap zero-copy I/O for markers table parsing.

@@ -22,7 +22,7 @@ dataset scales. All benchmarks are median of 3 runs on the same machine.
 |--------+-------------+---------+-----------+------------------------|
 | Small  |          10 |   1,000 |       500 | Quick validation       |
 | Medium |          20 |  10,000 |     2,000 | Typical small study    |
-| Large  |          40 | 100,000 |     5,000 | Realistic RAD-seq size |
+| Large  |          40 | 100,000 |     5,000 | Representative RAD-seq size |
 
 Synthetic data generated with =benchmarks/generate_data.py=: 10% male-biased
 markers, 10% female-biased, 80% common. FASTQ files gzip-compressed.
@@ -179,7 +179,7 @@ speedup is 2.77x across the four literature datasets (2.44x to 2.96x).
 =depth=, =freq=, and =distrib= favor rsx-rs in every paired run, with
 geometric-mean speedups of 6.91x, 22.5x, and 29.0x, respectively.
 =signif= is the exception: rsx-rs is faster in 13 of 16 paired runs, with a
-1.25x geometric-mean speedup, because both programs stream the complete
+1.25x geometric-mean speedup: both programs stream the complete
 table. These are the numbers reported in the paper; the deposited
 reproducibility archive (doi:10.5281/zenodo.20531539) regenerates every
 figure and number, and they scale with the host hardware.
@@ -299,7 +299,7 @@ are not available from strict thresholded FASTA output alone.
 
 The candidate-recovery figure compares strict Bonferroni FASTA marker counts
 with posterior-supported markers at the same dataset/depth settings. This
-grounds the biological-value claim in the published RADSex workflow datasets:
+anchors the biological-value claim in the published RADSex workflow datasets:
 the Bayesian layer does not change the null-hypothesis test, but it exposes a
 sex-linked marker hypothesis set when all-or-nothing FASTA extraction is
 empty.
@@ -320,7 +320,7 @@ counts go to =benchmarks/results/prior_sensitivity_from_triage.csv=.
    :width: 100%
    :align: center
 
-   Prior sensitivity heatmap (``pi`` × ``p_sex``). Large asset; scroll if needed.
+   Prior sensitivity heatmap (``pi`` x ``p_sex``). Large asset; scroll if needed.
 #+end_export
 
 #+begin_src bash
@@ -350,7 +350,7 @@ markers at (pi>=0.05, p_sex<=0.85). =notothenia_rossii= peaks at 44
 markers but is dominated by zeros, consistent with its singleton-heavy
 retained-marker structure described below.
 
-The figure makes this concrete cell by cell. For paper claims we report
+The figure shows this cell by cell. For paper claims we report
 all rsx counts at the documented default prior (=pi=0.01=, =p_sex=0.9=),
 note the per-dataset spread, and forward the prior-sensitivity heatmap
 as supporting evidence that the calls are stable for the
@@ -384,7 +384,7 @@ what the additional modes contribute:
 | =plecoglossus_altivelis= | 47 | 49 | 49 | 49 | 93.09% | 37.94% |
 | =tinca_tinca= | 6 | 6 | 7 | 11 | 98.14% | 7.74% |
 
-This table is the paper-facing demonstration of the added analysis modes. The
+This table summarizes the added analysis modes for the paper. The
 strict path preserves the RADSex interpretation: =plecoglossus_altivelis= and
 =tinca_tinca= are positive controls, while =danio_albolineatus= and
 =notothenia_rossii= remain strict null cases at d=10. Fisher/FDR and G-test/FDR
@@ -399,8 +399,8 @@ because =danio_albolineatus= has 30 high-posterior candidates whereas
 The PCA and frequency columns are QC outputs rather than marker-discovery
 claims. PC1 explains 79.7--98.1% of depth variation across the four datasets,
 while the mean sex-loading deltas are small relative to the dominant depth
-axis. This indicates that the leading sample-level variation is library/depth
-structure, not a clean sex-separation axis. The singleton fraction separates
+component. This indicates that the leading sample-level variation reflects library/depth
+structure rather than sex separation. The singleton fraction separates
 the retained marker tables as well: =tinca_tinca= is low-singleton at d=10
 (7.74%), whereas =notothenia_rossii= remains dominated by singleton retained
 markers (52.78%), which is a biological-QC warning for candidate follow-up.
@@ -446,7 +446,7 @@ Bayesian layers are far more depth-sensitive. The =plecoglossus_altivelis=
 Bayes-factor > 10 count contracts ten-fold (5,965 to 572) as =min_depth=
 moves from 3 to 10, and the posterior > 0.9 count contracts almost three-fold
 (137 to 49). The figure =docs/figures/literature_depth_stability.svg=
-plots the same data on a faceted log axis.
+plots the same data on a faceted log scale.
 
 The two strict-null datasets behave differently across depths.
 =notothenia_rossii= stays strict-zero at every depth and its posterior
@@ -464,9 +464,9 @@ The depth-stability table is what motivates citing the
 threshold while pairing the Bayesian numbers with their depth and prior
 context.
 
-** Biological unlock summary
+** Biological candidate summary
 
-The marker-level unlock summary joins strict =signif= output with
+The marker-level candidate summary joins strict =signif= output with
 =signif --bayes= output from the same d=10 marker tables. It is tracked in
 =benchmarks/results/literature_bio_unlocks.csv=, and the top-ranked marker
 rows are tracked in =benchmarks/results/literature_candidate_triage.csv=.
@@ -549,8 +549,8 @@ Paper-readiness validation is split by claim:
 | Prior sensitivity of the Bayesian layer | =benchmarks/results/slurm/triage_*_pi*_psex*.tsv= (96 cells), =benchmarks/results/prior_sensitivity_from_triage.csv=, =docs/figures/literature_prior_sensitivity_heatmap.svg= |
 | Extended mode effects | =benchmarks/results/literature_mode_effects.csv= and mode-effect figures |
 | Depth stability of the call layers | =benchmarks/results/literature_mode_effects_sweep.csv=, =benchmarks/results/literature_depth_stability.csv=, =docs/figures/literature_depth_stability.svg= |
-| Biological unlock summary | =benchmarks/results/literature_bio_unlocks.csv=, =literature_candidate_triage.csv=, =literature_sex_system_inference.csv=, and unlock figure |
-| Python workflow surface | =benchmarks/results/literature_binding_results.csv= (4 datasets) and =rsx-python/tests/test_pyrsx.py= |
+| Biological candidate summary | =benchmarks/results/literature_bio_unlocks.csv=, =literature_candidate_triage.csv=, =literature_sex_system_inference.csv=, and candidate-recovery figure |
+| Python workflow interface | =benchmarks/results/literature_binding_results.csv= (4 datasets) and =rsx-python/tests/test_pyrsx.py= |
 | =MarkerTableSource= parity (file / Arrow / Parquet) | =rsxcore/src/source/tests.rs= and =rsx-python/tests/test_marker_table_from_arrow.py= (including the =RSX_FORCE_SPILL=1= toggle test) |
 | =MarkerTableSource= architectural cost | =benchmarks/results/marker_source_paths.csv= via =benchmarks/bench_marker_source.py= |
 
@@ -580,7 +580,7 @@ The =pyrsx= bindings expose the same Rust core through Python calls for
 workflow notebooks and downstream analysis code. The literature binding run
 uses the downloaded RADSex marker tables and popmaps rather than synthetic
 test fixtures, and now covers all four panel datasets rather than the
-single representative case shipped earlier:
+single representative case included earlier:
 
 #+begin_src bash
 pixi run -e paper run-literature-bindings
@@ -602,7 +602,7 @@ It exercises =pyrsx.freq=, =pyrsx.depth=,
 =pyrsx.distrib(test='fisher', correction='fdr')=, =pyrsx.pca=, and
 =pyrsx.signif(bayes=True)= on each published RADSex workflow dataset,
 giving the paper an ease-of-use claim backed by real inputs measured
-end-to-end on four datasets, not one.
+across four full datasets, not one.
 
 Aggregated tracked timings per dataset at =min_depth=10= (latest tracked
 =literature_binding_results.csv= run):
@@ -614,13 +614,13 @@ Aggregated tracked timings per dataset at =min_depth=10= (latest tracked
 | =plecoglossus_altivelis= |    0.42 s    |      0.65 s   |             0.39 s           |    4.83 s   |              8.78 s          |
 | =tinca_tinca=            |    0.29 s    |      0.36 s   |             0.30 s           |    2.92 s   |              5.65 s          |
 
-The pyrsx surface is the same Rust core; the per-dataset spread mirrors
+The pyrsx interface wraps the same Rust core; the per-dataset spread mirrors
 the marker-table sizes (about 3.0M, 0.4M, 0.2M, and 0.07M retained
 markers respectively).
 
 *** From-DataFrame Arrow path: the =MarkerTableSource= layer
 
-The high-level =MarkerTable= class accepts both a file path and any
+The =MarkerTable= class accepts both a file path and any
 narwhals-compatible DataFrame. The DataFrame entry points (=MarkerTable.
 from_dataframe= and the =.freq=/=.depth=/=.distrib=/=.signif=/=.triage=/
 =.pca= methods on it) route through a new =MarkerTableSource= layer in
@@ -713,7 +713,7 @@ The qualitative shape:
   threshold, so the user pays for the spill only when the alternative
   is exceeding RAM.
 
-The numbers support a paper claim that the DataFrame surface gives an
+The numbers support a paper claim that the DataFrame interface gives an
 ergonomic notebook/workflow API for moderate-sized data without
 regressing the CLI's streaming path, and that the spill-vs-in-memory
 choice is automatic but explicitly overridable via
@@ -764,7 +764,7 @@ reference to the callback, reset in-place between iterations.
 The C++ stores group counts in =std::unordered_map<string, uint>=, hashing
 group name strings for every marker field. rsx-rs replaces this with a
 =BitsetRow= (1 bit per individual) and pre-computed =GroupMask= bitmasks.
-Group count = =popcount(marker_bits & group_mask)= -- a single CPU
+Group count = =popcount(marker_bits & group_mask)=, a single CPU
 instruction per 64 individuals, with zero hashing.
 
 For 200 individuals: 5.0 ns per group count vs ~200 ns for a HashMap lookup.
@@ -777,8 +777,8 @@ The chi-squared p-value for df=1 simplifies exactly to
 =scripts/sympy/chi2_cdf_derivation.py=.
 
 This replaces the full regularized gamma function (statrs crate, 562 ns)
-with a single =libm::erfc= call (108 ns). The CUDA kernels call the device
-=erfc= for the same reason. The CPU path takes the scaled function =erfcx= and an
+with a single =libm::erfc= call (108 ns). The CUDA kernels also call the device
+=erfc=. The CPU path takes the scaled function =erfcx= and an
 exponential from =rgsafemath-core=, whose results have the same bits on every
 platform.
 
@@ -843,8 +843,8 @@ manuscript numbers.
 * v0.4.0 HPC Wave & Novel Algorithm Benchmarks
 
 Measured in =--release= via =cargo run --release -p rsxcore --example benchmark_hpc_wave=
-on a synthetic 60,000-marker × 64-sample RAD-seq panel (plus 16×20k gzipped
-FASTQ ingestion and 2×20k×16 table merge), with 100% bit-exact output parity:
+on a synthetic 60,000-marker x 64-sample RAD-seq panel (plus 16x20k gzipped
+FASTQ ingestion and 2x20kx16 table merge), with 100% bit-exact output parity:
 
 ** HPC kernel speedups (v0.4.0 vs v0.3.1 baseline)
 
@@ -861,16 +861,16 @@ FASTQ ingestion and 2×20k×16 table merge), with 100% bit-exact output parity:
 | =pca (60k x 64)= | 125.94 ms | *78.83 ms* | *1.60x* |
 | =freq (60k x 64)= | 37.88 ms | *26.87 ms* | *1.41x* |
 
-** Novel analytical subcommands (60,000 markers × 64 samples, =--release=)
+** Novel analytical subcommands (60,000 markers x 64 samples, =--release=)
 
 | Command | Workload | Wall time | Verified signal |
 |---------+----------+-----------+-----------------|
 | =rsx sexcheck= | 3-component EM + per-sample LLR | *43.89 ms* | =system=XY=, 300/300 markers |
-| =rsx cmh= | 4-stratum CMH + Breslow–Day | *72.70 ms* | Multi-mask bitset popcount |
+| =rsx cmh= | 4-stratum CMH + Breslow-Day | *72.70 ms* | Multi-mask bitset popcount |
 | =rsx discover= | Popmap-free bitset LD clustering | *78.15 ms* | 300/300 cluster, exact 32 vs 32 |
 | =rsx assoc= | Streaming 3-PC PCA + Rao score | *87.00 ms* | IRLS null once + \(O(\text{nnz}\cdot p)\) |
 | =rsx windows= | 60k mapped markers (ACAT + Kadane) | *120.37 ms* | Exact 1 planted SDR peak |
-| =rsx dosage= | Norm + Welch /t/ + Mann–Whitney + 2:1 BF | *125.71 ms* | Quasi-Poisson overdispersion |
+| =rsx dosage= | Norm + Welch /t/ + Mann-Whitney + 2:1 BF | *125.71 ms* | Quasi-Poisson overdispersion |
 | =rsx alleles= | 2-bit pigeonhole Hamming-1 + Fisher | *169.13 ms* | Exact XOR/popcount gametologs |
 
 * When a GPU helps
@@ -996,7 +996,7 @@ is the code of a command, and it tells whether a GPU would make the command fast
 
 * Golden file compatibility
 
-Despite the performance differences, rsx-rs produces *byte-identical
+Despite the performance differences, rsx-rs produces *identical
 output* to C++ radsex for all downstream commands (freq, depth, distrib,
 signif, subset) when groups are specified explicitly with =-G M,F=. The
 =Cg= float formatter matches C++'s default =%g= output (6 significant

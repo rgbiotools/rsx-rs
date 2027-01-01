@@ -16,7 +16,7 @@ library(rsxr)
 rsx_version()
 #+end_src
 
-High-level workflow returns tibbles (and a list of tibbles + broken-stick
+The R workflow returns tibbles (and a list of tibbles + broken-stick
 summary for =pca_markers()=):
 
 #+begin_src r
@@ -40,7 +40,7 @@ comparison:
 
 * RADSex output compatibility
 
-rsx produces byte-identical TSV to C++ RADSex when groups are specified
+rsx produces identical TSV output to C++ RADSex when groups are specified
 explicitly (=-G M,F= / =group1= / =group2=). Existing R helpers that read RADSex
 marker tables, distributions, or alignments keep working without changes.
 

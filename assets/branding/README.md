@@ -6,9 +6,9 @@ Primary logos and icons for the rsx (rsx-rs) project.
 
 ### Recommended (vector, preferred)
 
-- `rsx-logo.svg` — full horizontal logotype (icon + "rsx" wordmark). Use in READMEs, docs headers, website.
-- `rsx-icon.svg` — square icon mark only. Use for favicons, GitHub avatar, social icons, app icons, PyPI.
-- `rsx-logo-dark.svg` / `rsx-icon-dark.svg` — light-on-dark variants for dark mode headers, GitHub dark theme, etc.
+- `rsx-logo.svg`: full horizontal logotype (icon + "rsx" wordmark). Use in READMEs, docs headers, website.
+- `rsx-icon.svg`: square icon mark only. Use for favicons, GitHub avatar, social icons, app icons, PyPI.
+- `rsx-logo-dark.svg` / `rsx-icon-dark.svg`: light-on-dark variants for dark mode headers, GitHub dark theme, etc.
 
 ### PNG fallbacks (transparent background)
 

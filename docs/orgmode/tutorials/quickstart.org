@@ -114,7 +114,7 @@ rsx pca -t combined.tsv -o pca_results/ -d 5 -r 10
 
 Produces eigenvalues, per-individual sample scores (=loadings.tsv= legacy name
 and =sample_scores.tsv=), and summary in the output directory. These are
-sample-space principal axes (not marker feature loadings). On real RAD panels
+sample-space principal components (not marker feature loadings). On real RAD panels
 PC1 often reflects library size / population structure rather than sex.
 
 * Output format
@@ -135,8 +135,8 @@ modes intentionally accumulate more:
 | signif (FDR)               | O(n_markers) p/q-values + re-stream |
 | subset, triage             | O(n_individuals)               |
 | map                        | O(genome_index)                |
-| depth (small, < 2 GB file) | O(n_markers × n_ind) depths    |
-| depth (> 2 GB)             | O(buffer_size) external sort   |
+| depth (small, < 2 GB file) | O(n_markers x n_ind) depths    |
+| depth (> 2 GB)             | O(buffer_size) external sort   |
 | merge                      | O(buffer_size)                 |
 | pca                        | O(n_individuals²) Gram         |
 
@@ -150,7 +150,7 @@ See the full matrix and install notes in
 Full matrix: :doc:`../reference/bindings`. Short form below.
 #+end_export
 
-** Python bindings (high-level API)
+** Python bindings (DataFrame API)
 
 Install with =pip install pyrsx= (or =pixi run -e python build-python= from source).
 
