@@ -5,7 +5,7 @@ The tables compare instruction counts from Cachegrind before and after each
 change to =rsxcore=. Run both versions on the same inputs to reproduce the
 comparison.
 
-* Issue 1 — =find_median= full =sort_unstable= (depth exact mode)
+* Issue 1: =find_median= full =sort_unstable= (depth exact mode)
 
 ** Mechanism
 
@@ -36,13 +36,13 @@ PEP 723: =scripts/sympy/median_select_proof.py=.
 
 ** Cachegrind on the medium dataset
 
-| Leg | Baseline Ir | After Ir | Δ |
-|-----+-------------+----------+---|
-| depth exact | 48,445,067 | 37,944,504 | −10,500,563 |
-| signif fisher | 110,446,595 | 107,714,345 | −2,732,250 |
-| Total | 158,891,662 | 145,658,849 | −13,232,813 |
+| Leg | Baseline Ir | After Ir | Delta |
+|-----+-------------+----------+-------|
+| depth exact | 48,445,067 | 37,944,504 | -10,500,563 |
+| signif fisher | 110,446,595 | 107,714,345 | -2,732,250 |
+| Total | 158,891,662 | 145,658,849 | -13,232,813 |
 
-* Issue 2 — =fisher_exact= per-marker heap =Vec= for tail log-probs
+* Issue 2: =fisher_exact= per-marker heap =Vec= for tail log-probs
 
 ** Mechanism
 
@@ -63,15 +63,15 @@ pressure on the Fisher signif path.
 ** Fix
 
 Online log-sum-exp over the density tail (no intermediate =Vec=). Pure
-accumulation refactor of the same sum — not a new statistical model.
+accumulation refactor of the same sum, keeping the statistical model unchanged.
 
-* Issue 3 (supporting) — =fast_parse_u16= general loop for short depths
+* Issue 3 (supporting): =fast_parse_u16= general loop for short depths
 
 ** Mechanism
 
-Depth fields in RAD TSVs are almost always 1–3 ASCII digits. The previous
+Depth fields in RAD TSVs are almost always 1 to 3 ASCII digits. The previous
 always-on saturating loop paid overflow branches for every field. An unrolled
-path for =len ∈ {1,2,3,4}= reduces instruction count on the parse-heavy
+path for =len in {1,2,3,4}= reduces instruction count on the parse-heavy
 =for_each_skip_seq= / full paths (=markers_table.rs=).
 
 ** Evidence / fix
@@ -188,8 +188,8 @@ thread. With more threads the merge of the counts sets the peak there, and it st
 
 Run the release build of =rsx= from =benchmarks/data/medium=.
 
-1. =rsx signif -t markers.tsv -p popmap.tsv -o … -d 5 -G M,F --test fisher=
-2. =rsx depth -t markers.tsv -p popmap.tsv -o …=
+1. =rsx signif -t markers.tsv -p popmap.tsv -o ... -d 5 -G M,F --test fisher=
+2. =rsx depth -t markers.tsv -p popmap.tsv -o ...=
 
 Script: =scripts/perf/run_cachegrind_workload.sh=.
 
@@ -205,7 +205,7 @@ Script: =scripts/perf/run_cachegrind_workload.sh=.
 
 ** 1. Row-stream + bitset polish
 
-=bitset::count_masked= unrolls 1–4 word panels. Cachegrind on
+=bitset::count_masked= unrolls 1 to 4 word panels. Cachegrind on
 =signif --test chisq= (medium): Ir drop ~0.57% vs pre-unroll
 (=cachegrind-tensor-delta.txt= on implementer scratch).
 

@@ -43,7 +43,7 @@ Supported extensions: =.fq=, =.fastq=, =.fasta=, =.fa=, =.fna= (optionally =.gz=
 Individual names are derived from filenames.
 
 Optional =-k= / =--kmer-dedup= groups markers by *min-hash of canonical k-mers*
-of the given size (LSH heuristic for near-duplicate collapse — not a majority
+of the given size (LSH heuristic for near-duplicate collapse, rather than a majority
 vote and not guaranteed for single-base errors). Within each group the sequence
 with the highest total depth is retained. The header =#Number of markers=
 counts only rows that pass =-d= / =--min-depth=.
@@ -151,7 +151,7 @@ The CUDA backend is available in builds made with =--features cuda= and computes
 three tests. For one run it is slower than the CPU; see "When a GPU helps" in
 :doc:`../explanation/benchmarks`. It sends two =u32= counts per marker to the
 device and returns one =f64= p-value (8 bytes in each direction per marker).
-Backend selection never falls back silently. The host holds the count and
+Backend selection never falls back automatically. The host holds the count and
 p-value vectors (16 bytes per marker); FDR additionally holds the q-value
 vector. An NVIDIA driver and NVRTC are required at runtime.
 
@@ -261,7 +261,7 @@ Auto-detects large files (> 2GB) and switches to streaming mode with
 external sort for the exact mathematical median. Even sample counts preserve
 half-integer medians by averaging the two middle depths. Sparse optimization:
 only non-zero depths are sorted (3.3x reduction for typical RAD-seq data). See
-=scripts/sympy/sparse_median_proof.py= for the mathematical proof.
+=scripts/sympy/sparse_median_proof.py= for the mathematical derivation.
 
 * map
 
@@ -406,7 +406,7 @@ rsx pca -t <table.tsv> -o <output_dir/> [-d 5] [-r 10]
 Computes sample principal components by streaming the centered Gram matrix
 X^T X (n_individuals x n_individuals) and eigendecomposing it. The
 per-individual columns are the same right singular vectors (sample-space
-axes / scores) that full-matrix PCA would produce; the marker table does
+principal directions / scores) that full-matrix PCA would produce; the marker table does
 not need to be materialized. These are *not* classical marker feature loadings.
 
 Memory: O(n_individuals^2) = 320KB for 200 individuals, regardless of
@@ -414,13 +414,13 @@ the number of markers. Works on arbitrarily large tables.
 
 Output files:
 - =eigenvalues.tsv=: component, eigenvalue, variance_fraction, cumulative
-- =loadings.tsv=: individual × component sample scores (legacy filename)
+- =loadings.tsv=: individual x component sample scores (legacy filename)
 - =sample_scores.tsv=: same matrix under the clearer name
 - =summary.txt=: total variance, top components
 
 Use cases:
 - *Sex signal detection*: tests whether PC1 separates M/F. On real-world
-  RAD-seq data, the answer is no -- sex-linked markers are only 0.03% of
+  RAD-seq data, the answer is no: sex-linked markers are only 0.03% of
   the depth matrix, drowned by library size and population effects.
   This negative finding justifies targeted methods (FST, chi-squared).
 - *Sample QC*: outlier individuals on PC2-3 indicate sequencing problems
@@ -433,7 +433,7 @@ Use cases:
   variance (low-rank, driven by restriction site conservation patterns).
 
 See =scripts/sympy/tucker_covariance_proof.py= for the mathematical
-proof that this gives exact Tucker mode-2 factors.
+derivation showing that this gives exact Tucker mode-2 factors.
 
 * dosage
 
@@ -452,12 +452,12 @@ rsx dosage -t <table.tsv> -p <popmap.tsv> -o <dosage.tsv> [-d 1] [-G M,F] \
 | =-d=, =--min-depth= | 1 | Minimum depth to treat a marker as present |
 | =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
 | =-f=, =--min-frequency= | 0.25 | Minimum fraction of individuals carrying the marker |
-| =-q=, =--q-threshold= | 0.05 | Benjamini–Hochberg FDR cutoff |
+| =-q=, =--q-threshold= | 0.05 | Benjamini-Hochberg FDR cutoff |
 | =--min-abs-log2fc= | 0.65 | Minimum absolute \(\log_2\) depth ratio between groups |
-| =--all= | false | Write all tested markers, not only significant hits |
+| =--all= | false | Write all tested markers, including non-significant rows |
 
 Normalizes per-sample depths against shared autosomal markers, then runs
-Welch's two-sample /t/-test, Mann–Whitney /U/, a quasi-Poisson
+Welch's two-sample /t/-test, Mann-Whitney /U/, a quasi-Poisson
 overdispersion-adjusted 2:1 dosage log-Bayes factor, and BH FDR correction.
 =Dosage_Class= uses the adjusted Welch test. A significant marker found in
 at least 70% of one group and at most 15% of the other is =group1-specific=
@@ -469,8 +469,8 @@ That label describes the result of these rules. It gives no map position.
 
 * cmh
 
-Population-stratified Cochran–Mantel–Haenszel test with common odds ratio and
-the Breslow–Day test of whether the odds ratio is the same in all subpopulations or
+Population-stratified Cochran-Mantel-Haenszel test with common odds ratio and
+the Breslow-Day test of whether the odds ratio is the same in all subpopulations or
 batches, with the correction of Tarone. Both are explained in
 :doc:`../explanation/statistics`.
 
@@ -488,7 +488,7 @@ rsx cmh -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <cmh.tsv> \
 | =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
 | =-G=, =--groups= | auto | Two groups to compare, separated by a comma. Not needed when the population map has exactly two |
 | =-q=, =--q-threshold= | 0.05 | BH FDR cutoff on CMH p-values |
-| =--heterogeneity-threshold= | 0.01 | Breslow–Day homogeneity flag cutoff |
+| =--heterogeneity-threshold= | 0.01 | Breslow-Day homogeneity flag cutoff |
 | =--no-continuity= | false | Disable Yates 0.5 continuity correction on CMH \(\chi^2\) |
 | =--all= | false | Write all markers with a within-stratum comparison |
 
@@ -526,22 +526,22 @@ rsx carriage -t <table.tsv> -p <popmap.tsv> [--strata <strata.tsv>] -o <carriage
 | =-d=, =--min-depth= | 1 | Depth at or above which an individual counts in =n_tested= and ={G}_Present=; the model uses the depth itself |
 | =-q=, =--threshold= | 0.05 | Level for the Bonferroni-corrected p-value (=Signif=) and for the BH q-value (rows written) |
 | =--carriers= | | Write the probability that each individual carries each reported marker |
-| =--exposure= | | Write the size factor and the axes of each individual |
+| =--exposure= | | Write the size factor and the exposure loadings of each individual |
 | =--screen= | 0.1 | Fit only markers for which a plain test gives a lower p-value. The others count as tested, with a p-value of 1; use 1 to fit all |
-| =--max-axes= | 10 | Upper limit on exposure axes, from 0 to 10. Use 0 for size factors alone |
+| =--max-axes= | 10 | Upper limit on exposure factors, from 0 to 10. Use 0 for size factors alone |
 | =--panel-size= | 16000 | Most markers from which the exposure is learned |
 | =--tested-only= | false | Leave out the individuals of neither group |
 | =--all= | false | Write every fitted marker |
 
 The command first learns the /exposure/ from markers that nearly every
-individual shows: a size factor for each individual, and axes along which the
+individual shows: a size factor for each individual, and latent factors along which the
 libraries differ. It needs no names of libraries and no fragment lengths. The
 expected depth of marker \(m\) in a carrier \(i\) is
 
 \[ \log \mu_{im} = \log s_i + a_m + v_i \cdot w_m \]
 
 with the size factor \(s_i\), the depth \(a_m\) and the loads \(w_m\) of the marker,
-and the place \(v_i\) of the individual on the axes. Reads of carriers follow a
+and the coordinates \(v_i\) of the individual on those factors. Reads of carriers follow a
 negative binomial distribution. The others show stray reads only. The likelihood
 of an individual sums over both cases, with the probability of carriage
 \(\operatorname{logit} p_i = \alpha_{k(i)} + \beta g_i\) for its stratum \(k\) and
@@ -550,16 +550,16 @@ several starts. The likelihood ratio (=LR=) of \(\beta \ne 0\) has one degree of
 freedom.
 
 The panel starts with markers seen in nearly all well sequenced individuals.
-An axis describes a pattern of read depths shared by many markers. To find
-the first axes, the command changes the signs of the residuals at random three
+Each latent factor describes a pattern of read depths shared by many markers. To find
+the leading factors, the command changes the signs of the residuals at random three
 times. It requires a singular value more than 1.1 times the largest of the
-three controls. It then admits markers common at one end of an axis but lost
+three controls. It then admits markers common at one end of a factor but lost
 at the other when the predicted depths account for the missing reads.
 
-A few markers from one piece of a chromosome can also form an axis, especially
+A few markers from one piece of a chromosome can also form a factor, especially
 at high depth. On the expanded panel the command checks whether enough of
 the signal remains when it caps the largest 5% of the squared projections
-on each axis at the 95th percentile. It applies this check to new axes too.
+on each factor at the 95th percentile. It applies this check to new factors too.
 The fit uses the original depths. A library difference and a difference in
 copy number can both cover many markers, so this check cannot separate them
 in every design.
@@ -601,7 +601,7 @@ can give false hits:
 - A library with additional tags that the others do not have.
 - A group with a family in it, whose private alleles then go with the group.
 
-The first line reports how much the exposure axes explain of the difference
+The first line reports how much the exposure factors explain of the difference
 between groups (=axes_explain=, an adjusted \(R^2\)). Above 0.8 the library
 can nearly tell the group. A biological difference can give the same pattern.
 Check the positions of hits and compare the result with =--max-axes 0=.
@@ -609,7 +609,7 @@ Check the positions of hits and compare the result with =--max-axes 0=.
 =n_rare= counts markers with \(p < 0.001\) that miss the Bonferroni cutoff.
 =excess= divides that count by 0.001 times =n_tested=. =excess_eligible=
 uses =n_eligible= in the denominator to show what a large number of singletons
-can hide. The command warns at a ratio above six with at least ten such
+can mask. The command warns at a ratio above six with at least ten such
 markers. Both ratios are descriptive. With 50 tests or fewer at the default
 threshold, every rare marker passes Bonferroni. A zero then tells us nothing
 about the families or libraries.
@@ -751,7 +751,7 @@ then over pairs of fish.
 
 The exposure fit limits the influence of a few tags with strong differences
 between groups. Check =axes_explain= even in a single library. A repeat with
-=--max-axes 0= shows how much the learned axes changed the result.
+=--max-axes 0= shows how much the learned factors changed the result.
 
 #+begin_export rst
 :doc:`../explanation/power` has the power and the error rate of ``signif``, ``triage``, ``cmh`` and
@@ -792,7 +792,7 @@ variance-inflation collinearity guard).
 
 * sexcheck
 
-The two groups can differ because one sex carries a Y or W, because one
+The two groups can differ when one sex carries a Y or W, when one
 group has more reads, or both. The program checks depth, fits a mixture of
 shared and group-specific markers, and reports which system the counts fit
 (=XY=, =ZW=, =undifferentiated= or =bidirectional_sex_linked=). It flags
@@ -904,9 +904,9 @@ the minimum marker count. Choosing markers for their p-values before
 mapping them changes the distribution of the window scores. A count in
 a comment line cannot recover the missing positions.
 
-Fisher's reference distribution assumes independent tests. Nearby tags
+Fisher's reference distribution requires independent tests. Nearby tags
 often travel together. ACAT allows dependence, but a large number of
-p-values equal to one can hide a small p-value. In a window of \(k\)
+p-values equal to one can mask a small p-value. In a window of \(k\)
 markers with at least one smaller value, the program uses \(1-1/k\)
 in place of each one to avoid the pole. A window of ones returns one.
 For logarithms the smallest input is \(10^{-300}\).
@@ -1029,7 +1029,7 @@ rsx discover -t <table.tsv> -o <discover.tsv> [--markers-out <cluster.tsv>] \
 | =-d=, =--min-depth= | 1 | Depth at or above which an individual counts as carrying a marker |
 | =--min-frequency= | 0.25 | Least share of the individuals that carries a candidate |
 | =--max-frequency= | 0.75 | Largest share of the individuals that carries a candidate |
-| =--min-phi= | 0.70 | Least absolute \(\phi\) that joins two markers |
+| =--min-phi= | 0.70 | Minimum |\(\phi\)| that joins two markers |
 | =--min-cluster-size= | 3 | Fewest joined markers that divide the individuals into two groups |
 | =--max-candidates= | 5000 | Most candidates that are compared with each other |
 

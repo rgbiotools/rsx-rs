@@ -121,7 +121,7 @@ opposite case, with the marker in all 9 animals of the other sex and in 2 of the
 11, is more frequent. So p = 1 / 167,960 = 5.95e-06. A study with 311,313 markers
 has the limit 0.05 / 311,313 = 1.61e-07, which is 37 times smaller. With these
 animals =signif --test fisher= finds nothing in any species. The default test
-finds nothing either, because its smallest p-value is 5.81e-05.
+finds nothing either: its smallest p-value is 5.81e-05.
 
 *** How many animals do I need?
 

@@ -62,7 +62,7 @@ cargo build --release
 # binary: target/release/rsx
 ```
 
-There is no binary for Windows, because minimap2 does not build with MSVC. Every command but `map` builds from source with:
+There is no binary for Windows: minimap2 does not build with MSVC. Every command but `map` builds from source with:
 
 ```bash
 cargo install rsx-cli --no-default-features
@@ -94,7 +94,7 @@ The [Python README](rsx-python/README.md) documents `MarkerTable`, `TriageResult
 
 ## Worked example
 
-The commands below use the committed panel in `benchmarks/data/small`: ten gzipped FASTQ files (`ind1` through `ind10`), `popmap.tsv` (`ind1`–`ind5` are `M`, `ind6`–`ind10` are `F`), and `genome.fa`. Individual names are the filenames with the sequence extension removed, sorted lexicographically, so the depth columns are `ind1`, `ind10`, `ind2`, …, `ind9`.
+The commands below use the committed panel in `benchmarks/data/small`: ten gzipped FASTQ files (`ind1` through `ind10`), `popmap.tsv` (`ind1` to `ind5` are `M`, `ind6` to `ind10` are `F`), and `genome.fa`. Individual names are the filenames with the sequence extension removed, sorted lexicographically, so the depth columns are `ind1`, `ind10`, `ind2`, ..., `ind9`.
 
 ```bash
 rsx process -i benchmarks/data/small/reads -o markers.tsv -T 2 -d 5
@@ -242,7 +242,7 @@ PC1	10451.027234	0.189005	0.189005
 PC2	6560.780864	0.118651	0.307656
 ```
 
-`pca/loadings.tsv` and `pca/sample_scores.tsv` have the same contents (`individual`, `PC1`, `PC2`, …).
+`pca/loadings.tsv` and `pca/sample_scores.tsv` have the same contents (`individual`, `PC1`, `PC2`, ...).
 
 Align markers to the bundled genome (`map` needs the `map` feature, which the default CLI build has):
 
@@ -275,7 +275,7 @@ A directory of demultiplexed FASTA or FASTQ, optionally gzipped. Accepted extens
 
 ### Population map
 
-One `individual<TAB>group` row per line. Blank lines are ignored. A line that does not have two columns is skipped and a warning is written to stderr. A popmap that names zero individuals is accepted: `depth` then leaves `Group` blank. `--groups` / `-G` takes exactly two non-empty names, for example `--groups M,F`. If the popmap contains exactly two groups, `distrib`, `signif`, `triage`, `subset`, and `map` can omit `--groups`.
+One `individual<TAB>group` row per line. Blank lines are ignored. A line that does not have two columns is skipped and a warning is written to stderr. An empty popmap is accepted: `depth` then leaves `Group` blank. `--groups` / `-G` takes exactly two non-empty names, for example `--groups M,F`. If the popmap contains exactly two groups, `distrib`, `signif`, `triage`, `subset`, and `map` can omit `--groups`.
 
 ### Marker depth table
 
@@ -304,7 +304,7 @@ The `#Number of markers` line is optional on input. The header must start with t
 | `pca` | directory | `eigenvalues.tsv`, `loadings.tsv`, `sample_scores.tsv` (same rows as `loadings.tsv`), and `summary.txt` (with broken-stick dimensionality). |
 | `map` | TSV | Comment with the number of markers tested, placed, identical with the reference, and left out by reason, then `Contig`, `Position`, `Length`, `Marker_id`, `Bias`, `P`, `CorrectedP`, `Signif`. `--differences` appends `Differences`, the number of bases in which marker and reference differ. One row per marker with a single best alignment of mapping quality at least `--min-quality` (default 20). Minimum allele frequency default is 0.1. A table from `signif` or `subset` is corrected for all markers tested before its rows were chosen. |
 | `dosage` | TSV | X/Z 2:1 depth-ratio & hemizygosity scan: `id`, `sequence`, `<group>_Present` and `<group>_MeanNormDepth` for both groups, `Log2FC`, `Welch_T`, `Welch_P`, `Welch_Q`, `MWU_P`, `LogBF_2to1`, `Dosage_Class`. |
-| `cmh` | TSV | Population-stratified Cochran–Mantel–Haenszel test across strata (3rd column of the popmap, or `--strata`): `id`, `sequence`, `<group>_Present` for both groups, `Informative_Strata`, `CMH_Chi2`, `CMH_P`, `CMH_Q`, `Common_OR`, `BreslowDay_Stat`, `BreslowDay_DF`, `BreslowDay_P`, `Heterogeneous`. |
+| `cmh` | TSV | Population-stratified Cochran-Mantel-Haenszel test across strata (3rd column of the popmap, or `--strata`): `id`, `sequence`, `<group>_Present` for both groups, `Informative_Strata`, `CMH_Chi2`, `CMH_P`, `CMH_Q`, `Common_OR`, `BreslowDay_Stat`, `BreslowDay_DF`, `BreslowDay_P`, `Heterogeneous`. |
 | `carriage` | TSV | Association with who *carries* a marker, for libraries that differ in depth or lose fragments: `{G}_Present`, `{G}_Carriers`, `Unsure`, `Depth`, `Log_OR`, `LR`, `P`, `CorrectedP`, `Q`, `Signif`, `Complete_LR`, `Complete_P`. |
 | `assoc` | TSV | PC-adjusted Rao efficient score test correcting for population structure (`--pcs`): `id`, `sequence`, `<group>_Present` for both groups, `Bias`, `Score_U`, `Score_Var`, `Score_Chi2`, `Score_P`, `Score_Q`, `Unadjusted_P`, `Log10P_Delta`. |
 | `sexcheck` | TSV | 3-component Directional Empirical Bayes EM. The system (`XY`, `ZW`, `<group>-heterogametic`, `bidirectional_sex_linked` or `undifferentiated`) goes to stderr and into the first line. `opposite_depths` lists cutoffs where the same samples support the other group. Check those warnings before interpreting `Status`. Each sample has one row with `Sample`, `Reported_Group`, `Inferred_Group`, `Status` (`concordant`, `discordant_swap`, `ambiguous`, `undetermined` or `unassigned`), `<group>_Markers_Present` for both groups, `LogLR_<group1>_vs_<group2>`, `Posterior_<group1>`, `One_Copy_Rate` (how often the individual shows a sequence of which it has one copy). |
@@ -352,7 +352,7 @@ Command reference, tutorials, project news, live adoption stats, and the memory 
 - **Project News & Atom feed**: https://rsx.rgoswami.me/news.html (`feed.xml`)
 - **Usage & Adoption Statistics**: https://rsx.rgoswami.me/stats.html (`_static/stats.json`, aggregated weekly by [Meerkat](https://github.com/TurtleTech-ehf/meerkat) with cookieless [Antics](https://antics.turtletech.us/) docs telemetry)
 - **LLM Discovery**: https://rsx.rgoswami.me/llms.txt and https://rsx.rgoswami.me/llms-full.txt
-- **MCP Server (`rsx mcp`)**: built-in stdio JSON-RPC 2.0 Model Context Protocol server (`"command": "rsx", "args": ["mcp"]` — 19 tools; pairs with [`ookcite-mcp`](https://ookcite.turtletech.us/) for DOI auditing; see https://rsx.rgoswami.me/howto/mcp.html)
+- **MCP Server (`rsx mcp`)**: built-in stdio JSON-RPC 2.0 Model Context Protocol server (`"command": "rsx", "args": ["mcp"]`, 19 tools; pairs with [`ookcite-mcp`](https://ookcite.turtletech.us/) for DOI auditing; see https://rsx.rgoswami.me/howto/mcp.html)
 
 Library docs for the current tree: `cargo doc --open -p rsxcore --no-deps`.
 

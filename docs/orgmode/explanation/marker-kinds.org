@@ -91,8 +91,8 @@ order of its rows or the number of threads.
 
 * How sure a panel can be
 
-That no X in the panel carries a marker does not prove that no X in the population
-does. For one population with n X chromosomes the highest possible probabilities
+Seeing no carrier X in the panel does not rule out carriers in the population.
+For one population with n X chromosomes the highest possible probabilities
 have a closed form. With the prior Beta(1/2, 1/2) for the share of X chromosomes
 with the marker, and a = B(1/2, n + 1/2) / B(1/2, 1/2), which is about
 1/sqrt(pi n), they are 1/(1 + a) for =YW-version= and 1/(1 + a)^2 for =YW-only=,
@@ -110,7 +110,7 @@ copy only in the number of reads, so that the X of a male counts for less than t
 of a female. In real panels from one population, 9 individuals of each sex gave at
 most 0.799 and 10 of each sex 0.807. Smaller panels cannot reach 0.8 for =YW-only=.
 
-Several populations tell less than one of the same total size, because an allele
+Several populations tell less than one of the same total size: an allele
 can be missing from a whole population by chance. Within a population each further
 fish adds less: with the distance F_ST between the populations and
 t = (1 - F_ST) / F_ST, a population with n X chromosomes counts like
@@ -203,7 +203,7 @@ second set had a stated probability of 0.888 and were right in 0.848.
   Y. Either no sampled X has it, or the few individuals with it pass for wrong labels.
   This happened to 23 % of the =XZ-shared= markers in the first set and to 33 % in the
   second. It is the reason why the three kinds of the Y stayed below 0.94 in these
-  tables. =XZ-shared= can reach 1, because reads of the marker from an X prove it.
+  tables. =XZ-shared= can reach 1 once reads of the marker appear on an X.
 - The upper limit =XZ_Upper95= held for 98 % of the markers in both sets, and the lower
   limit =YW_Lower95= for 97 %.
 - Further copies were named at 1131 of the 1132 places that had them, and at one of the
@@ -224,7 +224,7 @@ all 33 wrong labels among the 864 individuals and called no right one wrong.
 | all markers        |               1787 |  0.918 | 0.917 |                1826 |  0.901 | 0.872 |
 
 The main error stays: 21 % of the =XZ-shared= markers in the first set and 33 % in the
-second look like markers of the Y, because no sampled X has them.
+second look like markers of the Y when no sampled X has them.
 
 The search for other versions was checked against real sequences. For 72 of 110
 markers of the trout panel, a genome of a female shows another version that is also in

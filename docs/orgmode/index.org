@@ -8,7 +8,7 @@
    <div class="rc-hero">
      <img class="light-only rc-hero-logo" src="_static/logo-light.svg" width="460" height="120" alt="rsx" />
      <img class="dark-only rc-hero-logo" src="_static/logo-dark.svg" width="460" height="120" alt="rsx" />
-     <p class="rc-hero-tagline">RAD-seq sex determination — streaming kernels, Bayesian marker evidence, CLI plus Python (<code>pyrsx</code>) and R (<code>rsxr</code>) bindings, RADSex-compatible TSV.</p>
+     <p class="rc-hero-tagline">RAD-seq sex determination: streaming kernels, Bayesian marker evidence, CLI plus Python (<code>pyrsx</code>) and R (<code>rsxr</code>) bindings, RADSex-compatible TSV.</p>
    </div>
 
 ========
@@ -21,11 +21,11 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
 
 .. important::
 
-   **New here?** → :doc:`tutorials/quickstart`
+   **New here?** :doc:`tutorials/quickstart`
 
-   **Python / R / C surfaces?** → :doc:`reference/bindings`
+   **Python / R / C interfaces?** :doc:`reference/bindings`
 
-   **In-process R package?** → :doc:`howto/r-integration` · ``rsx-r/README.md``
+   **In-process R package?** :doc:`howto/r-integration` | ``rsx-r/README.md``
 
 .. grid:: 1 1 2 2
    :gutter: 2
@@ -81,7 +81,7 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
   P(sex-linked), penetrance, bias direction, marker class (=triage=)
 - Extended population & sex-chromosome algorithms:
   - =dosage= (X/Z 2:1 depth-ratio & hemizygosity detector)
-  - =cmh= (stratified Cochran–Mantel–Haenszel + Breslow–Day homogeneity)
+  - =cmh= (stratified Cochran-Mantel-Haenszel + Breslow-Day homogeneity)
   - =carriage= (association with who carries a marker, when libraries differ in
     what they show)
   - =assoc= (PC-adjusted Rao efficient score test)
@@ -95,7 +95,7 @@ with `RADSex <https://github.com/RomainFeron/RADSex>`_ so prior biological resul
 - =merge= (external sort for 75M+ tables), streaming =pca=, method-aware =cite=
   (audited via [[https://ookcite.turtletech.us/][OokCite]] and tracked with
   [[https://meerkat.turtletech.us/][Meerkat]]), and 19-tool stdio =mcp= server
-- Byte-identical TSV to C++ RADSex when groups are specified explicitly
+- Identical TSV output to C++ RADSex when groups are specified explicitly
 - Bounded-memory streaming on multi-GB tables; =rayon= parallelism, rolling
   2-bit canonical k-mer minimizers, 256-entry LUT unpacking, lazy presence-only
   parsing, and L1-tiled SYRK PCA

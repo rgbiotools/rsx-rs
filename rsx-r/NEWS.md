@@ -19,10 +19,10 @@
 # rsxr 0.2.0
 
 ### Added
-- High-level `pca_markers()` verb for `marker_table` objects, returning
+- `pca_markers()` verb for `marker_table` objects, returning
   `eigenvalues`, `loadings`, and `summary` (including broken-stick significant
   PC diagnostics from `rsx pca`).
-- End-to-end `testthat` tests exercising real marker-table workflows
+- Full-pipeline `testthat` tests exercising real marker-table workflows
   (`frequencies()`, `depth()`, `distrib()`, `signif_markers()` with FDR and
   Bayesian output, `triage()`, and `pca_markers()`).
 - CRAN offline vendoring option (`RSXR_VENDOR_STAGED=1 tools/vendor.sh`) that

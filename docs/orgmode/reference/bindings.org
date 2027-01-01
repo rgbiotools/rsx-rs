@@ -52,13 +52,13 @@ project README).
 
 * Feature parity matrix
 
-Coarse map of engine capabilities across surfaces. "yes" means a first-class
+Coarse map of engine capabilities across surfaces. "yes" means a native
 binding exists; "CLI only" means invoke =rsx= as a subprocess; "via C" means
 the C ABI is available and higher-level wrappers may be thin.
 
 | Feature | CLI | Rust (=rsxcore=) | Python (=pyrsx=) | R (=rsxr=) | C API |
 |---------+-----+------------------+------------------+------------+-------|
-| =process= (FASTQ → marker table) | yes | yes | yes | yes (=rsx_process=) | yes |
+| =process= (FASTQ -> marker table) | yes | yes | yes | yes (=rsx_process=) | yes |
 | =freq= | yes | yes | yes | yes | yes |
 | =distrib= | yes | yes | yes | yes | yes |
 | =signif= (frequentist) | yes | yes | yes | yes | yes |
@@ -68,9 +68,9 @@ the C ABI is available and higher-level wrappers may be thin.
 | =merge= (external sort) | yes | yes | yes | yes | yes |
 | =pca= (streaming) | yes | yes | yes | yes | yes |
 | =map= / =subset= | yes | feature-gated | via CLI / future | no (use CLI) | partial |
-| High-level table object | n/a | internal types | =MarkerTable= | =marker_table= | n/a |
+| Table object | n/a | internal types | =MarkerTable= | =marker_table= | n/a |
 | Tibble / DataFrame return | n/a | n/a | Narwhals / Arrow adapters | tibble verbs | n/a |
-| Byte-identical RADSex TSV | yes | yes | yes | yes | yes |
+| Identical RADSex TSV | yes | yes | yes | yes | yes |
 | No intermediate subprocess | n/a | yes | yes | yes | yes |
 
 * Multi-language: Bayesian triage on a marker table
@@ -193,7 +193,7 @@ Requirements: a Rust toolchain (=cargo= / =rustc=; see =Config/rsxr/MSRV= in
 
 1. *Low-level* =rsx_*= functions call the C API via =.Call= and return the
    output path invisibly (same contract as =pyrsx= path functions).
-2. *High-level* =marker_table= + S3 verbs (=triage=, =signif_markers=, =distrib=,
+2. *Table-oriented* =marker_table= + S3 verbs (=triage=, =signif_markers=, =distrib=,
    =depth=, =frequencies=) run the command into a temp file and return a
    **tibble**.
 
@@ -233,10 +233,10 @@ C surfaces: :doc:`c-api` and :doc:`c-api-header`.
 
 * Choosing a surface
 
-- **CLI** — reproducible pipelines, SLURM, byte-identical RADSex workflows.
-- **Python** — notebooks, Snakemake/Nextflow Python steps, Arrow/Narwhals tables.
-- **R** — tidyverse analysis, in-process tibbles, rOpenSci-oriented packaging.
-- **Rust / C** — embedding, new language bindings, performance-critical hosts.
+- **CLI**: reproducible pipelines, SLURM, identical RADSex TSV workflows.
+- **Python**: notebooks, Snakemake/Nextflow Python steps, Arrow/Narwhals tables.
+- **R**: tidyverse analysis, in-process tibbles, rOpenSci-oriented packaging.
+- **Rust / C**: embedding, new language bindings, performance-critical hosts.
 
-All path-based surfaces share TSV (and optional Parquet) on disk so you can mix
-CLI and bindings in one pipeline.
+All path-based interfaces share TSV (and optional Parquet) on disk, allowing mixed
+CLI and binding pipelines.

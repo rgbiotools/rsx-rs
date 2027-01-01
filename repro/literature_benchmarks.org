@@ -71,15 +71,15 @@ Generate Bayesian evidence summaries from completed =distrib= outputs:
 pixi run -e benchmark analyze-literature-bayes
 #+end_src
 
-Summarize marker-level biological unlocks from completed mode outputs:
+Summarize marker-level candidate classes from completed mode outputs:
 
 #+begin_src bash
 pixi run -e paper analyze-literature-modes
 pixi run -e paper summarize-literature-unlocks
 #+end_src
 
-Run same-input C++ RADSex vs rsx timing comparisons after building the C++
-binary:
+Run same-input C++ RADSex vs rsx timing comparisons once the C++
+binary is compiled:
 
 #+begin_src bash
 pixi run -e benchmark compare-literature-radsex --radsex /path/to/radsex/bin/radsex
@@ -184,7 +184,7 @@ multi-GB Bayesian =signif= tables.
 | =tinca_tinca=            |     1 |             127 |              21 |
 | =notothenia_rossii=      |     1 |               5 |               1 |
 
-** Marker-level biological unlocks at d=10
+** Marker-level candidate classes at d=10
 
 The mode run joins strict =signif= calls with marker-level Bayesian output
 from the same published marker tables. The summary is small enough to track
@@ -207,7 +207,7 @@ Every paper claim should point to a real run:
 | RADSex CLI compatibility | Four RADSex workflow FASTQ datasets   | =literature_speed_comparison.csv= |
 | Faster compute           | Same inputs vs C++ RADSex v1.2.0      | =literature_radsex_speedups.svg= |
 | Bayesian biological value | Same =distrib= outputs and popmaps    | =literature_candidate_recovery.svg= |
-| Marker-level bio unlocks | Same d=10 marker tables via =pyrsx=   | =literature_bio_unlocks.csv= |
+| Marker-level candidates | Same d=10 marker tables via =pyrsx=   | =literature_bio_unlocks.csv= |
 | Python ease of use       | Published marker table via =pyrsx=    | =literature_binding_results.csv= |
 | Streaming PCA/stat tests | Published marker tables via =pyrsx=   | =literature_mode_effects.csv= |
 

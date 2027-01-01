@@ -21,7 +21,7 @@ cutoffs that reverse the direction on the same panel. The
 markers that needed a likelihood fit. For the same 77 fish, changing
 only the labels varied the number of fits from 29,263 to 962,637.
 
-* December 2026 — v0.5.0: =rsx carriage=, a test for libraries that lose fragments
+* December 2026 - v0.5.0: =rsx carriage=, a test for libraries that lose fragments
 
 - *Association with who carries a marker* :: The other tests take a marker without reads
   for a missing marker. In shallow individuals and in libraries that lose fragments this
@@ -35,43 +35,43 @@ only the labels varied the number of fits from 29,263 to 962,637.
   numbers.
 - *P-values below 1e-308* :: These came out as =infe-316= in every command that writes them.
 
-* December 2026 — v0.4.2: Full codebase correctness audit, compensated =Sum2=/=Dot2= & cancellation-free =1 - P= numerics, Windows CLI fix
+* December 2026 - v0.4.2: Full codebase correctness audit, compensated =Sum2=/=Dot2= & cancellation-free =1 - P= numerics, Windows CLI fix
 
 - *Windows stack overflow fixed* :: =rsx-cli= now requests an 8 MB stack on
   Windows (MSVC =/STACK:8388608=, GNU =-Wl,--stack,8388608=), eliminating
   =STATUS_STACK_OVERFLOW (0xc00000fd)= on Windows CI and end-user builds.
 - *Compensated summation & cancellation-free =1 - P= numerics* :: Added
-  =rsxcore::eft= (Knuth =two_sum=, FMA =two_prod_fma=, Ogita–Rump–Oishi =Sum2=
+  =rsxcore::eft= (Knuth =two_sum=, FMA =two_prod_fma=, Ogita-Rump-Oishi =Sum2=
   and =Dot2=) and eliminated =1 - P= / =0.5 - P= cancellation across ACAT
-  (=cauchy_combination_p=), sparse Mann–Whitney tie correction, Student-t
-  incomplete beta, logistic/Rao IRLS, Breslow–Day quadratic roots, =sexcheck=
-  LLRs, and Drmac–Veselic overflow-safe =pca::jacobi_eigen=.
+  (=cauchy_combination_p=), sparse Mann-Whitney tie correction, Student-t
+  incomplete beta, logistic/Rao IRLS, Breslow-Day quadratic roots, =sexcheck=
+  LLRs, and Drmac-Veselic overflow-safe =pca::jacobi_eigen=.
 - *MPI, Python, C/R FFI, MCP, and parser hardening* :: Fixed 2-bit unpacking in
   =process_mpi=, multi-batch Arrow IPC & headerless popmap reading in =pyrsx=,
   C/R integer bounds validation, and strict NaN/overflow/multi-comment handling
   across parsers and analytical commands.
 
-* December 2026 — v0.4.1: Critical =rsx map= paralog/homeolog alignment scoring fix
+* December 2026 - v0.4.1: Critical =rsx map= paralog/homeolog alignment scoring fix
 
 - *=rsx map= DP alignment scoring fix* :: Enabled =.with_cigar()= on the
-  minimap2 short-read aligner so Smith–Waterman =alignment_score= and DP-based
+  minimap2 short-read aligner so Smith-Waterman =alignment_score= and DP-based
   MAPQ are populated on every hit. Previously, missing CIGAR alignment left
-  every primary and secondary hit with score 0, silently dropping uniquely
+  every primary and secondary hit with score 0, dropping without warning uniquely
   mapped markers (=MAPQ = 60=) that also carried a weaker secondary paralog or
   WGD homeolog hit. Verified on *Salmo trutta* (=fSalTru1.1=), recovering 35
   previously dropped LG28 sex-linked markers (96/110 vs 62/110, matching
   =minimap2 -x sr= at =MAPQ >= 20=).
 
-* December 2026 — v0.4.0: HPC Wave (up to 140× faster), 7 novel sex-genomics algorithms, OokCite/Meerkat/Antics stack
+* December 2026 - v0.4.0: HPC Wave (up to 140x faster), 7 novel sex-genomics algorithms, OokCite/Meerkat/Antics stack
 
 - *HPC Wave 1A/1B (100% bit-exact parity)* :: Rolling 2-bit canonical k-mer
-  minimizer LUT (*139.8×* faster), 256-entry 2-bit DNA unpack LUT (*10.8×*),
-  lazy =par_filter_map_presence= + parallel CPU =triage= (*5.16×*), bulk LZ4
-  =merge= (*2.48×*), flat contiguous histogram =depth= (*2.30×*),
-  sharded-filtered =process= (*2.28×*), and L1-tiled 4-row-unrolled SYRK =pca=
-  (*1.60×*).
+  minimizer LUT (*139.8x* faster), 256-entry 2-bit DNA unpack LUT (*10.8x*),
+  lazy =par_filter_map_presence= + parallel CPU =triage= (*5.16x*), bulk LZ4
+  =merge= (*2.48x*), flat contiguous histogram =depth= (*2.30x*),
+  sharded-filtered =process= (*2.28x*), and L1-tiled 4-row-unrolled SYRK =pca=
+  (*1.60x*).
 - *7 novel analytical commands* :: Added =dosage= (X/Z 2:1 depth ratio &
-  hemizygosity), =cmh= (stratified Cochran–Mantel–Haenszel + Breslow–Day),
+  hemizygosity), =cmh= (stratified Cochran-Mantel-Haenszel + Breslow-Day),
   =assoc= (PC-adjusted Rao efficient score test), =sexcheck= (3-component EM
   XY/ZW inference & swap QC), =windows= (genomic SDR scanner with ACAT
   Cauchy & Kadane peak boundaries), =alleles= (exact Hamming-1 pigeonhole
@@ -83,7 +83,7 @@ only the labels varied the number of fits from 29,263 to 962,637.
   =RSX_NO_CITE=1=), and live cookieless [[https://antics.turtletech.us/][Antics]]
   30-day documentation metrics + zero-JS widget in =meerkat.toml=.
 
-* December 2026 — v0.3.1: CRAN-ready =rsxr= (< 5 MB), crates.io lockstep, MCP server & adoption stats
+* December 2026 - v0.3.1: CRAN-ready =rsxr= (< 5 MB), crates.io lockstep, MCP server & adoption stats
 
 - *Lean =rsxcore= & CRAN compliance* :: Dropped unused bzip2/lzma/zstd C
   backends from =needletail= (gzip handled directly via =flate2=) and made
@@ -108,16 +108,16 @@ only the labels varied the number of fits from 29,263 to 962,637.
   #+end_export
   page aggregating crates.io, PyPI, GitHub, EESSI, and citation metrics.
 
-* December 2026 — v0.3.0: Exact histogram medians, lattice weighted-BH FDR, Ozaki arithmetic & formal proofs
+* December 2026 - v0.3.0: Exact histogram medians, lattice weighted-BH FDR, Ozaki arithmetic & formal proofs
 
 - Replaced external-sort medians in =depth= with a single-pass parallel
   =O(n_individuals)= two-tier exact =u16= histogram.
-- Added =O(n_individuals^2)= lattice weighted Benjamini–Hochberg FDR in
+- Added =O(n_individuals^2)= lattice weighted Benjamini-Hochberg FDR in
   =signif=, sparse-adaptive parallel exact =u64= PCA Gram matrices with
   broken-stick dimensionality diagnostics, and Ozaki exact slice / Scheme II
   kernels backed by Lean 4, Sollya 8.0, SymPy, and TLA+ proofs in =formal/=.
 
-* September 2026 — =rsx= added to EESSI (2026.06) and EasyBuild
+* September 2026 - =rsx= added to EESSI (2026.06) and EasyBuild
 
 - *European Environment for Scientific Software Installations (EESSI)* ::
   Ruhila Goswami ([[https://github.com/RuhiRG][@RuhiRG]]) contributed the
@@ -136,7 +136,7 @@ module load rsx/0.2.10-GCCcore-15.2.0
 rsx --version
 #+end_src
 
-* September 2026 — Published in /BMC Bioinformatics/
+* September 2026 - Published in /BMC Bioinformatics/
 
 - Goswami, R. & Goswami, R. (2026). /rsx: a high-performance streaming toolkit
   for RAD-seq sex determination/. *BMC Bioinformatics*,
@@ -148,7 +148,7 @@ rsx --version
   [[https://doi.org/10.5281/zenodo.20531539][10.5281/zenodo.20531539]] for the one
   that the paper cites.
 
-* 2026 — M.Sc. Thesis using =rsx=
+* 2026 - M.Sc. Thesis using =rsx=
 
 - Ruhila Goswami completed her M.Sc. thesis at the University of Iceland
   ([[https://hdl.handle.net/1946/53180][hdl.handle.net/1946/53180]]), applying
