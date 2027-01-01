@@ -50,7 +50,7 @@ flate2 = "1"
 # Natural logarithms, base-2/base-10 logarithms, elementary and special functions,
 # sums and Gram kernels.
 rgsafemath-core = "0.25"
-cudarc = { version = "0.18", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12020"] }
+cudarc = { version = "0.19", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12020"] }
 # crossbeam removed -- inline parsing is faster than channel-based
 indexmap = "2"
 memchr = "2"
