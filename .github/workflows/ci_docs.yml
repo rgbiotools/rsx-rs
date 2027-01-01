@@ -23,7 +23,7 @@ jobs:
           locked: false
 
       # emacs also in pixi docs env; setup-emacs is belt-and-braces for ox-rst MELPA on first run
-      - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master
+      - uses: purcell/setup-emacs@33a4ea626dc25fe739ed1a25c0635b3b4577362e # master
         with:
           version: 30.1
 
