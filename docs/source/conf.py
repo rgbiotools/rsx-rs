@@ -393,4 +393,4 @@ def setup(app):
     app.connect("build-finished", _write_sota_well_known)
 
 
-html_extra_path = ["robots.txt", "llms.txt", "llms-full.txt", "feed.xml", "_headers", "_routes.json"]
+html_extra_path = ["404.html", "robots.txt", "llms.txt", "llms-full.txt", "feed.xml", "_headers", "_routes.json"]
