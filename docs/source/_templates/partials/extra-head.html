@@ -1,4 +1,5 @@
 <!-- Discovery & syndication -->
+<meta name="color-scheme" content="light dark">
 {% if pagename in ("search", "genindex", "py-modindex", "rust-items") %}
   {% include "components/meta-opengraph.html" %}
 {% endif %}
@@ -9,7 +10,7 @@
 <meta property="og:image:alt" content="rsx-rs. Marker analysis and sex determination.">
 <meta name="twitter:image:alt" content="rsx-rs. Marker analysis and sex determination.">
 {% endif %}
-<link rel="alternate" type="text/plain" href="https://rsx.rgoswami.me/llms.txt" title="LLMs summary" />
+<link rel="alternate" type="text/markdown" href="https://rsx.rgoswami.me/llms.txt" title="LLMs summary" />
 <link rel="alternate" type="application/atom+xml" href="https://rsx.rgoswami.me/feed.xml" title="rsx-rs Project News" />
 {%- if rsx_canonical_url and not pageurl %}
 <link rel="canonical" href="{{ rsx_canonical_url|e }}" />
@@ -150,6 +151,7 @@ document.addEventListener('click',function(e){
 });
 </script>
 <script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
+<script defer src="{{ pathto('_static/js/webmcp.js', 1) }}"></script>
 <style>
 .manual-services{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.5rem 1rem;padding:1rem 0;max-width:100%;box-sizing:border-box}
 .manual-services a{display:inline-flex;align-items:center;min-height:44px;max-width:100%}
